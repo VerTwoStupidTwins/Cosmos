@@ -32,6 +32,9 @@ in
       nixos.shared-nas
       nixos.budget
       nixos.rss
+      nixos.languagetool
+      nixos.homebox
+      nixos.garage
       nixos.minecraft
       nixos.observability
       nixos.internet-monitor
