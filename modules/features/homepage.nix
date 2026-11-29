@@ -46,6 +46,7 @@ in
         lugh = "Infrastructure server";
         nabu = "LLM server";
         tenjin = "Workstation";
+        brigid = "Home desktop";
       };
       hostCard = host: {
         ${host} = {

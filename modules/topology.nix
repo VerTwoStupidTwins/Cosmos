@@ -207,6 +207,18 @@ in
               addresses = [ "100.94.61.153" ];
             };
           };
+          nodes.brigid.interfaces = {
+            eno1 = {
+              network = "home";
+              addresses = [ "10.77.10.208" ];
+              physicalConnections = [ (mkConnection "router" "lan") ];
+            };
+            nb-wt0 = {
+              network = "netbird";
+              virtual = true;
+              addresses = [ "100.94.128.187" ];
+            };
+          };
         }
       )
     ];

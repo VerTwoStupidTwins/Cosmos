@@ -104,6 +104,7 @@ in
   config.cosmos.netbird = {
     peers = {
       tenjin.ip = "100.94.61.153";
+      brigid.ip = "100.94.128.187";
       akita.ip = "100.94.136.207";
       lugh.ip = "100.94.36.6";
       nabu.ip = "100.94.123.249";
@@ -118,9 +119,10 @@ in
       CosmosAdmin = {
         members = [
           "tenjin"
+          "brigid"
           "akita"
         ];
-        description = "the owner's devices: tenjin and the phone (akita)";
+        description = "the owner's devices: the desktops (tenjin, brigid) and the phone (akita)";
       };
       CosmosServers = {
         members = [
@@ -134,6 +136,7 @@ in
           "lugh"
           "nabu"
           "tenjin"
+          "brigid"
         ];
         description = "hosts lugh monitors (metrics, logs)";
       };
@@ -160,7 +163,7 @@ in
         from = [ "CosmosAdmin" ];
         to = [ "CosmosServers" ];
         protocol = "all";
-        why = "tenjin and the phone manage the servers: SSH, remote builds, the homelab plate, Grafana, ntfy";
+        why = "the desktops and the phone manage the servers: SSH, remote builds, the homelab plate, Grafana, ntfy, and Moonlight to Wolf";
       };
       CosmosMetrics = {
         from = [ "CosmosInfra" ];

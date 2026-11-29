@@ -1,14 +1,16 @@
 # modules/features/observability.nix
 let
-  # The watched hosts (each imports nixos.observed). A laptop is often asleep or away, so it gets no down alerts.
+  # The watched hosts (each imports nixos.observed). The desktops are often off, asleep or away, so they get no down
+  # alerts and no ping probes.
   hosts = {
     lugh = { };
     nabu.nvidia = true;
-    tenjin.laptop = true;
+    tenjin.sometimesOff = true;
+    brigid.sometimesOff = true;
   };
   hostNames = builtins.attrNames hosts;
-  laptops = builtins.filter (h: hosts.${h}.laptop or false) hostNames;
-  servers = builtins.filter (h: !(hosts.${h}.laptop or false)) hostNames;
+  sometimesOff = builtins.filter (h: hosts.${h}.sometimesOff or false) hostNames;
+  servers = builtins.filter (h: !(hosts.${h}.sometimesOff or false)) hostNames;
 in
 {
   # The homelab's watchtower, on lugh: Prometheus scrapes every host's exporters, Loki keeps their journals, Grafana
@@ -30,7 +32,7 @@ in
         grafana = 3000;
       };
 
-      notLaptop = ''host!~"${lib.concatStringsSep "|" laptops}"'';
+      alwaysOn = ''host!~"${lib.concatStringsSep "|" sometimesOff}"'';
 
       target = host: port: {
         targets = [ "${host}.netbird.cloud:${toString port}" ];
@@ -59,10 +61,10 @@ in
             {
               name = "hosts";
               rules = [
-                (rule "HostDown" ''up{job="node", ${notLaptop}} == 0'' "5m" "critical"
+                (rule "HostDown" ''up{job="node", ${alwaysOn}} == 0'' "5m" "critical"
                   "{{ $labels.host }} isn't answering"
                 )
-                (rule "ExporterDown" ''up{job!="node", ${notLaptop}} == 0'' "10m" "warning"
+                (rule "ExporterDown" ''up{job!="node", ${alwaysOn}} == 0'' "10m" "warning"
                   "{{ $labels.job }} on {{ $labels.host }} isn't answering"
                 )
                 (rule "SystemdUnitFailed" ''node_systemd_unit_state{state="failed"} == 1'' "2m" "warning"

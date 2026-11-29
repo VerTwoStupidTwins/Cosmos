@@ -18,6 +18,7 @@ in
       nixos.monitor-station
       nixos.netbird-api
       nixos.hermes-desktop
+      nixos.observed
     ];
 
     nixpkgs.hostPlatform = "x86_64-linux";
