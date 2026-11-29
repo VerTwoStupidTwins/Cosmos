@@ -6,6 +6,22 @@
   flake.modules.nixos.wayland = {
     key = "cosmos/desktop/wayland";
 
+    imports = [
+      (
+        { lib, ... }:
+        {
+          options.desktop.idleSuspend = lib.mkOption {
+            type = lib.types.bool;
+            default = true;
+            description = ''
+              Suspend (then hibernate) after 15 minutes idle. Off for a desktop that should stay reachable (remote
+              rebuilds, SSH, metrics): its screens power off instead, and it only sleeps when asked to.
+            '';
+          };
+        }
+      )
+    ];
+
     programs.hyprlock.enable = true; # registers the PAM service hyprlock needs
     # The Quickshell lock screen checks passwords through this one (Lock.qml).
     security.pam.services.quickshell = { };
@@ -269,11 +285,24 @@
                   timeout = 300;
                   on-timeout = "loginctl lock-session";
                 }
-                {
-                  timeout = 900;
-                  on-timeout = "systemctl suspend-then-hibernate";
-                }
-              ];
+              ]
+              ++ (
+                if osConfig.desktop.idleSuspend then
+                  [
+                    {
+                      timeout = 900;
+                      on-timeout = "systemctl suspend-then-hibernate";
+                    }
+                  ]
+                else
+                  [
+                    {
+                      timeout = 600;
+                      on-timeout = "niri msg action power-off-monitors";
+                      on-resume = "niri msg action power-on-monitors";
+                    }
+                  ]
+              );
             };
           };
         }

@@ -26,5 +26,8 @@ in
     system.stateVersion = "26.05";
 
     boot.initrd.services.lvm.enable = true;
+
+    # Stays up so tenjin can deploy to it and lugh can watch it: screens off when idle, never suspended on its own.
+    desktop.idleSuspend = false;
   };
 }
