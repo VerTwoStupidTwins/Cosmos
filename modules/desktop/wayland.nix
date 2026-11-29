@@ -135,6 +135,10 @@
             /run/current-system/sw/bin/nixos-version --configuration-revision 2>/dev/null || echo
           '';
           sans = config.stylix.fonts.sansSerif.name;
+          # Every terminal joins the one running kitty (a window in it) instead of starting another.
+          terminal = pkgs.writeShellScript "kitty-single" ''
+            exec ${config.programs.kitty.package}/bin/kitty --single-instance "$@"
+          '';
         in
         {
           home.packages = with pkgs; [
@@ -159,6 +163,20 @@
             };
           };
 
+          # kitty from the launcher (its desktop entry) joins the running instance too, as the niri keys and the bar's
+          # terminals do.
+          xdg.desktopEntries.kitty = {
+            name = "kitty";
+            genericName = "Terminal emulator";
+            comment = "Fast, feature-rich, GPU based terminal";
+            icon = "kitty";
+            exec = "kitty --single-instance";
+            categories = [
+              "System"
+              "TerminalEmulator"
+            ];
+          };
+
           # The bar: Quickshell, from ./quickshell plus a generated Config.qml with the paths and
           # font it needs. Colours come from the theme's quickshell.json (theme.nix).
           programs.quickshell = {
@@ -179,7 +197,7 @@
                   readonly property string stationProbe: "${stationProbe}"
                   readonly property string wallpaper: "${theme}/wallpaper"
                   readonly property string coreutils: "${pkgs.coreutils}/bin"
-                  readonly property string terminal: "${config.programs.kitty.package}/bin/kitty"
+                  readonly property string terminal: "${terminal}"
                   readonly property string systemdRun: "${pkgs.systemd}/bin/systemd-run"
                   readonly property string notifySend: "${pkgs.libnotify}/bin/notify-send"
                   readonly property string wlCopy: "${pkgs.wl-clipboard}/bin/wl-copy"
