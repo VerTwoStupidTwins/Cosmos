@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <circle cx="64" cy="64" r="58" fill="#141822"/>
+  <circle cx="64" cy="64" r="58" fill="none" stroke="#d4a017" stroke-width="6"/>
+  <circle cx="64" cy="64" r="50" fill="none" stroke="#8a6a12" stroke-width="2"/>
+  <!-- arms, off-centre like the woven rushes -->
+  <g fill="#e6c068" stroke="#7a5c15" stroke-width="1.5" stroke-linejoin="round">
+    <rect x="53" y="24" width="10" height="30"/>
+    <rect x="74" y="53" width="30" height="10"/>
+    <rect x="65" y="74" width="10" height="30"/>
+    <rect x="24" y="65" width="30" height="10"/>
+  </g>
+  <!-- the rushes and their ties -->
+  <g stroke="#a8842e" stroke-width="1">
+    <path d="M 56.5 26 L 56.5 52 M 59.5 26 L 59.5 52 M 76 56.5 L 102 56.5 M 76 59.5 L 102 59.5 M 68.5 76 L 68.5 102 M 71.5 76 L 71.5 102 M 26 68.5 L 52 68.5 M 26 71.5 L 52 71.5"/>
+  </g>
+  <g fill="#b8651a">
+    <rect x="52" y="29" width="12" height="3"/>
+    <rect x="96" y="52" width="3" height="12"/>
+    <rect x="64" y="96" width="12" height="3"/>
+    <rect x="29" y="64" width="3" height="12"/>
+  </g>
+  <!-- woven centre, burning -->
+  <rect x="52" y="52" width="24" height="24" fill="#3a2410" stroke="#7a5c15" stroke-width="1.5"/>
+  <path d="M 64 54 C 69 60 74 63 73 68 C 72 72 68 74 64 74 C 60 74 56 72 55 68 C 54 63 59 61 61 57 C 62 59 63 60 64 61 C 65 59 65 56 64 54 Z" fill="#e8831a"/>
+  <path d="M 64 63 C 66 66 69 68 68 70.5 C 67.5 72.5 66 73.5 64 73.5 C 62 73.5 60.5 72.5 60 70.5 C 60 68 63 66 64 63 Z" fill="#f6c343"/>
+</svg>

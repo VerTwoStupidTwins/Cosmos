@@ -47,10 +47,14 @@ in
         nabu = "LLM server";
         tenjin = "Workstation";
         brigid = "Home desktop";
+        nisaba = "NAS";
+        kuebiko = "Camera recorder";
       };
+      # Each host's emblem (assets/hosts/emblems), served below; the NixOS logo for a host without one.
+      emblems = ../../assets/hosts/emblems;
       hostCard = host: {
         ${host} = {
-          icon = "nixos.png";
+          icon = if builtins.pathExists "${emblems}/${host}.svg" then "/emblems/${host}.svg" else "nixos.png";
           description = roles.${host} or "";
           widget = {
             type = "prometheusmetric";
@@ -438,6 +442,12 @@ in
         if ($theme_write = "PUT-unauthorised") {
           return 403;
         }
+      '';
+
+      # The host cards' emblems, straight from the repo, behind the same sign-in as the page.
+      services.nginx.virtualHosts."home.gatica.one".locations."^~ /emblems/".extraConfig = ''
+        alias ${emblems}/;
+        default_type image/svg+xml;
       '';
 
       # For the homelab map (modules/topology.nix).

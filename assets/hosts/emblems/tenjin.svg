@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <circle cx="64" cy="64" r="58" fill="#141822"/>
+  <circle cx="64" cy="64" r="58" fill="none" stroke="#d9472b" stroke-width="6"/>
+  <circle cx="64" cy="64" r="50" fill="none" stroke="#8f2a1a" stroke-width="2"/>
+  <g fill="#f6dfe6" stroke="#a83a5a" stroke-width="2">
+    <circle cx="64" cy="46" r="14" transform="rotate(0 64 64)"/>
+    <circle cx="64" cy="46" r="14" transform="rotate(72 64 64)"/>
+    <circle cx="64" cy="46" r="14" transform="rotate(144 64 64)"/>
+    <circle cx="64" cy="46" r="14" transform="rotate(216 64 64)"/>
+    <circle cx="64" cy="46" r="14" transform="rotate(288 64 64)"/>
+  </g>
+  <circle cx="64" cy="64" r="15" fill="#f6dfe6"/>
+  <circle cx="64" cy="64" r="8" fill="#a83a5a"/>
+  <g stroke="#e8b84a" stroke-width="1.6" stroke-linecap="round" fill="#e8b84a">
+    <path d="M 64 64 L 64 53" transform="rotate(0 64 64)"/><circle cx="64" cy="52" r="1.6" transform="rotate(0 64 64)"/>
+    <path d="M 64 64 L 64 53" transform="rotate(36 64 64)"/><circle cx="64" cy="52" r="1.6" transform="rotate(36 64 64)"/>
+    <path d="M 64 64 L 64 53" transform="rotate(72 64 64)"/><circle cx="64" cy="52" r="1.6" transform="rotate(72 64 64)"/>
+    <path d="M 64 64 L 64 53" transform="rotate(108 64 64)"/><circle cx="64" cy="52" r="1.6" transform="rotate(108 64 64)"/>
+    <path d="M 64 64 L 64 53" transform="rotate(144 64 64)"/><circle cx="64" cy="52" r="1.6" transform="rotate(144 64 64)"/>
+    <path d="M 64 64 L 64 53" transform="rotate(180 64 64)"/><circle cx="64" cy="52" r="1.6" transform="rotate(180 64 64)"/>
+    <path d="M 64 64 L 64 53" transform="rotate(216 64 64)"/><circle cx="64" cy="52" r="1.6" transform="rotate(216 64 64)"/>
+    <path d="M 64 64 L 64 53" transform="rotate(252 64 64)"/><circle cx="64" cy="52" r="1.6" transform="rotate(252 64 64)"/>
+    <path d="M 64 64 L 64 53" transform="rotate(288 64 64)"/><circle cx="64" cy="52" r="1.6" transform="rotate(288 64 64)"/>
+    <path d="M 64 64 L 64 53" transform="rotate(324 64 64)"/><circle cx="64" cy="52" r="1.6" transform="rotate(324 64 64)"/>
+  </g>
+  <circle cx="64" cy="64" r="3.5" fill="#e8b84a"/>
+</svg>

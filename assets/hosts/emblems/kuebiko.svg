@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <circle cx="64" cy="64" r="58" fill="#141822"/>
+  <circle cx="64" cy="64" r="58" fill="none" stroke="#d9472b" stroke-width="6"/>
+  <circle cx="64" cy="64" r="50" fill="none" stroke="#8f2a1a" stroke-width="2"/>
+  <!-- post and crossbar -->
+  <rect x="61.5" y="70" width="5" height="36" rx="1.5" fill="#7a5a2e"/>
+  <rect x="26" y="58" width="76" height="5" rx="2" fill="#7a5a2e"/>
+  <!-- straw cape -->
+  <path d="M 46 56 L 82 56 L 90 86 L 38 86 Z" fill="#c4a35a" stroke="#6b5420" stroke-width="1.5" stroke-linejoin="round"/>
+  <g stroke="#8a6f30" stroke-width="1.2">
+    <path d="M 46 64 L 44 86 M 52 60 L 51 86 M 58 60 L 58 86 M 64 60 L 64 86 M 70 60 L 70 86 M 76 60 L 77 86 M 82 64 L 84 86"/>
+    <path d="M 42 72 L 86 72" stroke="#6b5420"/>
+  </g>
+  <!-- straw at the hands -->
+  <path d="M 28 60.5 L 20 55 M 28 60.5 L 19 61 M 28 60.5 L 20 66 M 100 60.5 L 108 55 M 100 60.5 L 109 61 M 100 60.5 L 108 66" stroke="#e0c070" stroke-width="2.2" stroke-linecap="round"/>
+  <!-- face -->
+  <circle cx="64" cy="49" r="9" fill="#ece0bf" stroke="#9c8656" stroke-width="1.5"/>
+  <circle cx="60.5" cy="49" r="1.7" fill="#141822"/>
+  <circle cx="67.5" cy="49" r="1.7" fill="#141822"/>
+  <path d="M 61 53.5 Q 64 55 67 53.5" fill="none" stroke="#141822" stroke-width="1.2" stroke-linecap="round"/>
+  <!-- conical straw hat -->
+  <path d="M 36 44 L 64 24 L 92 44 Q 64 49 36 44 Z" fill="#e0c070" stroke="#7a5c15" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M 64 24 L 50 44.5 M 64 24 L 78 44.5" stroke="#b39550" stroke-width="1.2"/>
+</svg>
