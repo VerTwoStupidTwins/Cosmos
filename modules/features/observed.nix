@@ -70,7 +70,12 @@ in
 
           // CPU profiles of every process, sampled by eBPF, to Pyroscope on ${collector}: flame graphs per systemd unit
           // (or per program, for what runs outside one).
-          discovery.process "all" { }
+          discovery.process "all" {
+            // The cgroup gives each process its systemd unit (off by default).
+            discover_config {
+              cgroup_path = true
+            }
+          }
 
           discovery.relabel "units" {
             targets = discovery.process.all.targets
@@ -84,6 +89,12 @@ in
               source_labels = ["__meta_process_cgroup_path"]
               regex         = ".*/([^/]+)\\.service"
               target_label  = "service_name"
+            }
+            // The program too, for units that run several (llama-swap's llama-servers, whisper, tts).
+            rule {
+              source_labels = ["__meta_process_exe"]
+              regex         = ".*/([^/]+)"
+              target_label  = "exe"
             }
           }
 
