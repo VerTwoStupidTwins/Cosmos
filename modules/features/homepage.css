@@ -200,3 +200,50 @@ body,
   text-align: center;
   color: rgb(var(--hp-ink) / 0.65);
 }
+
+/* The Cosmos Gazette's latest headline, above the tabs (the banner comes from homepage.js). */
+#gazette-banner {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin: 0.75rem 0.5rem 1rem;
+  padding: 0.6rem 1rem;
+  background: var(--hp-glass);
+  border: 1px solid var(--hp-line);
+  border-left: 3px solid rgb(var(--hp-accent));
+  border-radius: var(--hp-radius);
+  color: rgb(var(--hp-ink) / 0.95);
+  text-decoration: none;
+  transition: border-color 0.2s, background 0.2s;
+}
+#gazette-banner:hover {
+  background: rgb(var(--hp-ink) / 0.07);
+  border-color: rgb(var(--hp-accent) / 0.6);
+}
+#gazette-banner .kicker {
+  flex: none;
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgb(var(--hp-accent));
+}
+#gazette-banner .headline {
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+#gazette-banner .subhead {
+  color: rgb(var(--hp-ink) / 0.55);
+  font-size: 0.85rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+#gazette-banner.breaking {
+  border-left-color: rgb(239 68 68);
+}
+#gazette-banner.breaking .kicker {
+  color: rgb(248 113 113);
+}

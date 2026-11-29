@@ -463,6 +463,8 @@ in
 
           ${builtins.readFile ./homepage.css}
         '';
+        # The Gazette's headline above the tabs (gazette.nix).
+        customJS = builtins.readFile ./homepage.js;
       };
 
       web.sites.home = {
