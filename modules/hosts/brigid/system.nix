@@ -19,7 +19,21 @@ in
       nixos.netbird-api
       nixos.hermes-desktop
       nixos.observed
+      nixos.backup
     ];
+
+    # To hestia nightly: home, minus what's downloaded again (Flatpak apps, Steam) and the trash. At the default 05:30,
+    # since it no longer sleeps on idle; switched off, the run happens at the next boot, and lugh alerts after three
+    # days without one.
+    backup = {
+      paths = [ "/home/twins" ];
+      exclude = [
+        "/home/twins/.local/share/flatpak"
+        "/home/twins/.local/share/Steam"
+        "/home/twins/.local/share/Trash"
+      ];
+      maxAge = 3 * 86400;
+    };
 
     nixpkgs.hostPlatform = "x86_64-linux";
     hardware.facter.reportPath = ./facter.json;

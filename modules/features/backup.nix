@@ -15,7 +15,7 @@ in
   # Each host lists what it keeps (backup.paths, backup.exclude, in its system.nix); PostgreSQL, where it runs, is
   # dumped first and the dump backed up instead of its live files. Kept: 7 daily, 4 weekly, 6 monthly, then pruned;
   # `restic check` after each run. Each run writes its result for node_exporter, and lugh alerts (BackupStale) when a
-  # host's last good backup is older than it should be: a day and a bit for servers, three days for the laptop.
+  # host's last good backup is older than it should be: a day and a bit for servers, three days for the desktops.
   #
   # By hand, as root: `restic-backups-hestia snapshots`, `… restore latest --target /tmp/restore --include /home/…`.
   flake.modules.nixos.backup =
