@@ -97,7 +97,7 @@
         ];
         root = "${state}/public";
         locations."= /healthz".return = "200 ok";
-        locations."/".tryFiles = "$uri $uri.html =404";
+        locations."/".tryFiles = "$uri $uri.html $uri/ =404";
       };
 
       web.sites.gazette = {

@@ -33,6 +33,9 @@
           OAUTH2_CLIENT_SECRET_FILE = "%d/oidc-secret";
           OAUTH2_REDIRECT_URL = "https://rss.gatica.one/oauth2/oidc/callback";
           OAUTH2_USER_CREATION = 1;
+          # Miniflux 2.3 won't fetch from private addresses by default, and the Gazette's feed is read from nginx's local
+          # side (gazette.nix). Only the one account adds feeds, so this opens nothing to anyone else.
+          FETCHER_ALLOW_PRIVATE_NETWORKS = 1;
         };
       };
 
