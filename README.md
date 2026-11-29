@@ -1,0 +1,31 @@
+# Cosmos
+
+NixOS configuration for a small homelab: one flake, built with flake-parts and import-tree, so every `.nix` file under
+`modules/` is a module. Hosts are named after gods; each host's config lives in `modules/hosts/<host>/`.
+
+## Hosts
+
+| | Host | Role | Hardware |
+| :-: | --- | --- | --- |
+| <a href="modules/hosts/lugh/README.md"><img src="assets/hosts/lugh.png" alt="Lugh" width="160"></a> | [**lugh**](modules/hosts/lugh/README.md) | Infrastructure server: monitoring, builds and binary cache, web apps, game streaming | Ryzen 9 5900X, 128 GB, Arc B580 |
+| <a href="modules/hosts/nabu/README.md"><img src="assets/hosts/nabu.png" alt="Nabu" width="160"></a> | [**nabu**](modules/hosts/nabu/README.md) | LLM server: llama.cpp across three GPU vendors | Xeon W-2145, 128 GB ECC, 2× Tesla P100, RX 7900 XT, Arc Pro B50 |
+| <a href="modules/hosts/tenjin/README.md"><img src="assets/hosts/tenjin.png" alt="Tenjin" width="160"></a> | [**tenjin**](modules/hosts/tenjin/README.md) | Main workstation: a convertible laptop for drawing and media work | ThinkPad C13 Yoga Chromebook |
+| <a href="modules/hosts/brigid/README.md"><img src="assets/hosts/brigid.png" alt="Brigid" width="160"></a> | [**brigid**](modules/hosts/brigid/README.md) | Home desktop: running the homelab, writing, streamed games | GMKtec NucBox G10 (Ryzen 5 3500U, 12 GB) |
+| <a href="modules/hosts/nisaba/README.md"><img src="assets/hosts/nisaba.png" alt="Nisaba" width="160"></a> | [**nisaba**](modules/hosts/nisaba/README.md) | NAS: bcachefs array, backup target, media *(planned)* | AM4, 3× 14 TB HDD, 2× 500 GB SSD |
+| <a href="modules/hosts/kuebiko/README.md"><img src="assets/hosts/kuebiko.png" alt="Kuebiko" width="160"></a> | [**kuebiko**](modules/hosts/kuebiko/README.md) | Camera recorder: Frigate *(planned)* | |
+
+The built hosts are on a NetBird mesh, back up daily with restic, and report to lugh's Prometheus and Loki.
+
+## Layout
+
+| Path | What's there |
+| --- | --- |
+| `modules/hosts/` | One folder per host: `system.nix`, `disko.nix`, the `facter.json` hardware report |
+| `modules/base/` | What every host gets: Nix settings, SSH, NetBird, sops, users |
+| `modules/desktop/` | niri, the Quickshell bar, theme, apps |
+| `modules/server/`, `modules/laptop/`, `modules/gpu/` | Role and hardware modules |
+| `modules/features/` | Services, one per file (Forgejo, Wolf, Foundry, backups, …) |
+| `modules/llama/`, `modules/llm/` | llama.cpp builds per backend and llama-swap |
+| `modules/topology.nix` | The homelab map (nix-topology) |
+| `secrets/` | sops-encrypted secrets, one file per host |
+| `assets/hosts/` | The host pictures used in these READMEs |
