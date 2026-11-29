@@ -1,4 +1,4 @@
-<p align="center"><img src="../../../assets/hosts/nabu.png" alt="Nabu" width="320"></p>
+<p align="center"><img src="../../../assets/hosts/nabu/nabu.png" alt="Nabu" width="320"></p>
 
 # nabu
 

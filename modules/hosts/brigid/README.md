@@ -1,4 +1,4 @@
-<p align="center"><img src="../../../assets/hosts/brigid.png" alt="Brigid" width="320"></p>
+<p align="center"><img src="../../../assets/hosts/brigid/brigid.png" alt="Brigid" width="320"></p>
 
 # brigid
 

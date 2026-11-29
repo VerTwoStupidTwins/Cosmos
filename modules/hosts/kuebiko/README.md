@@ -1,4 +1,4 @@
-<p align="center"><img src="../../../assets/hosts/kuebiko.png" alt="Kuebiko" width="320"></p>
+<p align="center"><img src="../../../assets/hosts/kuebiko/kuebiko.png" alt="Kuebiko" width="320"></p>
 
 # kuebiko
 

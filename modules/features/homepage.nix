@@ -15,7 +15,7 @@ in
   # (web.sites.<name>.homepage) with a live up/down dot from its health path, the hosts from Prometheus, and Blocky's
   # day. Nothing here is set by hand in its UI; it's all this file and the sites' own entries.
   flake.modules.nixos.homepage =
-    { config, ... }:
+    { config, pkgs, ... }:
     let
       port = 8082;
       themeDir = "/var/lib/home-theme";
@@ -50,11 +50,24 @@ in
         nisaba = "NAS";
         kuebiko = "Camera recorder";
       };
-      # Each host's emblem (assets/hosts/emblems), served below; the NixOS logo for a host without one.
-      emblems = ../../assets/hosts/emblems;
+      # Each host's icon (assets/hosts/<host>/icon.svg), gathered on their own so lugh doesn't carry the portraits, and
+      # served below; the NixOS logo for a host without one.
+      iconOf = host: ../../assets/hosts + "/${host}/icon.svg";
+      icons = pkgs.linkFarm "host-icons" (
+        map
+          (host: {
+            name = "${host}.svg";
+            path = iconOf host;
+          })
+          (
+            lib.filter (host: builtins.pathExists (iconOf host)) (
+              builtins.attrNames (builtins.readDir ../../assets/hosts)
+            )
+          )
+      );
       hostCard = host: {
         ${host} = {
-          icon = if builtins.pathExists "${emblems}/${host}.svg" then "/emblems/${host}.svg" else "nixos.png";
+          icon = if builtins.pathExists (iconOf host) then "/host-icons/${host}.svg" else "nixos.png";
           description = roles.${host} or "";
           widget = {
             type = "prometheusmetric";
@@ -444,9 +457,9 @@ in
         }
       '';
 
-      # The host cards' emblems, straight from the repo, behind the same sign-in as the page.
-      services.nginx.virtualHosts."home.gatica.one".locations."^~ /emblems/".extraConfig = ''
-        alias ${emblems}/;
+      # The host cards' icons, from the repo, behind the same sign-in as the page.
+      services.nginx.virtualHosts."home.gatica.one".locations."^~ /host-icons/".extraConfig = ''
+        alias ${icons}/;
         default_type image/svg+xml;
       '';
 

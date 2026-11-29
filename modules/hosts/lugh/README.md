@@ -1,4 +1,4 @@
-<p align="center"><img src="../../../assets/hosts/lugh.png" alt="Lugh" width="320"></p>
+<p align="center"><img src="../../../assets/hosts/lugh/lugh.png" alt="Lugh" width="320"></p>
 
 # lugh
 

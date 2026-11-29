@@ -1,4 +1,4 @@
-<p align="center"><img src="../../../assets/hosts/tenjin.png" alt="Tenjin" width="320"></p>
+<p align="center"><img src="../../../assets/hosts/tenjin/tenjin.png" alt="Tenjin" width="320"></p>
 
 # tenjin
 
