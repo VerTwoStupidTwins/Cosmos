@@ -46,11 +46,15 @@ in
         labels = { inherit severity; };
         annotations.summary = summary;
       };
+      # For readings that hover around their threshold (temperatures): once firing, it stays so until 15 minutes
+      # under it, instead of firing and resolving (one phone push each) every few minutes.
+      held = r: r // { keep_firing_for = "15m"; };
 
       # Temperatures by the chip that reports them, from node_hwmon_chip_names.
-      hwmonTemp =
-        chips:
-        ''node_hwmon_temp_celsius * on(instance, chip) group_left(chip_name) node_hwmon_chip_names{chip_name=~"${chips}"}'';
+      hwmonTempOf =
+        sensors: chips:
+        ''node_hwmon_temp_celsius{sensor=~"${sensors}"} * on(instance, chip) group_left(chip_name) node_hwmon_chip_names{chip_name=~"${chips}"}'';
+      hwmonTemp = hwmonTempOf ".*";
       realFilesystems = ''fstype!~"tmpfs|devtmpfs|ramfs|squashfs|overlay|fuse.*|nsfs|efivarfs"'';
       # bcachefs mounts each subvolume of one filesystem separately; one alert per device is enough.
       diskUsed = "max by (host, device) (100 * (1 - node_filesystem_avail_bytes{${realFilesystems}} / node_filesystem_size_bytes{${realFilesystems}}))";
@@ -67,7 +71,10 @@ in
                 (rule "ExporterDown" ''up{job!="node", ${alwaysOn}} == 0'' "10m" "warning"
                   "{{ $labels.job }} on {{ $labels.host }} isn't answering"
                 )
-                (rule "SystemdUnitFailed" ''node_systemd_unit_state{state="failed"} == 1'' "2m" "warning"
+                # Not tzupdate: it fails whenever a laptop wakes before its network, and tries again within the hour.
+                (rule "SystemdUnitFailed" ''node_systemd_unit_state{state="failed", name!="tzupdate.service"} == 1''
+                  "2m"
+                  "warning"
                   "{{ $labels.name }} failed on {{ $labels.host }}"
                 )
                 (rule "MemoryLow" "node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10" "10m"
@@ -80,9 +87,12 @@ in
                 (rule "DiskFull" "${diskUsed} > 95" "5m" "critical"
                   "{{ $labels.device }} on {{ $labels.host }} is {{ $value | printf \"%.0f\" }}% full"
                 )
-                (rule "CpuHot" "${hwmonTemp "k10temp|coretemp"} > 85" "5m" "warning"
-                  "The CPU on {{ $labels.host }} is at {{ $value }} °C"
-                )
+                # One per host, from the package reading (temp1: k10temp's Tctl, coretemp's package), not one per
+                # sensor (lugh's 5900X has three). 90 °C is the 5900X's limit; it peaks there under builds.
+                (held (
+                  rule "CpuHot" "max by (host) (${hwmonTempOf "temp1" "k10temp|coretemp"}) > 90" "10m" "warning"
+                    "The CPU on {{ $labels.host }} is at {{ $value }} °C"
+                ))
               ];
             }
             {
@@ -97,21 +107,24 @@ in
                 (rule "NvmeWorn" "smartctl_device_percentage_used > 80" "1h" "warning"
                   "{{ $labels.device }} on {{ $labels.host }} has used {{ $value }}% of its rated life"
                 )
-                (rule "NvmeHot" ''smartctl_device_temperature{temperature_type="current"} > 70'' "10m" "warning"
-                  "{{ $labels.device }} on {{ $labels.host }} is at {{ $value }} °C"
-                )
+                (held (
+                  rule "NvmeHot" ''smartctl_device_temperature{temperature_type="current"} > 70'' "10m" "warning"
+                    "{{ $labels.device }} on {{ $labels.host }} is at {{ $value }} °C"
+                ))
               ];
             }
             {
               name = "gpus";
               rules = [
                 # The P100s slow down at 82 °C and shut down at 85; nabu's fan holds them near 70.
-                (rule "NvidiaGpuHot" "nvidia_smi_temperature_gpu > 80" "2m" "critical"
-                  "{{ $labels.name }} on {{ $labels.host }} is at {{ $value }} °C"
-                )
-                (rule "GpuHot" "${hwmonTemp "amdgpu|xe"} > 90" "5m" "warning"
-                  "A {{ $labels.chip_name }} card on {{ $labels.host }} is at {{ $value }} °C"
-                )
+                (held (
+                  rule "NvidiaGpuHot" "nvidia_smi_temperature_gpu > 80" "2m" "critical"
+                    "{{ $labels.name }} on {{ $labels.host }} is at {{ $value }} °C"
+                ))
+                (held (
+                  rule "GpuHot" "${hwmonTemp "amdgpu|xe"} > 90" "5m" "warning"
+                    "A {{ $labels.chip_name }} card on {{ $labels.host }} is at {{ $value }} °C"
+                ))
               ];
             }
             {
@@ -299,7 +312,12 @@ in
             http.addr = "127.0.0.1:${toString ports.alertmanagerNtfy}";
             ntfy = {
               baseurl = "http://127.0.0.1:${toString config.web.sites.ntfy.port}";
-              notification.topic = "homelab";
+              notification = {
+                topic = "homelab";
+                # On the phone: critical rings through (urgent), a warning is an ordinary notification, and
+                # "Resolved" lands quietly in the list (low: no sound or vibration).
+                priority = ''status == "resolved" ? "low" : (labels.severity == "critical" ? "urgent" : "default")'';
+              };
             };
           };
           extraConfigFiles = [ config.sops.templates."alertmanager-ntfy.yml".path ];

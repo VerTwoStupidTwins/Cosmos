@@ -114,6 +114,8 @@
         selector:
         "histogram_quantile(0.5, sum by (le) (rate(smokeping_response_duration_seconds_bucket${selector}[10m])))";
 
+      # Once firing, stays so until 15 minutes back under (see held in observability.nix).
+      held = r: r // { keep_firing_for = "15m"; };
       rule = name: expr: for: severity: summary: {
         alert = name;
         inherit expr for;
@@ -130,15 +132,18 @@
                 (rule "InternetDown" "min(${internetLoss}) > 0.95" "2m" "critical"
                   "The house can't reach the internet (pings to all three public resolvers are failing)"
                 )
-                (rule "InternetPacketLoss" "avg(${internetLoss}) > 0.05" "10m" "warning"
-                  "The internet connection is losing {{ $value | humanizePercentage }} of packets"
-                )
-                (rule "InternetSlow" "${medianLatency ''{host=~"${internetHosts}"}''} > 0.1" "15m" "warning"
-                  "Pings to the internet are taking {{ $value | humanizeDuration }} (median)"
-                )
-                (rule "RouterPacketLoss" "${loss ''{host="${router}"}'' "10m"} > 0.02" "10m" "warning"
-                  "lugh is losing {{ $value | humanizePercentage }} of pings to the router (the house's own network)"
-                )
+                (held (
+                  rule "InternetPacketLoss" "avg(${internetLoss}) > 0.05" "10m" "warning"
+                    "The internet connection is losing {{ $value | humanizePercentage }} of packets"
+                ))
+                (held (
+                  rule "InternetSlow" "${medianLatency ''{host=~"${internetHosts}"}''} > 0.1" "15m" "warning"
+                    "Pings to the internet are taking {{ $value | humanizeDuration }} (median)"
+                ))
+                (held (
+                  rule "RouterPacketLoss" "${loss ''{host="${router}"}'' "10m"} > 0.02" "10m" "warning"
+                    "lugh is losing {{ $value | humanizePercentage }} of pings to the router (the house's own network)"
+                ))
                 # Two providers seen in the last 15 minutes: a switch to the backup line, or back.
                 (rule "InternetProviderChanged"
                   "count(count by (provider) (last_over_time(internet_provider_info[15m]))) > 1"
