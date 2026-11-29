@@ -717,7 +717,7 @@ def ask(task, material):
         "max_tokens": 8000,
     }
     last = None
-    for attempt in range(3):
+    for attempt in range(4):
         reply = http_json(MODELS + "/chat/completions", body=body, timeout=1200)
         text = reply["choices"][0]["message"].get("content") or ""
         text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
@@ -725,11 +725,34 @@ def ask(task, material):
         try:
             if not match:
                 raise ValueError("no JSON object")
-            return json.loads(match.group(0))
+            return parse_lenient(match.group(0))
         except ValueError as error:
             last = error
-            log(f"model: reply {attempt + 1} wasn't usable JSON ({error}), asking again")
+            log(f"model: reply {attempt + 1} wasn't usable JSON ({error}), asking for a fix")
+            # A long paper usually has one slip (a comma); having it corrected is far cheaper than writing it again.
+            if match and attempt < 2:
+                body["messages"] = body["messages"][:2] + [
+                    {"role": "assistant", "content": match.group(0)},
+                    {
+                        "role": "user",
+                        "content": f"That JSON doesn't parse: {error}. Reply with the same content as valid JSON, "
+                        "nothing else: double-quoted strings, quotes inside strings escaped, no trailing commas.",
+                    },
+                ]
+            else:
+                body["messages"] = body["messages"][:2]
     raise RuntimeError(f"the model gave no usable JSON: {last}")
+
+
+def parse_lenient(text):
+    """JSON, forgiving the slip models make most often: a trailing comma."""
+    try:
+        return json.loads(text)
+    except ValueError:
+        pass
+    fixed = re.sub(r",(\s*[}\]])", r"\1", text)
+    fixed = fixed.replace("“", '"').replace("”", '"') if fixed.count('"') < 4 else fixed
+    return json.loads(fixed)
 
 
 def draw(prompt, name, size="1344x768"):
