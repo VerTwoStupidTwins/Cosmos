@@ -84,6 +84,7 @@ body,
   font-size: 1.05rem !important;
   font-weight: 600 !important;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap; /* "5.9 d" on one line, not the unit dropped under the number */
   color: rgb(var(--hp-ink) / 0.95);
 }
 .service-block-label {
