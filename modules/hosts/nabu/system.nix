@@ -23,6 +23,15 @@ in
       nixos.llama-vulkan
       nixos.observed
       nixos.monitor
+      nixos.backup
+    ];
+
+    # To hestia nightly: home, the benchmark records and the cloned voice's reference clip. Never the model weights,
+    # which can be downloaded again.
+    backup.paths = [
+      "/home"
+      "/models/benchmarks"
+      "/models/voice/qwen3-tts/voices"
     ];
 
     # The desktop bar's homelab plate reads nabu's monitor.

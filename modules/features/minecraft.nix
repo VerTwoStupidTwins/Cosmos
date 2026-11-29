@@ -150,6 +150,8 @@
           tar -C ${dataDir} -I "zstd -T0 -3" --exclude="${name}/logs" --exclude="${name}/crash-reports" \
             -cf "$archive.part" ${name}
           mv "$archive.part" "$archive"
+          # The newest also under one fixed name: the backup to hestia (backup.nix) takes only that one.
+          ln -f "$archive" ${backups}/latest.tar.zst
           find ${backups} -name "${name}-*.tar.zst" -mtime +6 -delete
           publish minecraft-backup "minecraft_backup_last_success_timestamp_seconds{server=\"${name}\"} $(date +%s)
           minecraft_backup_size_bytes{server=\"${name}\"} $(stat -c %s "$archive")"

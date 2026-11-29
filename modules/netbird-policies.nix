@@ -225,6 +225,13 @@ in
         why = "the owner's devices reach the NAS directly: NFS (2049), its admin pages";
         broad = "all TCP until the used ports are settled (2026-11-22)";
       };
+      CosmosBackup = {
+        from = [ "CosmosWatched" ];
+        to = [ "SharedNas" ];
+        protocol = "tcp";
+        ports = [ "22" ];
+        why = "lugh, nabu and tenjin push their nightly restic backups to hestia over SFTP (backup.nix); hestia never connects back";
+      };
       CosmosSitesShared = {
         from = [ "Olympus" ];
         to = [ "CosmosInfra" ];

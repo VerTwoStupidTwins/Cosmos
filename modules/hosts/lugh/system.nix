@@ -39,7 +39,32 @@ in
       nixos.observability
       nixos.internet-monitor
       nixos.observed
+      nixos.backup
     ];
+
+    # To hestia nightly: every service's state, minus what's big and can be had again (metrics, logs, the binary
+    # cache, container images, LanguageTool's n-grams) and Nextcloud's leftovers (it moved to the NAS). Minecraft goes
+    # as its nightly archive, not the live world. PostgreSQL goes as a dump (backup.nix).
+    backup = {
+      paths = [
+        "/var/lib"
+        "/home"
+        "/games/minecraft-backups/latest.tar.zst"
+      ];
+      exclude = [
+        "/var/lib/prometheus2"
+        "/var/lib/loki"
+        "/var/lib/atticd"
+        "/var/lib/private/atticd"
+        "/var/lib/containers"
+        "/var/lib/languagetool-ngrams"
+        "/var/lib/nextcloud"
+        "/var/lib/redis-nextcloud"
+        "/var/lib/machines"
+        "/var/lib/portables"
+        "/var/lib/systemd/coredump"
+      ];
+    };
 
     # Games installed through Wolf (Steam's library and the like) go in the games subvolume, not the system's.
     wolf.stateDir = "/games/wolf";

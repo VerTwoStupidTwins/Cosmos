@@ -24,7 +24,21 @@ in
       nixos.netbird-api
       nixos.hermes-desktop
       nixos.observed
+      nixos.backup
     ];
+
+    # To hestia daily: home, minus what's downloaded again (Flatpak apps, Steam) and the trash. A laptop isn't always on
+    # at a set hour, so midday, and a missed day runs at the next boot or wake; lugh alerts after three days without one.
+    backup = {
+      paths = [ "/home/twins" ];
+      exclude = [
+        "/home/twins/.local/share/flatpak"
+        "/home/twins/.local/share/Steam"
+        "/home/twins/.local/share/Trash"
+      ];
+      schedule = "*-*-* 13:00:00";
+      maxAge = 3 * 86400;
+    };
 
     nixpkgs.hostPlatform = "x86_64-linux";
     hardware.facter.reportPath = ./facter.json;
