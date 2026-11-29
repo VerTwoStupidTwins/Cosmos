@@ -144,7 +144,7 @@ in
         members = [ "lugh" ];
         description = "the infrastructure server";
       };
-      CosmosDesktops = {
+      CosmosDesktop = {
         members = [
           "tenjin"
           "brigid"
@@ -173,8 +173,8 @@ in
         why = "the desktops and the phone manage the servers: SSH, remote builds, the homelab plate, Grafana, ntfy, and Moonlight to Wolf";
       };
       CosmosDesktopSSH = {
-        from = [ "CosmosDesktops" ];
-        to = [ "CosmosDesktops" ];
+        from = [ "CosmosDesktop" ];
+        to = [ "CosmosDesktop" ];
         protocol = "tcp";
         ports = [ "22" ];
         bidirectional = true;
