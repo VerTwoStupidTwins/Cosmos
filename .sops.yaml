@@ -3,6 +3,7 @@ keys:
   - &lugh  age1d5hp5ewxdrj6uc34a4dp8atgkekxrkk6ucvwejfhsrxypthrd9ns2vk4vw
   - &tenjin age1axxuhlnen0jxyel5qwp9357mnely5t09slm89ec4400vqxlqvdwspql6dk
   - &nabu   age1j26ya0tq8keac3sk4xrd3w7rj5ytuhfwph0rdxejyw8t8fwvv4zq5uhk36
+  - &brigid age1hdweavdeyhp42yn59mpzgrn2q9y57mv7dk9yflrk8meggqk264dqu2mpeg
 creation_rules:
   # Secrets only one host may read, like its Nix signing key.
   - path_regex: secrets/lugh\.yaml$
@@ -14,6 +15,9 @@ creation_rules:
   - path_regex: secrets/tenjin\.yaml$
     key_groups:
       - age: [*admin, *tenjin]
+  - path_regex: secrets/brigid\.yaml$
+    key_groups:
+      - age: [*admin, *brigid]
   - path_regex: secrets/.*\.yaml$
     key_groups:
-      - age: [*admin, *lugh, *tenjin, *nabu]
+      - age: [*admin, *lugh, *tenjin, *nabu, *brigid]

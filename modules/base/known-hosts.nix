@@ -19,6 +19,7 @@ in
     lugh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF3DM9wpr41MlWUe1+C05lht9vg1a9h1XNqFGBbw5oAU";
     nabu = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN0Rbun4edklZJ1+FXTYmOA/a+guYpFqYwal3HwZxgTd";
     tenjin = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOJF/cycor9+kykf4SVYNLraIPJ68HOsawS7ctmoB+eY";
+    brigid = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM3KPH0WZe3fplK+dgBhCiekJc1xa6B/Zd7AvpbQ3qlS";
   };
 
   # Under its short name, its NetBird name, its NetBird address and any aliases.

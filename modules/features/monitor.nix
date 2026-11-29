@@ -1,7 +1,7 @@
 # modules/features/monitor.nix
 { config, lib, ... }:
 let
-  # The desktop bar's key (its private half is in secrets/tenjin.yaml), and the hosts its homelab
+  # The desktop bar's key (its private half is in each desktop's own sops file), and the hosts its homelab
   # plate checks, by host key (modules/base/known-hosts.nix). Each of them sets monitor.allowStation.
   stationKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMw0/t1en+PuDl7iQiW/6f0DLorwLSHcLP+WdOtpYIxw station-monitor";
   labHosts = lib.getAttrs [
@@ -171,7 +171,7 @@ in
     in
     {
       sops.secrets.station-monitor-key = {
-        sopsFile = ../../secrets/tenjin.yaml;
+        sopsFile = ../../secrets/${config.networking.hostName}.yaml;
         owner = "twins";
         mode = "0400";
       };

@@ -30,7 +30,7 @@
         allowStation = mkOption {
           type = types.bool;
           default = false;
-          description = "Let the desktop bar's homelab plate, from tenjin, run this host's monitor over SSH, and nothing else.";
+          description = "Let the desktop bar's homelab plate, from tenjin or brigid, run this host's monitor over SSH, and nothing else.";
         };
 
         labCommand = mkOption {
