@@ -394,6 +394,11 @@ in
         };
         extraFlags = [
           "-architecture.storage=v1"
+          # v1 writes through the ingester and is read back without the v2 query backend.
+          "-write-path=ingester"
+          "-enable-query-backend=false"
+          # One instance: no one to wait for before taking profiles.
+          "-ingester.min-ready-duration=0"
           "-compactor.blocks-retention-period=720h"
           "-usage-stats.enabled=false"
         ];
