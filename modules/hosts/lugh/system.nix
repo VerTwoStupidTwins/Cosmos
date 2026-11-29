@@ -32,6 +32,7 @@ in
       nixos.shared-nas
       nixos.budget
       nixos.rss
+      nixos.gazette
       nixos.languagetool
       nixos.homebox
       nixos.garage
