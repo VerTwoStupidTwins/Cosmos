@@ -9,8 +9,9 @@ let
 in
 {
   # Nightly restic backups of each host to hestia, one repository per host (/cosmos-backups/<host>), encrypted here
-  # with the host's own password (sops: restic-password, also in the password manager) and sent with its own SSH key
-  # (sops: backup-ssh-key). Restic dedups, so after the first run a night only sends what changed.
+  # with the host's own password (sops: restic-password) and sent with its own SSH key (sops: backup-ssh-key). Restic
+  # dedups, so after the first run a night only sends what changed. The passwords live only in sops: to restore a host
+  # that's gone, clone the repo and decrypt its secrets file with the admin age key from 1Password (sops-admin-age).
   #
   # Each host lists what it keeps (backup.paths, backup.exclude, in its system.nix); PostgreSQL, where it runs, is
   # dumped first and the dump backed up instead of its live files. Kept: 7 daily, 4 weekly, 6 monthly, then pruned;
