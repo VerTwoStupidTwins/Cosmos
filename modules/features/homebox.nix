@@ -7,7 +7,6 @@
     { config, ... }:
     let
       port = 7745;
-      url = "https://inventory.gatica.one";
     in
     {
       sops.secrets.homebox-oidc-secret = {
@@ -23,8 +22,9 @@
           HBOX_WEB_PORT = toString port;
           # Phone photos.
           HBOX_WEB_MAX_UPLOAD_SIZE = "25";
-          HBOX_OPTIONS_HOSTNAME = url;
-          # nginx in front; its X-Forwarded-* are trusted.
+          # A bare hostname: the OIDC code adds the scheme itself (a full URL gave https://https:/…), taking https
+          # from nginx's X-Forwarded-Proto, which TRUST_PROXY lets it believe.
+          HBOX_OPTIONS_HOSTNAME = "inventory.gatica.one";
           HBOX_OPTIONS_TRUST_PROXY = "true";
           HBOX_OPTIONS_ALLOW_LOCAL_LOGIN = "false";
           HBOX_OIDC_ENABLED = "true";
