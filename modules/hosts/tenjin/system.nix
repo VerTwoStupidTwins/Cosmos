@@ -15,6 +15,8 @@ in
       nixos.desktop
       nixos.niri
       nixos.build-client
+      # Deployed from brigid too (rebuild-tenjin, deploy.nix): takes the builds and small unsigned paths it copies over.
+      nixos.build-target
       nixos.deploy
       nixos.cache-push
       nixos.cache-pull
