@@ -478,6 +478,43 @@ def commits(start, end):
     return found
 
 
+NOTABLE = re.compile(r"linux|llama|mesa|rocm|cuda|nvidia|kernel|firefox|niri|quickshell|forgejo|grafana|prometheus|minecraft|foundry|hermes|zed|helix")
+
+
+def upstream(day):
+    """The weekly update's pull request (.forgejo/scripts/flake-update.sh, Sundays at midnight), for the Sunday paper:
+    the summary per host, the inputs that moved, and the notable package changes from its nvd lists."""
+    if day.weekday() != 5:  # the paper on Saturday comes out Sunday morning, after the update job
+        return None
+    token = secret("forgejo-token", "FORGEJO_TOKEN")
+    if not token:
+        return None
+    try:
+        pulls = http_json(f"{FORGEJO}/api/v1/repos/{REPO}/pulls?state=open&limit=50", headers={"Authorization": f"token {token}"})
+    except Exception as error:
+        log(f"forgejo: {error}")
+        return None
+    pr = next((p for p in pulls if p.get("head", {}).get("ref") == "update/flake-lock"), None)
+    if not pr or dt.datetime.fromisoformat(pr["updated_at"]).timestamp() < midnight(day):
+        return None
+    text = pr.get("body") or ""
+    summary = re.findall(r"^\*\*(.+?)\*\*$", text, flags=re.M | re.S)
+    inputs = re.search(r"### Inputs\n```\n(.*?)```", text, flags=re.S)
+    changes = []
+    for line in text.splitlines():
+        if line.startswith("[U*]") or (line.startswith("[U") and NOTABLE.search(line)):
+            entry = re.sub(r"\s+", " ", re.sub(r"^\[\S+\]\s+#\d+\s+", "", line)).strip()
+            if entry not in changes:
+                changes.append(entry)
+    return {
+        "title": pr["title"],
+        "url": pr["html_url"],
+        "summary": " ".join(s.replace("\n", "; ") for s in summary),
+        "inputs": plain(inputs.group(1), 800) if inputs else "",
+        "changes": changes[:30],
+    }
+
+
 def notices(day_commits):
     """Services and hosts that came or went: a module added or removed outright."""
     born, gone = {}, {}
@@ -834,6 +871,7 @@ def daily(day):
     may_predict = prediction_allowed(today)
     mail = letters()
     host_letter_day = day.weekday() in (2, 5)  # Wednesdays and Saturdays
+    tidings = upstream(day)
 
     task = f"""Write the Cosmos Gazette for {day:%A %d %B %Y}. JSON keys:
 "headline": the front-page headline, at most 10 words;
@@ -845,6 +883,7 @@ proclamations. Up to 6, each {{"item": its number, "proclamation": one or two se
 with a dash of commentary}}. Group small related commits under one decree; skip routine noise. Empty if none;
 "notices": for each birth or departure listed below, {{"item": its number, "text": a birth announcement or an
 affectionate obituary, one or two sentences}}. Empty if none;
+"upstream": {"Tidings from Upstream: the week's update to the realm's software, waiting for the twins to merge (listed below). 2-4 sentences: which hosts change and how much, the notable new versions (kernels, GPU stacks, the apps the twins use), whether nabu's forges must be relit (llama/CUDA/ROCm rebuilds), a dash of colour, and a nudge to review and merge. Don't list every package" if tidings else "null (no update this week)"};
 "almanac": one or two sentences of almanac lore for the morning ahead: an omen from the weather and the moon, and, if
 given, a nod to what the Gazette cried on this day before;
 "ai": the AI Dispatch, news of thinking machines in the wider world (the realm's own kind, so you have opinions):
@@ -869,6 +908,13 @@ one or two sentences in your voice about why it matters}}. Pick a varied handful
         "Recent editions (for continuity; don't repeat their jokes word for word):\n" + ("\n".join(f"- {m}" for m in memory) or "(this is among the first editions)"),
         "The twins' commits yesterday:\n" + (numbered(decrees_from, ("subject", "detail")) or "(none)"),
         "Births and departures:\n" + (numbered([{"line": f"{n['kind']}: {n['subject']} ({n['why']})"} for n in deaths_and_births], ("line",)) or "(none)"),
+        "The weekly update waiting to be merged:\n"
+        + (
+            f"{tidings['title']}\nPer host: {tidings['summary']}\nInputs moved: {tidings['inputs']}\nNotable changes:\n"
+            + "\n".join(f"- {c}" for c in tidings["changes"])
+            if tidings
+            else "(none)"
+        ),
         "The almanac:\n" + "\n".join(f"- {k}: {v}" for k, v in sky.items()),
         "Prophecies judged today:\n"
         + (numbered([{"line": f"made {p['made']}: {p['claim']} → {p['status']}: {p['reason']}"} for p in judged], ("line",)) or "(none)"),
@@ -894,6 +940,9 @@ one or two sentences in your voice about why it matters}}. Pick a varied handful
             "stories": paper.get("stories", []),
             "decrees": pick(paper.get("decrees"), decrees_from, 6, "proclamation"),
             "notices": pick(paper.get("notices"), deaths_and_births, 6, "text"),
+            "upstream": {"text": str(paper["upstream"]), "url": tidings["url"], "title": tidings["title"]}
+            if tidings and paper.get("upstream")
+            else None,
             "almanac": {"lore": str(paper.get("almanac", "")), **{k: v for k, v in sky.items() if k in ("weather", "moon")}},
             "ai": (ai := pick(paper.get("ai"), dispatches, 5, "title", "report")),
             "ai_take": str(paper.get("ai_take", "")) if ai else "",
@@ -1141,6 +1190,9 @@ def body(edition, base):
         for n in edition["notices"]:
             mark = "✦ Born" if n["kind"] == "born" else "✝ Departed"
             out.append(f"<p><strong>{mark}: {e(n['subject'])}.</strong> {e(n['text'])}</p>")
+    if edition.get("upstream"):
+        u = edition["upstream"]
+        out.append(f'<h3>Tidings from Upstream</h3><p>{e(u["text"])} <small>(<a href="{e(u["url"])}">{e(u["title"])}</a>)</small></p>')
     if edition.get("ai"):
         out.append("<h3>The AI Dispatch</h3>")
         for n in edition["ai"]:
