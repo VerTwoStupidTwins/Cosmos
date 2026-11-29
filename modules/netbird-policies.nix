@@ -189,8 +189,9 @@ in
           "9633"
           "9835"
           "4000"
+          "9152"
         ];
-        why = "Prometheus on lugh scrapes the exporters (observed.nix) and Blocky (4000, dns.nix)";
+        why = "Prometheus on lugh scrapes the exporters (observed.nix), Blocky (4000, dns.nix) and the models' metrics (9152, llm/swap.nix)";
       };
       CosmosPing = {
         from = [ "CosmosInfra" ];

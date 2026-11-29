@@ -14,6 +14,7 @@ in
     {
       config,
       lib,
+      pkgs,
       ...
     }:
     let
@@ -32,6 +33,8 @@ in
               (lib.getExe' backend.package "llama-server")
               "--host 127.0.0.1"
               "--port \${PORT}"
+              # Token and request counters, read by llama-metrics (below) only while the model is loaded.
+              "--metrics"
             ]
             ++ model.args
           );
@@ -73,6 +76,15 @@ in
           description = ''
             Serve the API to NetBird peers too, not just localhost. The port opens on nb-wt0 only, and NetBird's
             CosmosModels policy decides which peers get in (modules/base/netbird.nix).
+          '';
+        };
+
+        metricsPort = lib.mkOption {
+          type = lib.types.port;
+          default = 9152;
+          description = ''
+            Where llama-metrics serves the loaded models' llama.cpp metrics for Prometheus (on nb-wt0 when openOnMesh,
+            for lugh; NetBird's CosmosMetrics policy).
           '';
         };
 
@@ -216,6 +228,25 @@ in
             path = lib.concatMap (model: model.path) (lib.attrValues cfg.models);
           };
 
+        # The loaded models' metrics for Prometheus (metrics.py): it asks llama-swap what's loaded and reads only those,
+        # so a scrape never wakes a model.
+        systemd.services.llama-metrics = {
+          description = "Metrics of llama-swap's loaded models, for Prometheus";
+          wantedBy = [ "multi-user.target" ];
+          after = [ "llama-swap.service" ];
+          serviceConfig = {
+            ExecStart = "${pkgs.python3.interpreter} ${./metrics.py} --listen ${
+              if cfg.openOnMesh then "0.0.0.0" else "127.0.0.1"
+            }:${toString cfg.metricsPort} --swap http://127.0.0.1:${toString cfg.port}";
+            DynamicUser = true;
+            Restart = "on-failure";
+            ProtectSystem = "strict";
+            ProtectHome = true;
+            NoNewPrivileges = true;
+          };
+        };
+        monitor.ports.llama-metrics = cfg.metricsPort;
+
         # For the homelab map (modules/topology.nix): the API and each model with what runs it.
         topology.self.services.llama-swap = {
           name = "llama-swap";
@@ -276,7 +307,10 @@ in
           };
         };
 
-        networking.firewall.interfaces."nb-wt0".allowedTCPPorts = lib.mkIf cfg.openOnMesh [ cfg.port ];
+        networking.firewall.interfaces."nb-wt0".allowedTCPPorts = lib.mkIf cfg.openOnMesh [
+          cfg.port
+          cfg.metricsPort
+        ];
       };
     };
 }

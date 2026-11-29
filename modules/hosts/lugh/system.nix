@@ -38,6 +38,7 @@ in
       nixos.garage
       nixos.minecraft
       nixos.observability
+      nixos.model-metrics
       nixos.internet-monitor
       nixos.observed
       nixos.backup

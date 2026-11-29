@@ -209,6 +209,13 @@ def gather(start, end):
         "hottest_c": round(one(prom(f"max(max_over_time(nvidia_smi_temperature_gpu[{w}]))", end), 0)),
     }
 
+    written = by(prom(f"sum by (model) (increase(llamacpp:tokens_predicted_total[{w}]))", end), "model")
+    read = by(prom(f"sum by (model) (increase(llamacpp:prompt_tokens_total[{w}]))", end), "model")
+    stats["tokens"] = {
+        "written": {m: int(v) for m, v in written.items() if v >= 1},
+        "read": {m: int(v) for m, v in read.items() if v >= 1},
+    }
+
     stats["minecraft"] = {
         "player_h": round(one(prom(f"sum_over_time(sum(minecraft_players_online)[{w}:1m]) / 60", end), 0), 1),
         "peak_players": int(one(prom(f"max(max_over_time(minecraft_players_online[{w}]))", end), 0)),
@@ -296,6 +303,10 @@ def combine(months):
             y = backups.setdefault(host, {"runs": 0, "failed": False})
             y["runs"] += b["runs"]
             y["failed"] = y["failed"] or b["failed"]
+    year["tokens"] = {
+        kind: {m: sum(month.get("tokens", {}).get(kind, {}).get(m, 0) for month in months) for m in {m for month in months for m in month.get("tokens", {}).get(kind, {})}}
+        for kind in ("written", "read")
+    }
     year["backups"] = backups
     return year
 
@@ -335,6 +346,14 @@ def facts(stats):
     gpus = stats.get("gpus", {})
     if gpus:
         lines.append(f"nabu's GPUs: {gpus['kwh']} kWh, P100s busy {gpus['p100_util_pct']}% on average, hottest {gpus['hottest_c']} °C")
+    tokens = stats.get("tokens", {})
+    if tokens.get("written") or tokens.get("read"):
+        written = sorted(tokens.get("written", {}).items(), key=lambda kv: -kv[1])
+        lines.append(
+            f"nabu's models wrote {sum(v for _, v in written):,} tokens ("
+            + ", ".join(f"{m} {v:,}" for m, v in written)
+            + f") and read {sum(tokens.get('read', {}).values()):,}"
+        )
     mc = stats.get("minecraft", {})
     if mc.get("up_pct"):
         line = f"Minecraft (ATM10): up {mc['up_pct']}%, {mc['player_h']} player-hours, at most {mc['peak_players']} online"
