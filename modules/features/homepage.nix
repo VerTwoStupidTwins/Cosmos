@@ -25,6 +25,11 @@ in
         options.maximumFractionDigits = 0;
       };
       metric = label: query: format: { inherit label query format; };
+      mbps = {
+        type = "number";
+        options.maximumFractionDigits = 0;
+        suffix = " Mbps";
+      };
 
       sites = lib.filterAttrs (_: site: site.homepage != null) config.web.sites;
       card = name: site: {
@@ -98,13 +103,13 @@ in
       blocky = {
         Blocky = {
           icon = "blocky.png";
-          description = "DNS for the owner's devices (lugh, nabu)";
+          description = "DNS on lugh and nabu, last 24 hours";
           widget = {
             type = "prometheusmetric";
             url = prometheus;
             refreshInterval = 60000;
             metrics = [
-              (metric "Queries today" "sum(increase(blocky_query_total[24h]))" {
+              (metric "Queries" "sum(increase(blocky_query_total[24h]))" {
                 type = "number";
                 options.maximumFractionDigits = 0;
               })
@@ -116,7 +121,7 @@ in
                 "100 * sum(rate(blocky_cache_hits_total[24h])) / (sum(rate(blocky_cache_hits_total[24h])) + sum(rate(blocky_cache_misses_total[24h])))"
                 percent
               )
-              (metric "Servers up" ''sum(up{job="blocky"})'' { type = "number"; })
+              (metric "Servers" ''sum(up{job="blocky"})'' { type = "number"; })
             ];
           };
         };
@@ -129,20 +134,57 @@ in
           icon = "mdi-web";
           href = "https://grafana.gatica.one/d/internet";
           description = "Checked every 5 minutes";
+          widgets = [
+            {
+              type = "customapi";
+              # label_replace(internet_provider_info, "provider", "$1", "provider", "AS[0-9]+ (.+)"), URL-encoded.
+              url = "${prometheus}/api/v1/query?query=label_replace(internet_provider_info%2C%22provider%22%2C%22%241%22%2C%22provider%22%2C%22AS%5B0-9%5D%2B%20(.%2B)%22)";
+              refreshInterval = 60000;
+              mappings = [
+                {
+                  label = "ISP";
+                  field = "data.result.0.metric.provider";
+                }
+              ];
+            }
+            # The last speed test (internet.nix runs it on the main line only), in tiles under the provider.
+            {
+              type = "prometheusmetric";
+              url = prometheus;
+              refreshInterval = 60000;
+              metrics = [
+                (metric "Down" "max(internet_speedtest_download_bits_per_second) / 1e6" mbps)
+                (metric "Up" "max(internet_speedtest_upload_bits_per_second) / 1e6" mbps)
+                (metric "Latency" "1000 * max(internet_speedtest_latency_seconds)" {
+                  type = "number";
+                  options.maximumFractionDigits = 0;
+                  suffix = " ms";
+                })
+              ];
+            }
+          ];
+        };
+      };
+
+      # Graphs: panels of Grafana's Internet dashboard (internet.nix), framed. Grafana allows embedding
+      # (observability.nix), and its sign-in cookie comes along because home. and grafana. are the same site.
+      graph = name: description: panelId: {
+        ${name} = {
+          icon = "grafana.png";
+          href = "https://grafana.gatica.one/d/internet?viewPanel=panel-${toString panelId}";
+          inherit description;
           widget = {
-            type = "customapi";
-            # label_replace(internet_provider_info, "provider", "$1", "provider", "AS[0-9]+ (.+)"), URL-encoded.
-            url = "${prometheus}/api/v1/query?query=label_replace(internet_provider_info%2C%22provider%22%2C%22%241%22%2C%22provider%22%2C%22AS%5B0-9%5D%2B%20(.%2B)%22)";
-            refreshInterval = 60000;
-            mappings = [
-              {
-                label = "ISP";
-                field = "data.result.0.metric.provider";
-              }
-            ];
+            type = "iframe";
+            name = "internet-${toString panelId}";
+            src = "https://grafana.gatica.one/d-solo/internet/internet?orgId=1&panelId=${toString panelId}&from=now-24h&to=now&theme=dark&refresh=5m";
+            loadingStrategy = "lazy";
           };
         };
       };
+      trends = [
+        (graph "Speed" "Speed tests, last 24 hours" 4)
+        (graph "Latency" "Median ping, last 24 hours" 2)
+      ];
 
       # The home router's own admin page. The link is a LAN address, so it only opens from a device on the home
       # network. lugh's pings to it (internet.nix) give the numbers, so the card shows whether the router is answering.
@@ -223,6 +265,7 @@ in
           groups = [
             (row "Monitoring" 4)
             (row "Network" 4)
+            (row "Trends" 2)
           ];
         }
         {
@@ -306,6 +349,7 @@ in
                 internet
                 blocky
               ];
+              Trends = trends;
             };
           in
           lib.concatMap (name: lib.optional (all ? ${name}) { ${name} = all.${name}; }) tabGroups;

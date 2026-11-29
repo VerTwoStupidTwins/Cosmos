@@ -420,6 +420,9 @@ in
             admin_email = secretFile "grafana-admin-email";
             admin_password = secretFile "grafana-admin-password";
             secret_key = secretFile "grafana-secret-key";
+            # The homepage frames a few panels (homepage.nix); the session cookie stays SameSite=lax, which
+            # home.gatica.one still gets, being the same site.
+            allow_embedding = true;
           };
           users.allow_sign_up = false;
           # Sign-in with Pocket ID (identity.nix): its Grafana client only lets the cosmos group in, and they're Grafana
