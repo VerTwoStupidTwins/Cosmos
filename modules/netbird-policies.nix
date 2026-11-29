@@ -203,8 +203,11 @@ in
         from = [ "CosmosWatched" ];
         to = [ "CosmosInfra" ];
         protocol = "tcp";
-        ports = [ "3100" ];
-        why = "Alloy pushes journals to Loki on lugh";
+        ports = [
+          "3100"
+          "4040"
+        ];
+        why = "Alloy pushes journals to Loki and CPU profiles to Pyroscope on lugh (observed.nix)";
       };
       CosmosModels = {
         from = [ "CosmosInfra" ];

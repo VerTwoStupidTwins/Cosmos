@@ -29,6 +29,7 @@ in
         alertmanagerNtfy = 8000;
         blackbox = 9115;
         loki = 3100;
+        pyroscope = 4040;
         grafana = 3000;
       };
 
@@ -382,7 +383,26 @@ in
         };
       };
       # Every watched host's Alloy pushes here, through NetBird's CosmosWatched → CosmosInfra policy (modules/base/netbird.nix).
-      networking.firewall.interfaces."nb-wt0".allowedTCPPorts = [ ports.loki ];
+      # Continuous CPU profiles: every watched host's Alloy profiles its processes by eBPF and pushes here
+      # (observed.nix); Grafana shows them as flame graphs (Explore, or Drilldown → Profiles). The simpler v1 storage
+      # on the local disk, kept 30 days; no usage reports to Grafana Labs.
+      services.pyroscope = {
+        enable = true;
+        settings.server = {
+          http_listen_address = "0.0.0.0";
+          http_listen_port = ports.pyroscope;
+        };
+        extraFlags = [
+          "-architecture.storage=v1"
+          "-compactor.blocks-retention-period=720h"
+          "-usage-stats.enabled=false"
+        ];
+      };
+
+      networking.firewall.interfaces."nb-wt0".allowedTCPPorts = [
+        ports.loki
+        ports.pyroscope
+      ];
 
       sops.secrets = {
         grafana-admin-password = {
@@ -471,6 +491,12 @@ in
               uid = "loki";
               type = "loki";
               url = "http://127.0.0.1:${toString ports.loki}";
+            }
+            {
+              name = "Pyroscope";
+              uid = "pyroscope";
+              type = "grafana-pyroscope-datasource";
+              url = "http://127.0.0.1:${toString ports.pyroscope}";
             }
           ];
           dashboards.settings.providers = [

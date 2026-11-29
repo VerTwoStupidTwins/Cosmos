@@ -5,8 +5,8 @@ let
 in
 {
   # What every watched host runs for lugh: Prometheus exporters for its system, disks and (on nabu) NVIDIA cards, and
-  # Alloy sending its journal to Loki. NetBird's CosmosInfra → CosmosWatched policy lets only lugh reach the exporters
-  # (modules/base/netbird.nix).
+  # Alloy sending its journal to Loki and its processes' CPU profiles to Pyroscope. NetBird's CosmosInfra →
+  # CosmosWatched policy lets only lugh reach the exporters (modules/base/netbird.nix).
   flake.modules.nixos.observed =
     { config, lib, ... }:
     let
@@ -67,7 +67,44 @@ in
               url = "http://${collector}:3100/loki/api/v1/push"
             }
           }
+
+          // CPU profiles of every process, sampled by eBPF, to Pyroscope on ${collector}: flame graphs per systemd unit
+          // (or per program, for what runs outside one).
+          discovery.process "all" { }
+
+          discovery.relabel "units" {
+            targets = discovery.process.all.targets
+
+            rule {
+              source_labels = ["__meta_process_exe"]
+              regex         = ".*/([^/]+)"
+              target_label  = "service_name"
+            }
+            rule {
+              source_labels = ["__meta_process_cgroup_path"]
+              regex         = ".*/([^/]+)\\.service"
+              target_label  = "service_name"
+            }
+          }
+
+          pyroscope.ebpf "cpu" {
+            targets    = discovery.relabel.units.output
+            forward_to = [pyroscope.write.lugh.receiver]
+          }
+
+          pyroscope.write "lugh" {
+            endpoint {
+              url = "http://${collector}:4040"
+            }
+            external_labels = { host = "${config.networking.hostName}" }
+          }
         '';
+
+        # eBPF profiling needs root: loading BPF programs, perf events, and reading every process's memory maps.
+        systemd.services.alloy.serviceConfig = {
+          DynamicUser = lib.mkForce false;
+          LimitMEMLOCK = "infinity";
+        };
 
         monitor = {
           units = [
