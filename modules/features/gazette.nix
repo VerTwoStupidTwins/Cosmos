@@ -1,7 +1,8 @@
 # modules/features/gazette.nix
 {
   # The Cosmos Gazette at gazette.gatica.one (NetBird only): the homelab's news cried by a fantasy town crier. Every
-  # morning a paper on yesterday (Prometheus's numbers plus the best unread items in Miniflux), on the 1st an
+  # morning a paper on yesterday (Prometheus's numbers, the day's AI news from a Tavily search with the crier's
+  # commentary, and the best unread items in Miniflux), on the 1st an
   # illustrated review of last month, on 1 January an illustrated Cosmos Wrapped of the year. nabu's main model writes
   # it and its image model draws the covers (gazette/gazette.py). The editions are static files nginx serves, with an
   # Atom feed that Miniflux subscribes to on its own, in a Gazette category.
@@ -30,6 +31,8 @@
         sopsFile = ../../secrets/${config.networking.hostName}.yaml;
         owner = "gazette";
       };
+      # The same web search key Hermes uses (hermes.nix), for the AI Dispatch.
+      sops.secrets.tavily-api-key.sopsFile = ../../secrets/common.yaml;
 
       users.users.gazette = {
         isSystemUser = true;
@@ -62,7 +65,10 @@
           User = "gazette";
           Group = "gazette";
           ExecStart = "${gazette} %i";
-          LoadCredential = [ "miniflux-token:${config.sops.secrets.gazette-miniflux-token.path}" ];
+          LoadCredential = [
+            "miniflux-token:${config.sops.secrets.gazette-miniflux-token.path}"
+            "tavily-key:${config.sops.secrets.tavily-api-key.path}"
+          ];
           StateDirectory = "gazette";
           # nginx serves the pages from here.
           StateDirectoryMode = "0755";
