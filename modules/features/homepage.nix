@@ -263,9 +263,9 @@ in
         {
           name = "Monitoring";
           groups = [
-            (row "Monitoring" 4)
-            (row "Network" 4)
             (row "Trends" 2)
+            (row "Network" 4)
+            (row "Monitoring" 4)
           ];
         }
         {
