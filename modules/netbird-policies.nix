@@ -144,6 +144,13 @@ in
         members = [ "lugh" ];
         description = "the infrastructure server";
       };
+      CosmosDesktops = {
+        members = [
+          "tenjin"
+          "brigid"
+        ];
+        description = "the owner's desktops: tenjin (travels) and brigid (at home)";
+      };
       SharedNas = {
         members = [ "hestia" ];
         description = "the NAS shared with the brother (hestia), on the LAN but always reached over NetBird";
@@ -164,6 +171,14 @@ in
         to = [ "CosmosServers" ];
         protocol = "all";
         why = "the desktops and the phone manage the servers: SSH, remote builds, the homelab plate, Grafana, ntfy, and Moonlight to Wolf";
+      };
+      CosmosDesktopSSH = {
+        from = [ "CosmosDesktops" ];
+        to = [ "CosmosDesktops" ];
+        protocol = "tcp";
+        ports = [ "22" ];
+        bidirectional = true;
+        why = "each desktop deploys to and reaches the other: rebuild-brigid from tenjin while away, rebuild-tenjin from brigid (deploy.nix)";
       };
       CosmosMetrics = {
         from = [ "CosmosInfra" ];
