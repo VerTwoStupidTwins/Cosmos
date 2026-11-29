@@ -8,9 +8,10 @@ The homelab's infrastructure server, named for the Irish god of many skills.
 
 ## What it runs
 
-- **Watching the homelab:** Prometheus, Loki and Grafana, alerts to the phone through ntfy, internet monitoring, and the
+- **Watching the homelab:** Prometheus, Loki, Pyroscope and Grafana, alerts to the phone through ntfy, internet monitoring, and the
   Rust monitor that feeds the desktop bar's homelab plate
-- **Building:** builds for the other hosts and serves them from the Attic binary cache
+- **Building:** builds for the other hosts and serves them from the Attic binary cache; installs new hosts over the
+  network on demand (PXE, [`netboot.nix`](../../features/netboot.nix))
 - **Core services:** Blocky DNS, Pocket ID (single sign-on), Forgejo (this repo's origin), the homepage
 - **Hermes:** the homelab's agent, with its memory on Qdrant and tools for the notes vaults
 - **Apps:** Actual (budget), Miniflux (RSS), LanguageTool, Homebox, LubeLogger

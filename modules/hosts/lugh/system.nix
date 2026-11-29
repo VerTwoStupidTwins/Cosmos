@@ -42,6 +42,7 @@ in
       nixos.internet-monitor
       nixos.observed
       nixos.backup
+      nixos.netboot
     ];
 
     # To hestia nightly: every service's state, minus what's big and can be had again (metrics, logs, the binary
@@ -79,6 +80,9 @@ in
 
     nixpkgs.hostPlatform = "x86_64-linux";
     hardware.facter.reportPath = ./facter.json;
+
+    # PXE installs of new hosts on the LAN, on demand (netboot.nix).
+    netboot.interface = "enp4s0";
     system.stateVersion = "26.05";
   };
 }
