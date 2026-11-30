@@ -7,14 +7,14 @@
 # Off unless asked for, so no machine on the LAN that tries the network first boots an installer by surprise. To
 # install, say, nisaba (its modules/hosts/nisaba/ with system.nix and disko.nix already written):
 #
-#   1. On lugh: `sudo systemctl start pixiecore` (it stops itself after two hours).
+#   1. From a desktop: `netboot start` (it stops itself after two hours; `netboot status`, `netboot stop`).
 #   2. Boot the new machine from the network (UEFI or legacy PXE). It comes up as "installer", with sshd and the
 #      owner's key for root; the router's DHCP lease or the console shows its address.
 #   3. From tenjin:
 #        nix run nixpkgs#nixos-anywhere -- --flake .#nisaba --phases disko,install,reboot \
 #          --generate-hardware-config nixos-facter modules/hosts/nisaba/facter.json root@<address>
 #      It writes facter.json into the repo (commit it), partitions per disko.nix, installs and reboots.
-#   4. `sudo systemctl stop pixiecore` if it's still running.
+#   4. `netboot stop` if it's still running.
 { inputs, ... }:
 let
   # The installer: NixOS's minimal netboot image, with what this flake's hosts need to be installed.
@@ -103,4 +103,23 @@ in
         };
       };
     };
+
+  # On the desktops (with rebuild-<host>, deploy.nix): `netboot start`, `netboot stop`, `netboot status`, run on lugh
+  # over SSH (sudo asks for lugh's password).
+  flake.modules.nixos.deploy.home-manager.users.twins.programs.fish.functions.netboot = {
+    description = "PXE installer on lugh: netboot start|stop|status";
+    body = ''
+      switch "$argv[1]"
+        case start
+          ssh -t lugh "sudo systemctl start pixiecore && echo 'Netboot on: network-boot the new machine (stops itself in two hours).'"
+        case stop
+          ssh -t lugh "sudo systemctl stop pixiecore && echo 'Netboot off.'"
+        case status ""
+          ssh lugh "systemctl is-active pixiecore; systemctl list-timers pixiecore-stop --no-legend"
+        case '*'
+          echo "usage: netboot start|stop|status" >&2
+          return 1
+      end
+    '';
+  };
 }
