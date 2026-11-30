@@ -157,15 +157,17 @@
           pkgs.nvtopPackages.full
           pkgs.pciutils
           pkgs.vulkan-tools
-          # deviceQuery and bandwidthTest, to check that CUDA reaches each card. The package keeps them in
-          # demo_suite/ rather than bin/.
-          (pkgs.runCommand "cuda-demo-suite" { } ''
+        ]
+        # deviceQuery and bandwidthTest, to check that CUDA reaches each card. The package keeps them in demo_suite/
+        # rather than bin/. CUDA 13 no longer ships them.
+        ++ lib.optional cfg.cudaPackages.cuda_demo_suite.meta.available (
+          pkgs.runCommand "cuda-demo-suite" { } ''
             mkdir -p $out/bin
             for tool in deviceQuery bandwidthTest busGrind vectorAdd; do
               ln -s ${cfg.cudaPackages.cuda_demo_suite}/demo_suite/$tool $out/bin/$tool
             done
-          '')
-        ];
+          ''
+        );
 
         # The driver forgets limits when it unloads, so they're set at each boot, once nvidia-persistenced holds the
         # cards. The closed driver has no hwmon interface, so this goes through nvidia-smi.

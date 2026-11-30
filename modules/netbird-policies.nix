@@ -128,6 +128,7 @@ in
         members = [
           "lugh"
           "nabu"
+          "kuebiko"
         ];
         description = "the homelab servers";
       };
