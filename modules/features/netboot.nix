@@ -22,12 +22,14 @@ let
     modules = [
       "${inputs.nixpkgs}/nixos/modules/installer/netboot/netboot-minimal.nix"
       (
-        { pkgs, ... }:
+        { lib, pkgs, ... }:
         {
           nixpkgs.hostPlatform = "x86_64-linux";
           networking.hostName = "installer";
           # The hosts' disks are bcachefs (disko.nix in each host).
           boot.supportedFilesystems.bcachefs = true;
+          # No host uses ZFS: the stock image's support only adds size (and an evaluation warning on lugh).
+          boot.supportedFilesystems.zfs = lib.mkForce false;
           # nixos-anywhere signs in as root with the owner's key (the same as users/twins.nix).
           services.openssh.enable = true;
           users.users.root.openssh.authorizedKeys.keys = [
