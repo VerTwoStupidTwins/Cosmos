@@ -1,4 +1,5 @@
 # modules/desktop/apps.nix
+{ inputs, ... }:
 {
   flake.modules.nixos.desktop = {
     home-manager.sharedModules = [
@@ -8,6 +9,8 @@
           programs.firefox.enable = true;
 
           home.packages = with pkgs; [
+            # Privacy-focused Chromium (ungoogled-chromium underneath), from its community flake.
+            inputs.helium.packages.${pkgs.stdenv.hostPlatform.system}.helium
             discord
             obsidian
             # The agent behind Obsidian's Copilot plugin (its own download is a generic Linux binary): Copilot's
