@@ -172,6 +172,10 @@ in
             retain.default = 30;
           };
 
+          # No login of its own: Pocket ID on lugh is the sign-in, and only lugh reaches this nginx (NetBird policy
+          # CosmosNvrProxy, firewall on nb-wt0). Otherwise it's two logins, and lugh's health check gets a 401.
+          auth.enabled = false;
+
           # None yet: each camera goes here, its password from sops.
           cameras = { };
         };
