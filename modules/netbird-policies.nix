@@ -147,6 +147,10 @@ in
         members = [ "lugh" ];
         description = "the infrastructure server";
       };
+      CosmosNvr = {
+        members = [ "kuebiko" ];
+        description = "the camera recorder";
+      };
       CosmosDesktop = {
         members = [
           "tenjin"
@@ -242,6 +246,13 @@ in
         protocol = "tcp";
         why = "lugh's nginx fronts the NAS's web services (web.sites.<name>.upstream)";
         broad = "all TCP until the mapped ports are settled (2026-11-22)";
+      };
+      CosmosNvrProxy = {
+        from = [ "CosmosInfra" ];
+        to = [ "CosmosNvr" ];
+        protocol = "tcp";
+        ports = [ "80" ];
+        why = "lugh's nginx serves Frigate on kuebiko as frigate.gatica.one (frigate.nix)";
       };
       CosmosNasDirect = {
         from = [ "CosmosAdmin" ];

@@ -1,4 +1,4 @@
-{ inputs, ... }:
+{ inputs, lib, ... }:
 let
   # By SATA port, not serial (the by-id names carry it, and the repo is public), nor sdX (the order can change).
   ssd = "/dev/disk/by-path/pci-0000:00:17.0-ata-4"; # Gigastone 128 GB
@@ -82,15 +82,21 @@ in
           };
         };
 
-        # Video is compressed already. nofail: kuebiko still boots without the drive, and Frigate waits for it.
+        # Frigate's media only (frigate.nix): its config, database and model cache stay on the SSD. Video is
+        # compressed already. nofail: kuebiko still boots without the drive, and Frigate waits for it.
         recordings = {
           type = "bcachefs_filesystem";
-          mountpoint = "/var/lib/frigate";
-          mountOptions = [
-            "noatime"
-            "nofail"
-            "x-systemd.device-timeout=30s"
-          ];
+          subvolumes = lib.genAttrs' [ "recordings" "clips" "exports" ] (name: {
+            name = "subvolumes/${name}";
+            value = {
+              mountpoint = "/var/lib/frigate/${name}";
+              mountOptions = [
+                "noatime"
+                "nofail"
+                "x-systemd.device-timeout=30s"
+              ];
+            };
+          });
         };
       };
     };

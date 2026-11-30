@@ -16,6 +16,7 @@ in
       nixos.build-target
       nixos.gpu-nvidia
       nixos.observed
+      nixos.frigate
     ];
 
     gpu.nvidia.cudaCapabilities = [ "8.6" ]; # RTX A2000
@@ -26,6 +27,15 @@ in
     system.stateVersion = "27.05";
 
     # disko marks every bcachefs as needed in early boot; the recordings drive isn't, and nofail only works later.
-    fileSystems."/var/lib/frigate".neededForBoot = lib.mkForce false;
+    fileSystems =
+      lib.genAttrs
+        [
+          "/var/lib/frigate/recordings"
+          "/var/lib/frigate/clips"
+          "/var/lib/frigate/exports"
+        ]
+        (_: {
+          neededForBoot = lib.mkForce false;
+        });
   };
 }
