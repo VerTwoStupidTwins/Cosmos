@@ -3,7 +3,7 @@
 # dead code (deadnix). Entering the dev shell installs them; on tenjin direnv does that on `cd /Cosmos` (.envrc,
 # modules/features/deploy.nix). A misformatted file is formatted in place and the commit stops, to look and add again.
 # The same hooks run over the whole repo as `checks.<system>.pre-commit`, which is what CI runs, so the two can't
-# disagree.
+# disagree. The shell also carries sops, for secrets/.
 { inputs, ... }:
 {
   imports = [ inputs.git-hooks.flakeModule ];
@@ -56,7 +56,10 @@
         };
       };
 
+      # sops for editing secrets/*.yaml (.sops.yaml says who can read each); it finds the admin key through 1Password
+      # (SOPS_AGE_KEY_CMD, modules/desktop/1password.nix).
       devShells.default = pkgs.mkShellNoCC {
+        packages = [ pkgs.sops ];
         shellHook = config.pre-commit.installationScript;
       };
     };
