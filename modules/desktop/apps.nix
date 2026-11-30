@@ -18,6 +18,8 @@
             pavucontrol
             # Game streaming from lugh's Wolf (modules/features/wolf.nix), over NetBird.
             moonlight-qt
+            # 3D printing: slicing models for the printer.
+            orca-slicer
           ];
         }
       )
