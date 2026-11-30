@@ -219,6 +219,18 @@ in
               addresses = [ "100.94.128.187" ];
             };
           };
+          nodes.kuebiko.interfaces = {
+            enp2s0 = {
+              network = "home";
+              addresses = [ "10.77.10.213" ];
+              physicalConnections = [ (mkConnection "router" "lan") ];
+            };
+            nb-wt0 = {
+              network = "netbird";
+              virtual = true;
+              addresses = [ "100.94.93.103" ];
+            };
+          };
         }
       )
     ];

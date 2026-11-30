@@ -108,6 +108,7 @@ in
       akita.ip = "100.94.136.207";
       lugh.ip = "100.94.36.6";
       nabu.ip = "100.94.123.249";
+      kuebiko.ip = "100.94.93.103";
       hestia.ip = "100.94.252.21";
     };
 
@@ -136,6 +137,7 @@ in
         members = [
           "lugh"
           "nabu"
+          "kuebiko"
           "tenjin"
           "brigid"
         ];

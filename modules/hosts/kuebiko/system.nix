@@ -15,9 +15,11 @@ in
       # Deployed from the desktops (rebuild-kuebiko, deploy.nix), built on lugh.
       nixos.build-target
       nixos.gpu-nvidia
+      nixos.observed
     ];
 
     gpu.nvidia.cudaCapabilities = [ "8.6" ]; # RTX A2000
+    observed.nvidia = true;
 
     nixpkgs.hostPlatform = "x86_64-linux";
     hardware.facter.reportPath = ./facter.json;

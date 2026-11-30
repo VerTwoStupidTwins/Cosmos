@@ -5,6 +5,7 @@ let
   hosts = {
     lugh = { };
     nabu.nvidia = true;
+    kuebiko.nvidia = true;
     tenjin.sometimesOff = true;
     brigid.sometimesOff = true;
   };
