@@ -14,6 +14,12 @@ let
   kuebiko = config.cosmos.netbird.peers.kuebiko.ip;
   hostname = "frigate.gatica.one";
   model = "/var/lib/frigate/models/yolov9-s-320.onnx";
+  # Its media, each a subvolume on the IronWolf (hosts/kuebiko/disko.nix).
+  media = map (name: "/var/lib/frigate/${name}") [
+    "recordings"
+    "clips"
+    "exports"
+  ];
 in
 {
   flake.modules.nixos.frigate =
@@ -175,8 +181,13 @@ in
       systemd.services.frigate = {
         environment.LD_LIBRARY_PATH = "/run/opengl-driver/lib";
         # The recordings drive mounts with nofail: without it Frigate would record onto the SSD, so it waits.
-        unitConfig.RequiresMountsFor = [ "/var/lib/frigate/recordings" ];
+        unitConfig.RequiresMountsFor = media;
         serviceConfig.SupplementaryGroups = [ "video" ];
+        # The media subvolumes' roots belong to root when they're made (and on a replacement drive); Frigate's they
+        # must be, or it can't write into them. Run as root ("+"), before the module's own steps.
+        serviceConfig.ExecStartPre = lib.mkBefore [
+          "+${lib.getExe' pkgs.coreutils "chown"} frigate:frigate ${lib.concatStringsSep " " media}"
+        ];
       };
 
       # Frigate's nginx, for lugh's proxy only: port 80 on NetBird, which lets only lugh in (policy CosmosNvrProxy).
