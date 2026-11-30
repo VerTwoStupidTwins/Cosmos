@@ -9,7 +9,12 @@
   imports = [ inputs.git-hooks.flakeModule ];
 
   perSystem =
-    { config, pkgs, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     {
       pre-commit.settings.hooks = {
         treefmt = {
@@ -17,6 +22,38 @@
           package = pkgs.nixfmt-tree;
         };
         deadnix.enable = true;
+
+        # After each commit on main, push it to Forgejo in the background, so the other desktop's sync
+        # (modules/desktop/repo-sync.nix) picks it up within minutes. Skipped mid-rebase and in clones of elsewhere;
+        # offline, it says so and the next commit pushes both.
+        push = {
+          enable = true;
+          name = "push to Forgejo";
+          stages = [ "post-commit" ];
+          always_run = true;
+          pass_filenames = false;
+          entry = lib.getExe (
+            pkgs.writeShellApplication {
+              name = "push-after-commit";
+              runtimeInputs = with pkgs; [
+                git
+                libnotify
+                util-linux
+              ];
+              text = ''
+                [ "$(git symbolic-ref -q --short HEAD)" = main ] || exit 0
+                gitdir=$(git rev-parse --git-dir)
+                [ -e "$gitdir/rebase-merge" ] || [ -e "$gitdir/rebase-apply" ] && exit 0
+                case "$(git remote get-url origin 2>/dev/null)" in
+                  *git.gatica.one*) ;;
+                  *) exit 0 ;;
+                esac
+                setsid -f sh -c 'git push -q origin main >/dev/null 2>&1 ||
+                  notify-send -a Cosmos "Cosmos repo" "Push to Forgejo failed; the next commit tries again (or git push)."'
+              '';
+            }
+          );
+        };
       };
 
       devShells.default = pkgs.mkShellNoCC {
