@@ -32,6 +32,10 @@ in
         loki = 3100;
         pyroscope = 4040;
         grafana = 3000;
+        tempo = 3200;
+        # Tempo's own gRPC port (its default, 9095, is taken on lugh) and its OTLP/HTTP receiver.
+        tempoGrpc = 9097;
+        tempoOtlp = 4318;
       };
 
       alwaysOn = ''host!~"${lib.concatStringsSep "|" sometimesOff}"'';
@@ -241,6 +245,9 @@ in
         # Its own links, and the source link on each alert, point here (prometheus.gatica.one, behind Pocket ID).
         webExternalUrl = "https://prometheus.gatica.one";
         retentionTime = "90d";
+        # Also takes metrics pushed over OTLP at /api/v1/otlp/v1/metrics, on loopback only (Hermes' tokens, costs and
+        # timings, hermes.nix).
+        extraFlags = [ "--web.enable-otlp-receiver" ];
         globalConfig.scrape_interval = "30s";
         ruleFiles = [ rules ];
         alertmanagers = [
@@ -405,6 +412,44 @@ in
         ];
       };
 
+      # Traces: each turn of an agent as one tree of model calls, tools, approvals and subagents (Hermes, hermes.nix),
+      # pushed over OTLP/HTTP on loopback. Grafana shows them (Explore → Tempo). Single binary on the local disk, kept 30
+      # days; no usage reports to Grafana Labs.
+      services.tempo = {
+        enable = true;
+        settings =
+          let
+            dir = "/var/lib/tempo";
+          in
+          {
+            stream_over_http_enabled = true;
+            server = {
+              http_listen_address = "127.0.0.1";
+              http_listen_port = ports.tempo;
+              grpc_listen_address = "127.0.0.1";
+              grpc_listen_port = ports.tempoGrpc;
+            };
+            distributor = {
+              # The default 2 KB would cut prompts and replies mid-way.
+              max_attribute_bytes = 131072;
+              receivers.otlp.protocols.http.endpoint = "127.0.0.1:${toString ports.tempoOtlp}";
+            };
+            storage.trace = {
+              backend = "local";
+              wal.path = "${dir}/wal";
+              local.path = "${dir}/blocks";
+            };
+            # Tempo 3 keeps these under /var/tempo unless told otherwise.
+            live_store = {
+              shutdown_marker_dir = "${dir}/live-store/shutdown-marker";
+              wal.path = "${dir}/live-store/traces";
+            };
+            backend_scheduler.local_work_path = "${dir}/work";
+            backend_worker.compaction.block_retention = "720h";
+            usage_report.reporting_enabled = false;
+          };
+      };
+
       networking.firewall.interfaces."nb-wt0".allowedTCPPorts = [
         ports.loki
         ports.pyroscope
@@ -504,6 +549,12 @@ in
               type = "grafana-pyroscope-datasource";
               url = "http://127.0.0.1:${toString ports.pyroscope}";
             }
+            {
+              name = "Tempo";
+              uid = "tempo";
+              type = "tempo";
+              url = "http://127.0.0.1:${toString ports.tempo}";
+            }
           ];
           dashboards.settings.providers = [
             {
@@ -558,6 +609,7 @@ in
           "prometheus-blackbox-exporter"
           "loki"
           "grafana"
+          "tempo"
         ];
         ports = {
           inherit (ports)
@@ -565,6 +617,7 @@ in
             alertmanager
             loki
             grafana
+            tempo
             ;
           alertmanager-ntfy = ports.alertmanagerNtfy;
           blackbox = ports.blackbox;

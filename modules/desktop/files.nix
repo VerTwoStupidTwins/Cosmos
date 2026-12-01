@@ -51,6 +51,15 @@
                 "x-scheme-handler/tonsite" = "org.telegram.desktop.desktop";
                 "x-scheme-handler/ton" = "org.telegram.desktop.desktop";
               }
+              # Links and web pages open in Helium (apps.nix); Firefox stays under "Open with".
+              // lib.genAttrs [
+                "x-scheme-handler/http"
+                "x-scheme-handler/https"
+                "x-scheme-handler/about"
+                "x-scheme-handler/unknown"
+                "text/html"
+                "application/xhtml+xml"
+              ] (_: "helium.desktop")
               # Images open in Loupe rather than Krita, which had claimed PNGs; Krita stays under "Open with".
               // lib.genAttrs [
                 "image/png"

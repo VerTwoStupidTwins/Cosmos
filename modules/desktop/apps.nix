@@ -8,6 +8,10 @@
         {
           programs.firefox.enable = true;
 
+          # Helium is the default browser: links via xdg.mimeApps (files.nix), Mod+Shift+B (niri.kdl), and this
+          # for terminal tools that read $BROWSER.
+          home.sessionVariables.BROWSER = "helium";
+
           home.packages = with pkgs; [
             # Privacy-focused Chromium (ungoogled-chromium underneath), from its community flake.
             inputs.helium.packages.${pkgs.stdenv.hostPlatform.system}.helium

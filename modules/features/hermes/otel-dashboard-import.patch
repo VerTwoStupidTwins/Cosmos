@@ -1,0 +1,22 @@
+--- a/dashboard/plugin_api.py
++++ b/dashboard/plugin_api.py
+@@ -50,7 +50,18 @@
+     try:
+         import hermes_otel  # noqa: F401
+     except ImportError:
+-        pass
++        # Nix installs the plugin as nix-managed-hermes_otel, so load it from here under its own name.
++        import importlib.util
++        spec = importlib.util.spec_from_file_location(
++            "hermes_otel", _HERE.parent / "__init__.py", submodule_search_locations=[str(_HERE.parent)]
++        )
++        module = importlib.util.module_from_spec(spec)
++        sys.modules["hermes_otel"] = module
++        try:
++            spec.loader.exec_module(module)
++        except Exception:
++            del sys.modules["hermes_otel"]
++            raise
+     finally:
+         if inserted and pkg_parent in sys.path:
+             sys.path.remove(pkg_parent)  # the first occurrence: the one inserted above

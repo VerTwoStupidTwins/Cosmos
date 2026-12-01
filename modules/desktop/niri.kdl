@@ -140,8 +140,8 @@ window-rule {
 
 // Apps that open on their home workspace. Picture-in-picture stays with whatever is on screen.
 window-rule {
-    match app-id=r#"^firefox$"#
-    exclude title=r#"^Picture-in-Picture$"#
+    match app-id=r#"^(firefox|helium)$"#
+    exclude title=r#"^Picture[- ]in[- ][Pp]icture$"#
     open-on-workspace "web"
 }
 window-rule {
@@ -156,7 +156,7 @@ window-rule {
 
 // Widths on open: the big apps take two thirds; everything else, kitty included, the default half.
 window-rule {
-    match app-id=r#"^firefox$"#
+    match app-id=r#"^(firefox|helium)$"#
     match app-id=r#"^md\.obsidian\.Obsidian$"#
     default-column-width { proportion 0.66667; }
 }
@@ -192,7 +192,7 @@ window-rule {
 
 // Picture-in-picture floats small in the bottom-right corner.
 window-rule {
-    match app-id=r#"^firefox$"# title=r#"^Picture-in-Picture$"#
+    match app-id=r#"^(firefox|helium)$"# title=r#"^Picture[- ]in[- ][Pp]icture$"#
     open-floating true
     default-column-width { fixed 480; }
     default-window-height { fixed 270; }
@@ -224,7 +224,7 @@ window-rule {
 window-rule {
     match app-id=r#"^mpv$"#
     match app-id=r#"^com\.moonlight_stream\.Moonlight$"#
-    match app-id=r#"^firefox$"# title=r#"^Picture-in-Picture$"#
+    match app-id=r#"^(firefox|helium)$"# title=r#"^Picture[- ]in[- ][Pp]icture$"#
     match app-id=r#"^com\.gabm\.satty$"#
     opacity 1.0
 }
@@ -247,7 +247,7 @@ binds {
     Mod+Shift+Return hotkey-overlay-title="Floating Terminal" { spawn "kitty" "--single-instance" "--class" "kitty-float"; }
     Mod+Space hotkey-overlay-title="Launcher" { spawn "qs" "-c" "bar" "ipc" "call" "launcher" "toggle"; }
     Mod+E hotkey-overlay-title="Files" { spawn "thunar"; }
-    Mod+Shift+B hotkey-overlay-title="Browser" { spawn "firefox"; }
+    Mod+Shift+B hotkey-overlay-title="Browser" { spawn "helium"; }
     Mod+Shift+O hotkey-overlay-title="Obsidian" { spawn "obsidian"; }
     Mod+P hotkey-overlay-title="1Password" { spawn "1password" "--toggle"; }
     Mod+Shift+Space hotkey-overlay-title="1Password Quick Access" { spawn "1password" "--quick-access"; }

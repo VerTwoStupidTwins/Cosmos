@@ -194,6 +194,44 @@ in
           cp ${src}/plugins/obsidian/{plugin.json,LICENSE} $out/
           cp -r ${src}/plugins/obsidian/skills/{obsidian-markdown,obsidian-bases,json-canvas} $out/skills/
         '';
+      # OpenTelemetry for every turn: model and API calls (tokens, cost, timing), tools, approvals and subagents, as
+      # traces to Tempo and metrics to Prometheus on this host (observability.nix). Its Python needs come from Hermes'
+      # own otlp group (extraDependencyGroups below); the gRPC exporter and PyYAML are dropped from its list, since it
+      # loads gRPC only for a gRPC backend and reads YAML with Hermes' ruamel when PyYAML is missing.
+      otelPlugin =
+        let
+          src = pkgs.fetchFromGitHub {
+            owner = "briancaffey";
+            repo = "hermes-otel";
+            rev = "e23f1d21d8c4d6898ec2bc295fd4fc63d02378f8";
+            hash = "sha256-v7vfM9AB9KGClpNxWUuaOqWWY/NwRnD7yinK1QLAIzQ=";
+          };
+        in
+        # Its dashboard tab imports it as hermes_otel, a folder name it doesn't have here (nix-managed-hermes_otel), so
+        # the patch loads it from its own folder.
+        pkgs.runCommand "hermes_otel" { nativeBuildInputs = [ pkgs.patch ]; } ''
+          cp -r ${src}/hermes_otel $out
+          chmod -R u+w $out
+          sed -i -e '/opentelemetry-exporter-otlp-proto-grpc/d' -e '/PyYAML/d' $out/plugin.yaml $out/requirements.txt
+          patch -d $out -p1 < ${./hermes/otel-dashboard-import.patch}
+        '';
+      # Where the traces and metrics go, and how much of each conversation they carry: previews (1,200 characters)
+      # of prompts, replies and tool input and output, not whole conversations.
+      otelConfig = (pkgs.formats.yaml { }).generate "hermes_otel.yaml" {
+        project_name = "hermes-agent";
+        content_capture = "preview";
+        backends = [
+          {
+            type = "otlp";
+            name = "lugh";
+            endpoint = "http://127.0.0.1:4318/v1/traces";
+            metrics = true;
+            metrics_endpoint = "http://127.0.0.1:9090/api/v1/otlp/v1/metrics";
+            # Hermes' logs are already in Loki, from the journal.
+            logs = false;
+          }
+        ];
+      };
       # Ours: research subagents on Claude, deep dives on its strongest model, every other subagent local.
       researchRoutingPlugin = pkgs.runCommand "research-routing" { } ''
         cp -r ${./hermes/research-routing} $out
@@ -411,7 +449,10 @@ in
           vccPlugin
           planModePlugin
           researchRoutingPlugin
+          otelPlugin
         ];
+        # The OpenTelemetry SDK and OTLP/HTTP exporter, for hermes_otel.
+        extraDependencyGroups = [ "otlp" ];
         environmentFiles = [ config.sops.templates."hermes.env".path ];
 
         extraPackages = [
@@ -496,6 +537,7 @@ in
         # AGENTS.md in its working directory, which Hermes loads into every chat as project context. The repo owns both;
         # Hermes' own notes go in its skills and memory.
         hermesHomeFiles."SOUL.md" = ./hermes/SOUL.md;
+        hermesHomeFiles."hermes_otel.yaml" = otelConfig;
         workingDirectory = "/var/lib/hermes/workspace";
         documents."AGENTS.md" = ./hermes/AGENTS.md;
 
@@ -534,6 +576,7 @@ in
             "hermes-vcc-engine"
             "plan-mode"
             "obsidian"
+            "hermes_otel"
           ];
 
           # The decision model approves clearly safe commands. Anything it denies or is unsure about asks the owner.
