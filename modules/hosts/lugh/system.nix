@@ -40,6 +40,7 @@ in
       nixos.minecraft
       nixos.observability
       nixos.model-metrics
+      nixos.hermes-dashboard
       nixos.internet-monitor
       nixos.observed
       nixos.backup
@@ -58,6 +59,8 @@ in
       exclude = [
         "/var/lib/prometheus2"
         "/var/lib/loki"
+        "/var/lib/tempo"
+        "/var/lib/private/tempo"
         "/var/lib/atticd"
         "/var/lib/private/atticd"
         "/var/lib/containers"
