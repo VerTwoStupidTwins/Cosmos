@@ -223,7 +223,21 @@ in
           cameras = {
             # By the front door, under the eave, looking down the driveway to the street. Amcrest, 2960×1668 main
             # and 704×480 sub stream, both H.264 at 20 fps with AAC audio.
-            porch = camera "porch" { };
+            porch = camera "porch" {
+              # Drawn in Frigate's mask editor: the concrete from the garage out to the sidewalk, and the walkway by
+              # the door; not the street or the neighbours'.
+              zones.driveway.coordinates = "0.109,0.54,0.341,0.347,0.55,0.312,0.976,0.577,0.99,0.659,0.727,0.997,0.141,1";
+              # The camera's clock, top right, whose seconds would count as motion.
+              motion.mask.clock = {
+                friendly_name = "Camera clock";
+                coordinates = "0.65,0,1,0,1,0.11,0.65,0.11";
+              };
+              # Review only what happens in the driveway: passing cars and walkers on the street stay out of it.
+              review = {
+                alerts.required_zones = [ "driveway" ];
+                detections.required_zones = [ "driveway" ];
+              };
+            };
           };
 
           # Driveway things: people, vehicles and animals. Parked cars count once, as stationary objects.
@@ -235,6 +249,8 @@ in
             "dog"
             "cat"
           ];
+          # Alerts (kept, and worth a notification) are people; vehicles and animals are detections, the quieter list.
+          review.alerts.labels = [ "person" ];
         };
       };
 
