@@ -22,9 +22,10 @@ Readout {
         objects: root.sink ? [root.sink] : []
     }
 
+    // Mute and scroll go through swayosd, so its OSD shows the change.
     onPressed: button => {
         if (button === Qt.RightButton) {
-            if (root.ready) root.sink.audio.muted = !root.sink.audio.muted;
+            Quickshell.execDetached([Config.swayosdClient, "--output-volume", "mute-toggle"]);
         } else if (button === Qt.LeftButton) {
             Panels.toggle("audio");
         } else if (button === Qt.MiddleButton) {
@@ -32,7 +33,6 @@ Readout {
         }
     }
     onScrolled: delta => {
-        if (!root.ready) return;
-        root.sink.audio.volume = Math.max(0, Math.min(1, root.volume + (delta > 0 ? 0.05 : -0.05)));
+        Quickshell.execDetached([Config.swayosdClient, "--max-volume", "100", "--output-volume", delta > 0 ? "+5" : "-5"]);
     }
 }

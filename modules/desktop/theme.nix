@@ -355,6 +355,8 @@ in
                   # GTK reads this when an app starts: apps opened after a change get the new
                   # colours, open ones keep theirs (GTK under niri has no way to reload it live).
                   "gtk.css".file = fromStylix "gtk.css" "${inputs.stylix}/modules/gtk/gtk.css.mustache";
+                  # Except swayosd, which is always running: a restart takes the new colours (it holds no state).
+                  "gtk.css".hook = "${pkgs.systemd}/bin/systemctl --user try-restart swayosd.service || true";
 
                   # Qt's style: the Kvantum theme "Cosmos", Stylix's Base16Kvantum in the
                   # wallpaper's colours. Like GTK, Qt apps take it when they start.

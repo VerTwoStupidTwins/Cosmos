@@ -20,6 +20,14 @@
           };
         }
       )
+      (
+        { pkgs, ... }:
+        {
+          # swayosd writes the backlight itself: its udev rule hands the brightness files to `video`.
+          services.udev.packages = [ pkgs.swayosd ];
+          users.users.twins.extraGroups = [ "video" ];
+        }
+      )
     ];
 
     programs.hyprlock.enable = true; # registers the PAM service hyprlock needs
@@ -202,6 +210,7 @@
                   readonly property string systemdRun: "${pkgs.systemd}/bin/systemd-run"
                   readonly property string notifySend: "${pkgs.libnotify}/bin/notify-send"
                   readonly property string swayncClient: "${config.services.swaync.package}/bin/swaync-client"
+                  readonly property string swayosdClient: "${config.services.swayosd.package}/bin/swayosd-client"
                   readonly property string wlCopy: "${pkgs.wl-clipboard}/bin/wl-copy"
                   readonly property string xdgOpen: "${pkgs.xdg-utils}/bin/xdg-open"
                   readonly property string satty: "${pkgs.satty}/bin/satty"
@@ -294,6 +303,32 @@
           };
           # The look above replaces Stylix's.
           stylix.targets.swaync.enable = false;
+
+          # The OSD for volume, mic, brightness and the keyboard light: swayosd, a pill low in the middle of the screen.
+          # It only shows changes made through swayosd-client (niri's keys, the bar's VOL/BRT scroll, KbdLight).
+          # Colours are the GTK theme's, so the wallpaper's; theme.nix restarts it when they change.
+          services.swayosd = {
+            enable = true;
+            stylePath = pkgs.writeText "swayosd.css" ''
+              @import url("file://${config.services.swayosd.package}/etc/xdg/swayosd/style.css");
+
+              window#osd {
+                background: alpha(@window_bg_color, 0.92);
+              }
+              window#osd image,
+              window#osd label {
+                color: @window_fg_color;
+              }
+              window#osd trough,
+              window#osd segment {
+                background: alpha(@window_fg_color, 0.2);
+              }
+              window#osd progress,
+              window#osd segment.active {
+                background: @accent_bg_color;
+              }
+            '';
+          };
 
           # Clipboard history: every copy, text and images, for the bar's picker (ClipboardPanel.qml).
           services.cliphist = {

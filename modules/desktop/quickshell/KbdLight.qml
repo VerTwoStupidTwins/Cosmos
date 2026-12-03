@@ -27,7 +27,7 @@ Scope {
         level = Math.max(0, Math.min(100, level + delta));
         store.setText(String(level));
         apply();
-        OsdBus.keyboardLight(level / 100);
+        Quickshell.execDetached([Config.swayosdClient, "--custom-icon", "keyboard-brightness-symbolic", "--custom-progress", String(level / 100)]);
     }
 
     function apply() {

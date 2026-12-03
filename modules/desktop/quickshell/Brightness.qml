@@ -35,17 +35,15 @@ Readout {
         onTriggered: read.running = true
     }
 
+    // swayosd sets it and shows its OSD.
     Process {
         id: set
-        onExited: {
-            poll.restart();
-            OsdBus.brightness();
-        }
+        onExited: poll.restart()
     }
 
     onScrolled: delta => {
         if (set.running) return;
-        set.command = [Config.brightnessctl, "--class=backlight", "--quiet", "set", delta > 0 ? "5%+" : "5%-"];
+        set.command = [Config.swayosdClient, "--brightness", delta > 0 ? "+5" : "-5"];
         set.running = true;
     }
 }
