@@ -22,20 +22,6 @@ ShellRoot {
         }
     }
 
-    // Named apart from the IPC function below, which would otherwise shadow it.
-    Lock {
-        id: locker
-    }
-
-    // `qs -c bar ipc call lock lock`, which hypridle runs for `loginctl lock-session`.
-    IpcHandler {
-        target: "lock"
-
-        function lock(): void {
-            locker.lock();
-        }
-    }
-
     // The application launcher, on the first screen.
     LauncherPanel {
         screen: Quickshell.screens[0]
@@ -67,7 +53,6 @@ ShellRoot {
     // The power menu, on the first screen; the battery readout and Mod+Shift+E open it.
     PowerMenu {
         screen: Quickshell.screens[0]
-        locker: locker
     }
 
     // `qs -c bar ipc call power toggle`, for a keybind.

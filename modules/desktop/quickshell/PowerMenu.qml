@@ -10,7 +10,6 @@ import Quickshell.Wayland
 PanelWindow {
     id: menu
 
-    required property var locker
     property int current: 0
     // The index of the action waiting for its confirming press, or -1.
     property int armed: -1
@@ -26,7 +25,8 @@ PanelWindow {
     function run(index) {
         switch (actions[index].label) {
         case "LOCK":
-            locker.lock();
+            // hypridle answers with hyprlock (lock_cmd).
+            Quickshell.execDetached(["loginctl", "lock-session"]);
             break;
         case "SUSPEND":
             // hypridle locks first (before_sleep_cmd).

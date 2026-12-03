@@ -23,8 +23,6 @@
     ];
 
     programs.hyprlock.enable = true; # registers the PAM service hyprlock needs
-    # The Quickshell lock screen checks passwords through this one (Lock.qml).
-    security.pam.services.quickshell = { };
     # Polkit password prompts (udisksctl, systemctl, 1Password's SSH agent…): Soteria, a Rust GTK agent run as a
     # user service in the graphical session. It replaced the bar's own AUTH plate (PolkitPanel.qml).
     security.soteria.enable = true;
@@ -252,40 +250,65 @@
             allowImages = true;
           };
 
-          # $base00…$base0f come from the theme's hyprlock.conf, sourced first.
+          # The lock screen, Material-ish: the wallpaper blurred, a large light clock and the date, and a pill-shaped
+          # password field. $base00…$base0f and $accent come from the theme's hyprlock.conf, sourced first.
           programs.hyprlock = {
             enable = true;
             settings = {
+              general = {
+                hide_cursor = true;
+                ignore_empty_input = true;
+              };
               background = [
                 {
                   path = "${theme}/wallpaper";
                   color = "$base00";
-                  blur_passes = 2;
-                  brightness = 0.7;
+                  blur_passes = 3;
+                  blur_size = 8;
+                  brightness = 0.6;
                 }
               ];
               label = [
                 {
                   text = "$TIME";
+                  color = "$base06";
+                  font_family = "${sans} Light";
+                  font_size = 96;
+                  position = "0, 180";
+                  halign = "center";
+                  valign = "center";
+                }
+                {
+                  text = ''cmd[update:60000] date +"%A, %-d %B"'';
                   color = "$base05";
-                  font_family = mono;
-                  font_size = 64;
-                  position = "0, 120";
+                  font_family = sans;
+                  font_size = 20;
+                  position = "0, 90";
                   halign = "center";
                   valign = "center";
                 }
               ];
               input-field = [
                 {
-                  size = "300, 50";
-                  position = "0, 0";
+                  size = "320, 56";
+                  position = "0, -40";
                   halign = "center";
                   valign = "center";
-                  outer_color = "$accent";
+                  rounding = -1; # fully round ends
+                  # The outline matches the field until hyprlock colours it: checking, wrong password, caps lock.
+                  outline_thickness = 2;
+                  outer_color = "$base01";
                   inner_color = "$base01";
-                  font_color = "$base05";
-                  check_color = "$base0a";
-                  fail_color = "$base08";
+                  font_color = "$base06";
+                  font_family = sans;
+                  placeholder_text = "Password";
+                  fail_text = "$FAIL";
+                  check_color = "$accent";
+                  fail_color = "$base09";
+                  capslock_color = "$base0a";
+                  dots_size = 0.22;
+                  dots_spacing = 0.35;
+                  fade_on_empty = false;
                 }
               ];
             };
@@ -295,8 +318,10 @@
             enable = true;
             settings = {
               general = {
-                # The Quickshell lock screen, or hyprlock when the bar isn't running to show it.
-                lock_cmd = "${config.programs.quickshell.package}/bin/qs -c bar ipc call lock lock || pidof hyprlock || hyprlock";
+                # hyprlock, once: `loginctl lock-session` (Mod+Alt+L, the power menu, idle, sleep) all end up here.
+                # If hyprlock ever dies, niri keeps the session locked; from a TTY,
+                # `WAYLAND_DISPLAY=wayland-1 hyprlock` brings the prompt back.
+                lock_cmd = "pidof hyprlock || hyprlock";
                 before_sleep_cmd = "loginctl lock-session";
               };
               listener = [
