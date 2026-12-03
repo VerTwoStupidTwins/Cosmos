@@ -148,6 +148,25 @@
           terminal = pkgs.writeShellScript "kitty-single" ''
             exec ${config.programs.kitty.package}/bin/kitty --single-instance "$@"
           '';
+          # `tui-panel audio|network|bluetooth`: wiremix, nmtui or bluetui in a floating kitty (app id
+          # kitty-panel-<name>, placed by niri.kdl), or closes it if it's already open. The bar's VOL, COM and BT
+          # readouts and Mod+Alt+A/W/B run it.
+          tuiPanel = pkgs.writeShellScriptBin "tui-panel" ''
+            case "$1" in
+              audio) cmd=(${pkgs.wiremix}/bin/wiremix) ;;
+              network) cmd=(${pkgs.networkmanager}/bin/nmtui) ;;
+              bluetooth) cmd=(${pkgs.bluetui}/bin/bluetui) ;;
+              *)
+                echo "usage: tui-panel audio|network|bluetooth" >&2
+                exit 2
+                ;;
+            esac
+            class="kitty-panel-$1"
+            niri=${osConfig.programs.niri.package}/bin/niri
+            id=$("$niri" msg --json windows | ${pkgs.jq}/bin/jq -r --arg c "$class" 'first(.[] | select(.app_id == $c) | .id) // empty')
+            if [ -n "$id" ]; then exec "$niri" msg action close-window --id "$id"; fi
+            exec ${terminal} --class "$class" --title "$1" "''${cmd[@]}"
+          '';
         in
         {
           home.packages = with pkgs; [
@@ -157,6 +176,7 @@
             slurp
             wl-clipboard
             libnotify # notify-send, for scripts to reach swaync
+            tuiPanel
           ];
 
           programs.kitty = {
@@ -211,6 +231,7 @@
                   readonly property string notifySend: "${pkgs.libnotify}/bin/notify-send"
                   readonly property string swayncClient: "${config.services.swaync.package}/bin/swaync-client"
                   readonly property string swayosdClient: "${config.services.swayosd.package}/bin/swayosd-client"
+                  readonly property string tuiPanel: "${tuiPanel}/bin/tui-panel"
                   readonly property string wlCopy: "${pkgs.wl-clipboard}/bin/wl-copy"
                   readonly property string xdgOpen: "${pkgs.xdg-utils}/bin/xdg-open"
                   readonly property string satty: "${pkgs.satty}/bin/satty"

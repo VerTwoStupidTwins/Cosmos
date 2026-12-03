@@ -1,6 +1,7 @@
-// Bluetooth on the bottom bar: the connected device (or how many), ON or OFF. A click opens the
-// Bluetooth plate. Hidden without an adapter.
+// Bluetooth on the bottom bar: the connected device (or how many), ON or OFF. A click opens (or
+// closes) bluetui in a floating terminal. Hidden without an adapter.
 import QtQuick
+import Quickshell
 import Quickshell.Bluetooth
 
 Readout {
@@ -14,5 +15,5 @@ Readout {
     reading: !on ? "OFF" : connected.length === 1 ? connected[0].name.slice(0, 14) : connected.length > 1 ? connected.length + " DEV" : "ON"
     tone: on ? Theme.accent : Theme.muted
 
-    onPressed: Panels.toggle("bluetooth")
+    onPressed: Quickshell.execDetached([Config.tuiPanel, "bluetooth"])
 }

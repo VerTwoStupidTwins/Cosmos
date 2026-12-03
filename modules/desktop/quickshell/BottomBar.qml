@@ -60,15 +60,6 @@ PanelWindow {
     MediaPanel {
         screen: bar.screen
     }
-    NetworkPanel {
-        screen: bar.screen
-    }
-    AudioPanel {
-        screen: bar.screen
-    }
-    BluetoothPanel {
-        screen: bar.screen
-    }
     DrivesPanel {
         screen: bar.screen
     }

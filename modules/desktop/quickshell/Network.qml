@@ -1,5 +1,6 @@
 // The link NetworkManager has up: wired, or Wi-Fi with its signal as a four-bar meter.
 import QtQuick
+import Quickshell
 import Quickshell.Networking
 
 Readout {
@@ -16,6 +17,6 @@ Readout {
     reading: wired ? "WIRED" : network ? network.name : "NO LINK"
     tone: wired || network ? Theme.accent : Theme.urgent
 
-    // A click opens the network plate.
-    onPressed: Panels.toggle("network")
+    // A click opens (or closes) nmtui in a floating terminal.
+    onPressed: Quickshell.execDetached([Config.tuiPanel, "network"])
 }

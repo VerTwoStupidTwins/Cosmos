@@ -1,5 +1,5 @@
-// The default output. Scroll to change the volume, right click to mute, left click for the audio
-// plate, middle click for pavucontrol.
+// The default output. Scroll to change the volume, right click to mute, left click for wiremix in a
+// floating terminal, middle click for pavucontrol.
 import QtQuick
 import Quickshell
 import Quickshell.Services.Pipewire
@@ -27,7 +27,7 @@ Readout {
         if (button === Qt.RightButton) {
             Quickshell.execDetached([Config.swayosdClient, "--output-volume", "mute-toggle"]);
         } else if (button === Qt.LeftButton) {
-            Panels.toggle("audio");
+            Quickshell.execDetached([Config.tuiPanel, "audio"]);
         } else if (button === Qt.MiddleButton) {
             Quickshell.execDetached([Config.pavucontrol]);
         }
