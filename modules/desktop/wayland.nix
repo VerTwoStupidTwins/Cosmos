@@ -148,6 +148,13 @@
           terminal = pkgs.writeShellScript "kitty-single" ''
             exec ${config.programs.kitty.package}/bin/kitty --single-instance "$@"
           '';
+          cosmosPower = pkgs.rustPlatform.buildRustPackage {
+            pname = "cosmos-power";
+            version = "0.1.0";
+            src = ./cosmos-power;
+            cargoLock.lockFile = ./cosmos-power/Cargo.lock;
+            meta.mainProgram = "cosmos-power";
+          };
           # `tui-panel audio|network|bluetooth`: wiremix, nmtui or bluetui in a floating kitty (app id
           # kitty-panel-<name>, placed by niri.kdl), or closes it if it's already open. The bar's VOL, COM and BT
           # readouts and Mod+Alt+A/W/B run it.
@@ -178,6 +185,24 @@
             libnotify # notify-send, for scripts to reach swaync
             tuiPanel
           ];
+
+          # Battery notifications (./cosmos-power, Rust): plugged in / on battery with the level and time, and warnings
+          # at 15, 10 and 5 %, all in one notification slot with UPower's battery icon. It replaced poweralertd, whose
+          # titles were raw device names ("Power status: CROS_USBPD_CHARGER0") with one per charger device. It idles
+          # where there's no battery.
+          systemd.user.services.cosmos-power = {
+            Unit = {
+              Description = "Battery notifications from UPower";
+              PartOf = [ config.wayland.systemd.target ];
+              After = [ config.wayland.systemd.target ];
+            };
+            Service = {
+              ExecStart = lib.getExe cosmosPower;
+              Restart = "on-failure";
+              RestartSec = 2;
+            };
+            Install.WantedBy = [ config.wayland.systemd.target ];
+          };
 
           programs.kitty = {
             enable = true;
@@ -319,6 +344,18 @@
               }
               .control-center {
                 box-shadow: none;
+              }
+              /* Room around the text (the stock style has 4 px), a lighter title, and a softer body. */
+              .notification-row .notification-background .notification .notification-default-action {
+                padding: 12px 16px;
+              }
+              .notification-row .notification-background .notification .notification-default-action .notification-content .text-box .summary {
+                font-size: 15px;
+                font-weight: 600;
+              }
+              .notification-row .notification-background .notification .notification-default-action .notification-content .text-box .body {
+                font-size: 14px;
+                opacity: 0.85;
               }
             '';
           };

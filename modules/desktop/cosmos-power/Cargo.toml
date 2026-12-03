@@ -1,0 +1,14 @@
+[package]
+name = "cosmos-power"
+version = "0.1.0"
+edition = "2024"
+description = "Battery notifications from UPower: plugged in / on battery, and low-battery warnings"
+publish = false
+
+[dependencies]
+futures-util = { version = "0.3", default-features = false }
+tokio = { version = "1", features = ["macros", "rt", "time"] }
+zbus = { version = "5", default-features = false, features = ["tokio"] }
+
+[profile.release]
+lto = "thin"
