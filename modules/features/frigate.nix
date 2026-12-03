@@ -8,7 +8,9 @@
 # The model isn't in the repo (it's a 30 MB export): it lives at ${model} on kuebiko, made once with the export in
 # Frigate's docs (YOLOv9, size s, 320×320; modules/hosts/kuebiko/README.md has the steps).
 #
-# Cameras go in services.frigate.settings.cameras, their RTSP passwords in secrets/kuebiko.yaml.
+# Each camera is a pair of go2rtc streams (main and sub) and a Frigate camera reading them from go2rtc, so the camera
+# has one connection and live view plays smoothly (go2rtc's MSE, through Frigate's nginx). Passwords live in
+# secrets/kuebiko.yaml (frigate-cameras-env, URL-encoded), which go2rtc reads as environment variables.
 { config, ... }:
 let
   kuebiko = config.cosmos.netbird.peers.kuebiko.ip;
@@ -127,6 +129,40 @@ in
           "toothbrush"
         ]
       );
+      # A Frigate camera on go2rtc's streams <name> (recorded, with its audio) and <name>_sub (detection).
+      camera =
+        name: extra:
+        lib.recursiveUpdate {
+          ffmpeg = {
+            output_args.record = "preset-record-generic-audio-aac";
+            inputs = [
+              {
+                path = "rtsp://127.0.0.1:8554/${name}";
+                input_args = "preset-rtsp-restream";
+                roles = [ "record" ];
+              }
+              {
+                path = "rtsp://127.0.0.1:8554/${name}_sub";
+                input_args = "preset-rtsp-restream";
+                roles = [ "detect" ];
+              }
+            ];
+          };
+          detect = {
+            width = 704;
+            height = 480;
+            fps = 5;
+          };
+          live.streams = {
+            Main = name;
+            Sub = "${name}_sub";
+          };
+        } extra;
+      # An Amcrest (Dahua) camera's main and sub streams, for go2rtc.
+      amcrest = ip: password: {
+        main = "rtsp://admin:${password}@${ip}:554/cam/realmonitor?channel=1&subtype=0";
+        sub = "rtsp://admin:${password}@${ip}:554/cam/realmonitor?channel=1&subtype=1";
+      };
       frigate = pkgs.frigate.override {
         python313Packages = python3Packages.overrideScope (
           _: super: { onnxruntime = super.onnxruntime.override { inherit onnxruntime; }; }
@@ -180,10 +216,48 @@ in
           # none, and the stock fallback, viewer, can't add cameras or change settings.
           proxy.default_role = "admin";
 
-          # None yet: each camera goes here, its password from sops.
-          cameras = { };
+          # The streams as go2rtc has them (below), so Frigate knows live view's names; the password stays a placeholder.
+          go2rtc.streams = config.services.go2rtc.settings.streams;
+
+          cameras = {
+            # By the front door, under the eave, looking down the driveway to the street. Amcrest, 2960×1668 main
+            # and 704×480 sub stream, both H.264 at 20 fps with AAC audio.
+            porch = camera "porch" { };
+          };
+
+          # Driveway things: people, vehicles and animals. Parked cars count once, as stationary objects.
+          objects.track = [
+            "person"
+            "car"
+            "bicycle"
+            "motorcycle"
+            "dog"
+            "cat"
+          ];
         };
       };
+
+      # go2rtc: the cameras' one connection each, restreamed to Frigate and live view. Only on this machine; Frigate's
+      # nginx (the module's frigate-go2rtc upstream) serves live view from it. ${AMCREST_PASSWORD} comes from sops.
+      services.go2rtc = {
+        enable = true;
+        settings = {
+          api.listen = "127.0.0.1:1984";
+          rtsp.listen = "127.0.0.1:8554";
+          streams =
+            let
+              porch = amcrest "10.77.10.248" "\${AMCREST_PASSWORD}";
+            in
+            {
+              porch = porch.main;
+              porch_sub = porch.sub;
+            };
+        };
+      };
+      sops.secrets.frigate-cameras-env.sopsFile = ../../secrets/kuebiko.yaml;
+      systemd.services.go2rtc.serviceConfig.EnvironmentFile =
+        config.sops.secrets.frigate-cameras-env.path;
+      systemd.services.frigate.wants = [ "go2rtc.service" ];
 
       # Frigate's processes reach the card through the driver's libraries (onnxruntime, ffmpeg's CUDA decoding).
       systemd.services.frigate = {
@@ -201,7 +275,10 @@ in
       # Frigate's nginx, for lugh's proxy only: port 80 on NetBird, which lets only lugh in (policy CosmosNvrProxy).
       networking.firewall.interfaces."nb-wt0".allowedTCPPorts = [ 80 ];
 
-      monitor.units = [ "frigate" ];
+      monitor.units = [
+        "frigate"
+        "go2rtc"
+      ];
 
       topology.self.services.frigate = {
         name = "Frigate";

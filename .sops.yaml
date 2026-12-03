@@ -19,6 +19,9 @@ creation_rules:
   - path_regex: secrets/brigid\.yaml$
     key_groups:
       - age: [*admin, *brigid]
+  - path_regex: secrets/kuebiko\.yaml$
+    key_groups:
+      - age: [*admin, *kuebiko]
   - path_regex: secrets/.*\.yaml$
     key_groups:
       - age: [*admin, *lugh, *tenjin, *nabu, *brigid, *kuebiko]
