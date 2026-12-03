@@ -155,7 +155,8 @@
             cargoLock.lockFile = ./cosmos-power/Cargo.lock;
             meta.mainProgram = "cosmos-power";
           };
-          # The Rust bar (./cosmos-shell): the one top bar, Quickshell keeps the launcher, pages and menus for now.
+          # The Rust shell (./cosmos-shell): the one top bar and the power menu (`cosmos-shell power`); Quickshell keeps the
+          # launcher, pages and other menus for now.
           cosmosShell = pkgs.rustPlatform.buildRustPackage {
             pname = "cosmos-shell";
             version = "0.1.0";
@@ -173,7 +174,8 @@
               gappsWrapperArgs+=(--prefix PATH : ${
                 lib.makeBinPath [
                   config.services.swaync.package
-                  config.programs.quickshell.package
+                  osConfig.programs.niri.package
+                  osConfig.systemd.package
                   pkgs.swayosd
                   pkgs.wireplumber
                   pkgs.bluez

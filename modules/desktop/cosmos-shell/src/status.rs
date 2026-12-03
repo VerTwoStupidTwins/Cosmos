@@ -147,7 +147,10 @@ fn spawn(cmd: &str, args: &[&str]) {
 
 pub fn volume_step(up: bool) {
     let step = if up { "+5" } else { "-5" };
-    spawn("swayosd-client", &["--max-volume", "100", "--output-volume", step]);
+    spawn(
+        "swayosd-client",
+        &["--max-volume", "100", "--output-volume", step],
+    );
 }
 
 pub fn toggle_mute() {
@@ -155,15 +158,13 @@ pub fn toggle_mute() {
 }
 
 pub fn brightness_step(up: bool) {
-    spawn("swayosd-client", &["--brightness", if up { "+5" } else { "-5" }]);
+    spawn(
+        "swayosd-client",
+        &["--brightness", if up { "+5" } else { "-5" }],
+    );
 }
 
 /// The floating terminal panels (wayland.nix's tui-panel): audio, network or bluetooth.
 pub fn panel(which: &str) {
     spawn("tui-panel", &[which]);
-}
-
-/// The power menu is still Quickshell's.
-pub fn power_menu() {
-    spawn("qs", &["-c", "bar", "ipc", "call", "power", "toggle"]);
 }

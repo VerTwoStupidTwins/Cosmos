@@ -1,6 +1,6 @@
 //! cosmos-shell: the desktop's bar, in Rust (GTK4 + relm4 + gtk4-layer-shell), on its way to replacing the
 //! Quickshell one piece by piece. For now a top bar on the first screen: niri's workspaces and the focused window's
-//! title, the clock, and swaync's notification count.
+//! title, the clock, the status island and swaync's notification count; and the power menu (`cosmos-shell power`).
 //!
 //! Styling is CSS, reloaded whenever its files change, so looks can be tuned without a rebuild:
 //! - style.css, built in, or the file named by $COSMOS_SHELL_STYLE (point it at the repo copy while working on it);
@@ -9,6 +9,7 @@
 
 mod niri;
 mod notifications;
+mod power;
 mod status;
 mod style;
 
@@ -16,10 +17,14 @@ use std::time::Duration;
 
 use gtk4_layer_shell::{Edge, Layer, LayerShell};
 use relm4::gtk::prelude::*;
-use relm4::gtk::{self, gdk, glib};
-use relm4::{ComponentParts, ComponentSender, RelmApp, SimpleComponent};
+use relm4::gtk::{self, gdk, gio, glib};
+use relm4::{
+    Component, ComponentController, ComponentParts, ComponentSender, Controller, RelmApp,
+    SimpleComponent,
+};
 
 use crate::niri::NiriView;
+use crate::power::{PowerMenu, PowerMsg};
 use crate::status::{Bluetooth, Status};
 
 #[derive(Debug)]
@@ -28,6 +33,7 @@ enum Msg {
     Notifications { count: u32, dnd: bool },
     Status(Status),
     Tick,
+    PowerMenu,
 }
 
 struct Bar {
@@ -37,6 +43,7 @@ struct Bar {
     count: u32,
     dnd: bool,
     status: Status,
+    power: Controller<PowerMenu>,
 }
 
 struct Widgets {
@@ -103,10 +110,7 @@ impl SimpleComponent for Bar {
         let clock = gtk::Label::builder().css_classes(["clock"]).build();
 
         // The right island: volume, brightness, Bluetooth, battery, notifications, power.
-        let end = gtk::Box::builder()
-            .spacing(2)
-            .css_classes(["end"])
-            .build();
+        let end = gtk::Box::builder().spacing(2).css_classes(["end"]).build();
 
         let volume = item("audio-volume-high-symbolic");
         volume.connect_clicked(|_| status::panel("audio"));
@@ -131,7 +135,8 @@ impl SimpleComponent for Bar {
 
         let power = item("system-shutdown-symbolic");
         power.set_tooltip_text(Some("Power"));
-        power.connect_clicked(|_| status::power_menu());
+        let s = sender.clone();
+        power.connect_clicked(move |_| s.input(Msg::PowerMenu));
 
         let chip = gtk::Button::builder()
             .css_classes(["item", "notifications"])
@@ -174,12 +179,19 @@ impl SimpleComponent for Bar {
             glib::ControlFlow::Continue
         });
 
+        // `cosmos-shell power` (a keybind) reaches the running bar through this action.
+        let action = gio::SimpleAction::new(POWER_ACTION, None);
+        let s = sender.input_sender().clone();
+        action.connect_activate(move |_, _| s.emit(Msg::PowerMenu));
+        relm4::main_application().add_action(&action);
+
         let model = Bar {
             output: monitor.and_then(|m| m.connector()).map(|c| c.to_string()),
             niri: NiriView::default(),
             count: 0,
             dnd: false,
             status: Status::default(),
+            power: PowerMenu::builder().launch(()).detach(),
         };
         let widgets = Widgets {
             workspaces,
@@ -205,6 +217,7 @@ impl SimpleComponent for Bar {
             Msg::Notifications { count, dnd } => (self.count, self.dnd) = (count, dnd),
             Msg::Status(status) => self.status = status,
             Msg::Tick => {}
+            Msg::PowerMenu => self.power.emit(PowerMsg::Toggle),
         }
     }
 
@@ -273,7 +286,8 @@ impl Bar {
 
         w.brightness.set_visible(s.brightness.is_some());
         if let Some(b) = s.brightness {
-            w.brightness.set_tooltip_text(Some(&format!("Brightness {b}%")));
+            w.brightness
+                .set_tooltip_text(Some(&format!("Brightness {b}%")));
         }
 
         w.bluetooth.set_visible(s.bluetooth != Bluetooth::Missing);
@@ -345,6 +359,33 @@ fn on_scroll(widget: &impl IsA<gtk::Widget>, step: fn(bool)) {
     widget.add_controller(scroll);
 }
 
+const APP_ID: &str = "one.gatica.CosmosShell";
+const POWER_ACTION: &str = "power-menu";
+
 fn main() {
-    RelmApp::new("one.gatica.CosmosShell").run::<Bar>(());
+    match std::env::args().nth(1).as_deref() {
+        None => RelmApp::new(APP_ID).run::<Bar>(()),
+        Some("power") => remote(POWER_ACTION),
+        Some(other) => {
+            eprintln!("unknown command {other:?}; usage: cosmos-shell [power]");
+            std::process::exit(2);
+        }
+    }
+}
+
+/// Runs `action` in the cosmos-shell already running, over D-Bus (GApplication's own remote actions).
+fn remote(action: &str) {
+    let app = gio::Application::new(Some(APP_ID), gio::ApplicationFlags::empty());
+    if let Err(e) = app.register(gio::Cancellable::NONE) {
+        eprintln!("couldn't reach the session bus: {e}");
+        std::process::exit(1);
+    }
+    if !app.is_remote() {
+        eprintln!("cosmos-shell isn't running");
+        std::process::exit(1);
+    }
+    app.activate_action(action, None);
+    if let Some(bus) = app.dbus_connection() {
+        let _ = bus.flush_sync(gio::Cancellable::NONE);
+    }
 }

@@ -50,20 +50,6 @@ ShellRoot {
         }
     }
 
-    // The power menu, on the first screen; the battery readout and Mod+Shift+E open it.
-    PowerMenu {
-        screen: Quickshell.screens[0]
-    }
-
-    // `qs -c bar ipc call power toggle`, for a keybind.
-    IpcHandler {
-        target: "power"
-
-        function toggle(): void {
-            Power.toggle();
-        }
-    }
-
     // `qs -c bar ipc call media toggle` for the media plate, and play-pause / next / previous
     // for the player the bar follows.
     IpcHandler {
@@ -116,7 +102,6 @@ ShellRoot {
             Pen.note();
         }
     }
-
 
     // `qs -c bar ipc call drives toggle` for the drives plate.
     IpcHandler {

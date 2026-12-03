@@ -292,7 +292,7 @@ binds {
 
     // Session.
     Mod+Alt+L hotkey-overlay-title="Lock the Screen" { spawn "loginctl" "lock-session"; }
-    Mod+Shift+E hotkey-overlay-title="Power Menu" { spawn "qs" "-c" "bar" "ipc" "call" "power" "toggle"; }
+    Mod+Shift+E hotkey-overlay-title="Power Menu" { spawn "cosmos-shell" "power"; }
     Mod+Shift+P { power-off-monitors; }
     Mod+Escape allow-inhibiting=false { toggle-keyboard-shortcuts-inhibit; }
     Ctrl+Alt+Delete { quit; }
