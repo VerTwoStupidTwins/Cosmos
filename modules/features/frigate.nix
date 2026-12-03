@@ -172,9 +172,13 @@ in
             retain.default = 30;
           };
 
-          # No login of its own: Pocket ID on lugh is the sign-in, and only lugh reaches this nginx (NetBird policy
-          # CosmosNvrProxy, firewall on nb-wt0). Otherwise it's two logins, and lugh's health check gets a 401.
+          # No login of its own: Pocket ID on lugh is the sign-in. Otherwise it's two logins, and lugh's health check
+          # gets a 401. This nginx is reachable over NetBird only: from lugh (policy CosmosNvrProxy) and the owner's
+          # admin devices (CosmosAdminAccess), all of them the owner's.
           auth.enabled = false;
+          # With its login off, Frigate takes the role from the proxy's headers and falls back to this; lugh sends
+          # none, and the stock fallback, viewer, can't add cameras or change settings.
+          proxy.default_role = "admin";
 
           # None yet: each camera goes here, its password from sops.
           cameras = { };
