@@ -93,6 +93,9 @@ in
           paths = lib.optional config.services.postgresql.enable dumps;
           exclude = [
             "/home/*/.cache"
+            # gvfs's FUSE mount: root can't even lstat it, and restic then exits 3 ("incomplete"), which counts as
+            # a failed run.
+            "/home/*/.gvfs"
           ]
           ++ lib.optional config.services.postgresql.enable config.services.postgresql.dataDir;
         };
