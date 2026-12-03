@@ -155,6 +155,34 @@
             cargoLock.lockFile = ./cosmos-power/Cargo.lock;
             meta.mainProgram = "cosmos-power";
           };
+          # The Rust bar (./cosmos-shell): the one top bar, Quickshell keeps the launcher, pages and menus for now.
+          cosmosShell = pkgs.rustPlatform.buildRustPackage {
+            pname = "cosmos-shell";
+            version = "0.1.0";
+            src = ./cosmos-shell;
+            cargoLock.lockFile = ./cosmos-shell/Cargo.lock;
+            nativeBuildInputs = [
+              pkgs.pkg-config
+              pkgs.wrapGAppsHook4
+            ];
+            buildInputs = [
+              pkgs.gtk4
+              pkgs.gtk4-layer-shell
+            ];
+            preFixup = ''
+              gappsWrapperArgs+=(--prefix PATH : ${
+                lib.makeBinPath [
+                  config.services.swaync.package
+                  config.programs.quickshell.package
+                  pkgs.swayosd
+                  pkgs.wireplumber
+                  pkgs.bluez
+                  tuiPanel
+                ]
+              })
+            '';
+            meta.mainProgram = "cosmos-shell";
+          };
           # `tui-panel audio|network|bluetooth`: wiremix, nmtui or bluetui in a floating kitty (app id
           # kitty-panel-<name>, placed by niri.kdl), or closes it if it's already open. The bar's VOL, COM and BT
           # readouts and Mod+Alt+A/W/B run it.
@@ -184,7 +212,24 @@
             wl-clipboard
             libnotify # notify-send, for scripts to reach swaync
             tuiPanel
+            cosmosShell
           ];
+
+          # The bar, on the first screen. Restarted when its build changes.
+          systemd.user.services.cosmos-shell = {
+            Unit = {
+              Description = "cosmos-shell, the top bar";
+              PartOf = [ config.wayland.systemd.target ];
+              After = [ config.wayland.systemd.target ];
+              X-Restart-Triggers = [ "${cosmosShell}" ];
+            };
+            Service = {
+              ExecStart = lib.getExe cosmosShell;
+              Restart = "on-failure";
+              RestartSec = 2;
+            };
+            Install.WantedBy = [ config.wayland.systemd.target ];
+          };
 
           # Battery notifications (./cosmos-power, Rust): plugged in / on battery with the level and time, and warnings
           # at 15, 10 and 5 %, all in one notification slot with UPower's battery icon. It replaced poweralertd, whose

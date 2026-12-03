@@ -1,5 +1,5 @@
-// The bar's entry point: a top and a bottom bar on every screen, the top one with its own
-// command station.
+// The shell's entry point. The top bar is cosmos-shell (Rust) now; this keeps the launcher, the pages
+// (station, lab, media, drives), the menus and the tablet bits, all on the first screen.
 import Quickshell
 import Quickshell.Io
 
@@ -191,22 +191,17 @@ ShellRoot {
     // A notification for each screenshot niri takes; clicking it opens satty.
     Screenshots {}
 
-
-    Variants {
-        model: Quickshell.screens
-
-        Bar {
-            required property var modelData
-            screen: modelData
-        }
+    // The pages the bars used to host, opened by their keybinds (niri.kdl).
+    StationPanel {
+        screen: Quickshell.screens[0]
     }
-
-    Variants {
-        model: Quickshell.screens
-
-        BottomBar {
-            required property var modelData
-            screen: modelData
-        }
+    LabPanel {
+        screen: Quickshell.screens[0]
+    }
+    MediaPanel {
+        screen: Quickshell.screens[0]
+    }
+    DrivesPanel {
+        screen: Quickshell.screens[0]
     }
 }

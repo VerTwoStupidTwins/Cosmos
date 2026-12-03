@@ -156,6 +156,24 @@ in
                     text = builtins.toJSON (lib.genAttrs bases c);
                   };
 
+                  # cosmos-shell's colours as Material 3 role names, mapped from the base16 palette (the render data has
+                  # no M3 roles for repo wallpapers). The bar watches the file and recolours itself.
+                  "cosmos-shell.css" = {
+                    text = ''
+                      @define-color surface ${c "base00"};
+                      @define-color surface_container ${c "base01"};
+                      @define-color surface_container_high ${c "base02"};
+                      @define-color on_surface ${c "base05"};
+                      @define-color on_surface_variant ${c "base04"};
+                      @define-color outline ${c "base03"};
+                      @define-color outline_variant ${c "base02"};
+                      @define-color primary ${c "accent"};
+                      @define-color on_primary ${c "base00"};
+                      @define-color primary_container alpha(@primary, 0.24);
+                      @define-color error ${c "base08"};
+                    '';
+                  };
+
                   # swaync's stylesheet variables (its style imports this after its stock one), reloaded in place.
                   "swaync.css" = {
                     text =
