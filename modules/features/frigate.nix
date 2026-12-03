@@ -263,7 +263,7 @@ in
           rtsp.listen = "127.0.0.1:8554";
           streams =
             let
-              porch = amcrest "10.77.10.248" "\${AMCREST_PASSWORD}";
+              porch = amcrest "10.77.10.20" "\${AMCREST_PASSWORD}";
             in
             {
               porch = porch.main;

@@ -159,6 +159,17 @@ in
             };
           };
 
+          # Cameras, recorded by Frigate on kuebiko (frigate.nix). Fixed addresses, reserved on the router.
+          nodes.porch-camera = config.lib.topology.mkDevice "porch camera" {
+            info = "Amcrest camera by the front door, looking down the driveway";
+            interfaceGroups = [ [ "lan" ] ];
+            interfaces.lan = {
+              network = "home";
+              addresses = [ "10.77.10.20" ];
+              physicalConnections = [ (mkConnection "router" "lan") ];
+            };
+          };
+
           # The NAS shared with the brother: not a NixOS host of this flake, so described here.
           nodes.hestia = config.lib.topology.mkDevice "hestia" {
             info = "Shared NAS (Fedora 45), the owner's and his brother's; NFS shares, reached over NetBird only";
