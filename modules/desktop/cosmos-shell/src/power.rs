@@ -126,11 +126,17 @@ impl SimpleComponent for PowerMenu {
             .xalign(0.0)
             .hexpand(true)
             .build();
-        let status = gtk::Label::builder().css_classes(["status"]).build();
+        let status = gtk::Label::builder()
+            .css_classes(["status"])
+            .valign(gtk::Align::Center)
+            .build();
         header.append(&title);
         header.append(&status);
 
-        let row = gtk::Box::builder().spacing(10).build();
+        let row = gtk::Box::builder()
+            .spacing(12)
+            .css_classes(["tiles"])
+            .build();
         let mut tiles = Vec::new();
         let mut labels = Vec::new();
         for (i, action) in ACTIONS.iter().enumerate() {
@@ -149,7 +155,8 @@ impl SimpleComponent for PowerMenu {
                 .build();
             let icon = gtk::Image::builder()
                 .icon_name(action.icon)
-                .pixel_size(28)
+                .pixel_size(26)
+                .halign(gtk::Align::Center)
                 .build();
             let label = gtk::Label::new(Some(action.label));
             let key = gtk::Label::builder()
@@ -275,6 +282,10 @@ impl SimpleComponent for PowerMenu {
             && window.is_visible() != self.open
         {
             window.set_visible(self.open);
+            // Re-adding the class restarts the card's pop-in animation (style.css).
+            if let Some(card) = window.child() {
+                set_class(&card, "shown", self.open);
+            }
         }
 
         for (i, (tile, label)) in widgets.tiles.iter().zip(&widgets.labels).enumerate() {
