@@ -4,6 +4,10 @@
 # servers and formatters from nixpkgs, and take their colours from the wallpaper (theme.nix).
 {
   flake.modules.nixos.desktop = {
+    # Antigravity downloads and self-updates its agent CLI (~/.gemini/bin/agy), a generic Linux binary. nix-ld
+    # gives such binaries the usual loader path, without it the IDE hangs on load (the agent hub exits 127).
+    programs.nix-ld.enable = true;
+
     home-manager.sharedModules = [
       (
         { lib, pkgs, ... }:
