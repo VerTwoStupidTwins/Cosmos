@@ -149,6 +149,7 @@ in
             ];
           };
           detect = {
+            enabled = true; # off unless set
             width = 704;
             height = 480;
             fps = 5;
@@ -259,12 +260,45 @@ in
         config.sops.secrets.frigate-cameras-env.path;
       systemd.services.frigate.wants = [ "go2rtc.service" ];
 
+      # Frigate's Logs page reads its Docker image's s6 logs (/dev/shm/logs/<service>/current, "<time>  <message>"
+      # lines); here the logs are in journald. This copies them to /run/frigate-logs, which Frigate sees as /dev/shm/logs
+      # (its /dev/shm is a private tmpfs). It restarts daily, starting the files over (they're in RAM) from the last
+      # thousand lines.
+      systemd.services.frigate-logs = {
+        description = "Frigate's logs as files for its Logs page";
+        before = [ "frigate.service" ];
+        wantedBy = [ "frigate.service" ];
+        script =
+          lib.concatMapStrings
+            (unit: ''
+              mkdir -p /run/frigate-logs/${unit}
+              journalctl -f -n 1000 -o short-iso-precise -u ${unit}.service \
+                | sed -u -E 's/^(\S+) \S+ [^:]+: /\1  /' > /run/frigate-logs/${unit}/current &
+            '')
+            [
+              "frigate"
+              "go2rtc"
+              "nginx"
+            ]
+          + "wait\n";
+        path = [
+          pkgs.systemd
+          pkgs.gnused
+        ];
+        serviceConfig = {
+          Restart = "always";
+          RuntimeMaxSec = "1d";
+        };
+      };
+      systemd.tmpfiles.rules = [ "d /run/frigate-logs 0755 root root -" ];
+
       # Frigate's processes reach the card through the driver's libraries (onnxruntime, ffmpeg's CUDA decoding).
       systemd.services.frigate = {
         environment.LD_LIBRARY_PATH = "/run/opengl-driver/lib";
         # The recordings drive mounts with nofail: without it Frigate would record onto the SSD, so it waits.
         unitConfig.RequiresMountsFor = media;
         serviceConfig.SupplementaryGroups = [ "video" ];
+        serviceConfig.BindReadOnlyPaths = [ "/run/frigate-logs:/dev/shm/logs" ];
         # The media subvolumes' roots belong to root when they're made (and on a replacement drive); Frigate's they
         # must be, or it can't write into them. Run as root ("+"), before the module's own steps.
         serviceConfig.ExecStartPre = lib.mkBefore [
