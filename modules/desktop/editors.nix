@@ -1,13 +1,9 @@
 # modules/desktop/editors.nix
-# Zed for the desktop, in Helix mode (Antigravity beside it, to try out), and Helix itself in the terminal
+# Zed for the desktop, in Helix mode (Antigravity's CLI beside it, to try out), and Helix itself in the terminal
 # (every host has plain Helix as $EDITOR, modules/base/packages.nix). Zed and Helix share one set of language
 # servers and formatters from nixpkgs, and take their colours from the wallpaper (theme.nix).
 {
   flake.modules.nixos.desktop = {
-    # Antigravity downloads and self-updates its agent CLI (~/.gemini/bin/agy), a generic Linux binary. nix-ld
-    # gives such binaries the usual loader path, without it the IDE hangs on load (the agent hub exits 127).
-    programs.nix-ld.enable = true;
-
     home-manager.sharedModules = [
       (
         { lib, pkgs, ... }:
@@ -45,8 +41,9 @@
           ];
         in
         {
-          # Antigravity (Google's agent-first IDE, unfree) beside Zed, to try out.
-          home.packages = tools ++ [ pkgs.antigravity-ide ];
+          # Antigravity's agent CLI (agy, unfree), to try out. nixpkgs builds it for NixOS; `agy update` would
+          # download a generic Linux build that doesn't run here, so updates come through nixpkgs.
+          home.packages = tools ++ [ pkgs.antigravity-cli ];
 
           programs.helix = {
             enable = true;
