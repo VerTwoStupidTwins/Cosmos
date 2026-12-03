@@ -82,6 +82,10 @@ in
     # The desktop bar's homelab plate reads lugh's monitor.
     monitor.allowStation = true;
 
+    # Machine checks and memory/PCIe errors kept in rasdaemon's database (ras-mc-ctl --summary / --errors), not
+    # only in the journal: a stray MCE on 2026-12-02 left nothing but kernel lines to go on.
+    hardware.rasdaemon.enable = true;
+
     nixpkgs.hostPlatform = "x86_64-linux";
     hardware.facter.reportPath = ./facter.json;
 
