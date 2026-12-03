@@ -179,7 +179,9 @@ in
                           --border-radius: 20px;
                         }
                       '';
-                    hook = "${pkgs.swaynotificationcenter}/bin/swaync-client --reload-css --skip-wait || true";
+                    # Only with swaync up, and never for long: swaync-client waits forever for a swaync that isn't
+                    # running, as at boot, when Home Manager renders this before any session (a 5-minute boot stall).
+                    hook = "${pkgs.procps}/bin/pgrep -x swaync >/dev/null && ${pkgs.coreutils}/bin/timeout 3 ${pkgs.swaynotificationcenter}/bin/swaync-client --reload-css --skip-wait || true";
                   };
 
                   "kitty.conf" = {
@@ -223,7 +225,7 @@ in
                     '';
                     # kitty rereads its config on SIGUSR1. nixpkgs wraps kitty, so the process is
                     # named .kitty-wrapped.
-                    hook = "${pkill} -USR1 -x '\\.?kitty(-wrapped)?' || true";
+                    hook = "${pkill} -USR1 '^\\.?kitty' || true";
                   };
 
                   # A CSS snippet for every Obsidian vault on this machine. Obsidian watches its
@@ -371,7 +373,7 @@ in
                         sed 's/,\? bg = "base00"//g' ${inputs.stylix.inputs.base16-helix}/templates/base16.mustache > "$out"
                       ''
                     );
-                    hook = "${pkill} -USR1 -x '\\.?hx(-wrapped)?' || true";
+                    hook = "${pkill} -USR1 '^\\.?hx$' || true";
                   };
 
                   # Zed watches its themes folder; the theme is copied in rather than linked, so a change
