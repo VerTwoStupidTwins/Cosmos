@@ -1,7 +1,7 @@
 # modules/desktop/editors.nix
-# Zed for the desktop, in Helix mode, and Helix itself in the terminal (every host has plain Helix as
-# $EDITOR, modules/base/packages.nix). Both share one set of language servers and formatters from nixpkgs,
-# and take their colours from the wallpaper (theme.nix).
+# Zed for the desktop, in Helix mode (Antigravity beside it, to try out), and Helix itself in the terminal
+# (every host has plain Helix as $EDITOR, modules/base/packages.nix). Zed and Helix share one set of language
+# servers and formatters from nixpkgs, and take their colours from the wallpaper (theme.nix).
 {
   flake.modules.nixos.desktop = {
     home-manager.sharedModules = [
@@ -41,7 +41,8 @@
           ];
         in
         {
-          home.packages = tools;
+          # Antigravity (Google's agent-first IDE, unfree) beside Zed, to try out.
+          home.packages = tools ++ [ pkgs.antigravity-ide ];
 
           programs.helix = {
             enable = true;

@@ -21,27 +21,30 @@ window.cosmos-bar {
   background: transparent;
 }
 
-/* The bar itself draws nothing: only its islands show. The margin leaves room for their shadows. */
+/* The bar itself draws nothing: only its islands show. The margins leave room for their shadows. */
 .bar {
-  margin: 6px 10px 4px;
+  margin: 6px 12px 10px;
   min-height: 36px;
   background: transparent;
   color: @on_surface;
   font-size: 14px;
 }
 
-/* The islands: workspaces + title, the clock, and the status items, each a floating pill. */
+/* The islands: workspaces + title, the clock, and the status items. Raised like the power menu's card: lit from
+   above, a hairline edge, a two-layer shadow. */
 .start,
 .clock,
 .end {
   border-radius: 999px;
-  background: alpha(@surface, 0.86);
+  border: 1px solid alpha(@on_surface, 0.08);
+  background: linear-gradient(to bottom, alpha(mix(@surface, @on_surface, 0.08), 0.92), alpha(@surface, 0.9));
   box-shadow:
-    0 2px 6px alpha(black, 0.28),
-    inset 0 1px alpha(@on_surface, 0.06);
+    0 4px 10px alpha(black, 0.32),
+    0 1px 3px alpha(black, 0.25),
+    inset 0 1px alpha(@on_surface, 0.1);
 }
 .start {
-  padding: 4px 16px 4px 10px;
+  padding: 4px 16px 4px 5px;
 }
 .end {
   padding: 3px 5px;
@@ -54,7 +57,16 @@ window.cosmos-bar {
   letter-spacing: 0.2px;
 }
 
-/* Workspaces: small dots; the focused one stretches into a wide pill with a spring. */
+/* Workspaces sit in a sunken track, like the power menu's icon wells. The focused one stretches into a raised,
+   glowing pill. */
+.workspaces {
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: alpha(black, 0.18);
+  box-shadow:
+    inset 0 1px 2px alpha(black, 0.35),
+    0 1px alpha(@on_surface, 0.05);
+}
 button.ws {
   all: unset;
   min-width: 8px;
@@ -63,7 +75,8 @@ button.ws {
   background: alpha(@on_surface, 0.22);
   transition:
     min-width 380ms cubic-bezier(0.34, 1.56, 0.64, 1),
-    background 200ms ease;
+    background 200ms ease,
+    box-shadow 200ms ease;
 }
 button.ws.occupied {
   background: alpha(@on_surface, 0.5);
@@ -74,10 +87,14 @@ button.ws.active {
 }
 button.ws.focused {
   min-width: 30px;
-  background: @primary;
+  background: linear-gradient(to bottom, mix(@primary, white, 0.2), @primary);
+  box-shadow:
+    0 0 8px alpha(@primary, 0.45),
+    0 1px 2px alpha(black, 0.4);
 }
 button.ws.urgent {
   background: @error;
+  box-shadow: 0 0 8px alpha(@error, 0.5);
 }
 button.ws:hover {
   background: @on_surface;
@@ -88,23 +105,33 @@ button.ws:hover {
   font-weight: 500;
 }
 
-/* The status items: flat icons; on hover a tonal blob appears, and squares off a little when pressed. */
+/* The status items: flat icons until hovered, then a small raised chip lifts out of the island; pressing pushes
+   it back in. The shape never changes. */
 .end .item {
   all: unset;
   min-width: 16px;
   padding: 5px 8px;
   border-radius: 999px;
+  border: 1px solid transparent;
   color: @on_surface;
   transition:
+    transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
     background 150ms ease,
-    border-radius 300ms cubic-bezier(0.34, 1.56, 0.64, 1);
+    border-color 150ms ease,
+    box-shadow 150ms ease;
 }
 .end button.item:hover {
-  background: alpha(@on_surface, 0.1);
+  transform: translateY(-1px);
+  border-color: alpha(@on_surface, 0.08);
+  background: linear-gradient(to bottom, alpha(@on_surface, 0.14), alpha(@on_surface, 0.05));
+  box-shadow:
+    0 2px 5px alpha(black, 0.3),
+    inset 0 1px alpha(@on_surface, 0.12);
 }
 .end button.item:active {
-  background: alpha(@on_surface, 0.16);
-  border-radius: 10px;
+  transform: none;
+  background: alpha(black, 0.15);
+  box-shadow: inset 0 1px 3px alpha(black, 0.4);
 }
 .end .item.on {
   color: @primary;
