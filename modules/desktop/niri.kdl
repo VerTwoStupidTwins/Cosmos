@@ -170,7 +170,13 @@ window-rule {
     match app-id=r#"^thunar$"# title=r#"^(File Operation Progress|Confirm to replace files|Rename ".*")$"#
     match app-id=r#"^com\.onepassword\.OnePassword$"# title=r#"^Quick Access"#
     match app-id=r#"^kitty-float$"#
+    match app-id=r#"(?i)soteria"#
     open-floating true
+}
+// The polkit prompt is the one rounded window: it's an interruption, not a tile.
+window-rule {
+    match app-id=r#"(?i)soteria"#
+    geometry-corner-radius 12
 }
 window-rule {
     match app-id=r#"^org\.pulseaudio\.pavucontrol$"#

@@ -156,11 +156,6 @@ ShellRoot {
         }
     }
 
-    // Password prompts for polkit (udisksctl, systemctl, pkexec…), on the first screen.
-    PolkitPanel {
-        screen: Quickshell.screens[0]
-    }
-
     // `qs -c bar ipc call caffeine toggle`, to keep the screen awake.
     IpcHandler {
         target: "caffeine"

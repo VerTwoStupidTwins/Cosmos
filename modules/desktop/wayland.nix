@@ -25,6 +25,9 @@
     programs.hyprlock.enable = true; # registers the PAM service hyprlock needs
     # The Quickshell lock screen checks passwords through this one (Lock.qml).
     security.pam.services.quickshell = { };
+    # Polkit password prompts (udisksctl, systemctl, 1Password's SSH agent…): Soteria, a Rust GTK agent run as a
+    # user service in the graphical session. It replaced the bar's own AUTH plate (PolkitPanel.qml).
+    security.soteria.enable = true;
     services.upower.enable = true; # battery for the bar
 
     # Electron and Chromium apps (Obsidian, 1Password, Discord) run natively on Wayland instead of
@@ -248,8 +251,6 @@
             enable = true;
             allowImages = true;
           };
-
-          # The polkit agent is the Quickshell bar's (PolkitPanel.qml), not hyprpolkitagent's.
 
           # $base00…$base0f come from the theme's hyprlock.conf, sourced first.
           programs.hyprlock = {
