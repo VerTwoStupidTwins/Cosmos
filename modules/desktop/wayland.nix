@@ -148,7 +148,7 @@
             grim
             slurp
             wl-clipboard
-            libnotify # notify-send, for scripts to reach the bar's notifications
+            libnotify # notify-send, for scripts to reach swaync
           ];
 
           programs.kitty = {
@@ -201,6 +201,7 @@
                   readonly property string terminal: "${terminal}"
                   readonly property string systemdRun: "${pkgs.systemd}/bin/systemd-run"
                   readonly property string notifySend: "${pkgs.libnotify}/bin/notify-send"
+                  readonly property string swayncClient: "${config.services.swaync.package}/bin/swaync-client"
                   readonly property string wlCopy: "${pkgs.wl-clipboard}/bin/wl-copy"
                   readonly property string xdgOpen: "${pkgs.xdg-utils}/bin/xdg-open"
                   readonly property string satty: "${pkgs.satty}/bin/satty"
@@ -242,7 +243,57 @@
             X-Restart-Triggers = [ "${config.programs.quickshell.configs.bar}" ];
           };
 
-          # Notifications are the Quickshell bar's (Notifs.qml), not mako's.
+          # Notifications: SwayNotificationCenter (popups top right, the centre with history and do-not-disturb on
+          # Mod+Shift+N / Mod+N). Its stock stylesheet, then the wallpaper's colours (theme.nix's swaync.css, reloaded
+          # live on a wallpaper change), then rounder, flatter shapes on the way to Material 3.
+          services.swaync = {
+            enable = true;
+            settings = {
+              positionX = "right";
+              positionY = "top";
+              control-center-margin-top = 8;
+              control-center-margin-right = 8;
+              control-center-margin-bottom = 8;
+              control-center-width = 420;
+              notification-window-width = 400;
+              timeout = 7;
+              timeout-low = 4;
+              timeout-critical = 0;
+              widgets = [
+                "inhibitors"
+                "title"
+                "dnd"
+                "mpris"
+                "notifications"
+              ];
+              widget-config.title = {
+                text = "Notifications";
+                clear-all-button = true;
+                button-text = "Clear all";
+              };
+              # niri announces every screenshot itself, with no way to turn it off; the bar's Screenshots.qml posts
+              # a fuller one (path, annotate on click).
+              notification-visibility.niri-screenshot = {
+                app-name = "^niri$";
+                summary = "^Screenshot captured$";
+                state = "ignored";
+              };
+            };
+            style = ''
+              @import url("file://${config.services.swaync.package}/etc/xdg/swaync/style.css");
+              @import url("file://${theme}/swaync.css");
+
+              .notification-row .notification-background .notification,
+              .control-center .notification-row .notification-background .notification {
+                box-shadow: none;
+              }
+              .control-center {
+                box-shadow: none;
+              }
+            '';
+          };
+          # The look above replaces Stylix's.
+          stylix.targets.swaync.enable = false;
 
           # Clipboard history: every copy, text and images, for the bar's picker (ClipboardPanel.qml).
           services.cliphist = {

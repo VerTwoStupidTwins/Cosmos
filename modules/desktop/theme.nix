@@ -156,6 +156,32 @@ in
                     text = builtins.toJSON (lib.genAttrs bases c);
                   };
 
+                  # swaync's stylesheet variables (its style imports this after its stock one), reloaded in place.
+                  "swaync.css" = {
+                    text =
+                      let
+                        rgb = n: "{{base16.${n}.default.red}}, {{base16.${n}.default.green}}, {{base16.${n}.default.blue}}";
+                      in
+                      ''
+                        :root {
+                          --cc-bg: rgba(${rgb "base00"}, 0.94);
+                          --noti-border-color: transparent;
+                          --noti-bg: ${rgb "base01"};
+                          --noti-bg-alpha: 0.96;
+                          --noti-bg-darker: ${c "base00"};
+                          --noti-bg-hover: ${c "base02"};
+                          --noti-bg-focus: rgba(${rgb "base02"}, 0.6);
+                          --noti-close-bg: ${c "base02"};
+                          --noti-close-bg-hover: ${c "base03"};
+                          --text-color: ${c "base06"};
+                          --text-color-disabled: ${c "base04"};
+                          --bg-selected: ${c "accent"};
+                          --border-radius: 20px;
+                        }
+                      '';
+                    hook = "${pkgs.swaynotificationcenter}/bin/swaync-client --reload-css --skip-wait || true";
+                  };
+
                   "kitty.conf" = {
                     text = ''
                       foreground ${c "base05"}

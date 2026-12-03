@@ -185,8 +185,8 @@ PanelWindow {
             }
         }
 
-        // Notifications since the log was last opened, or DND while do-not-disturb is on.
-        // Click for the log; right-click toggles do-not-disturb.
+        // Notifications waiting in swaync's centre, or DND while do-not-disturb is on.
+        // Click for the centre; right-click toggles do-not-disturb.
         Item {
             implicitWidth: log.implicitWidth
             implicitHeight: log.implicitHeight

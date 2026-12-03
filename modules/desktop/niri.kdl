@@ -269,8 +269,8 @@ binds {
     Mod+Alt+P hotkey-overlay-title="Pen Menu" { spawn "qs" "-c" "bar" "ipc" "call" "pen" "menu"; }
     Mod+Alt+C hotkey-overlay-title="Caffeine" { spawn "qs" "-c" "bar" "ipc" "call" "caffeine" "toggle"; }
     Mod+Alt+N hotkey-overlay-title="Night Light" { spawn "qs" "-c" "bar" "ipc" "call" "nightlight" "toggle"; }
-    Mod+N hotkey-overlay-title="Do Not Disturb" { spawn "qs" "-c" "bar" "ipc" "call" "notifications" "dnd"; }
-    Mod+Shift+N hotkey-overlay-title="Notification Log" { spawn "qs" "-c" "bar" "ipc" "call" "notifications" "log"; }
+    Mod+N hotkey-overlay-title="Do Not Disturb" { spawn "swaync-client" "--toggle-dnd" "--skip-wait"; }
+    Mod+Shift+N hotkey-overlay-title="Notification Centre" { spawn "swaync-client" "--toggle-panel" "--skip-wait"; }
     Mod+Ctrl+V hotkey-overlay-title="Clipboard History" { spawn "qs" "-c" "bar" "ipc" "call" "clipboard" "toggle"; }
     Mod+Shift+W hotkey-overlay-title="Wallpaper" { spawn "wallpaper"; }
 
