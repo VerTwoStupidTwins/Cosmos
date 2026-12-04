@@ -14,9 +14,9 @@
 # behind Pocket ID, since they're set to trust the proxy (auth.method External). Jellyfin also answers the home LAN on
 # 8096, for TVs and devices without NetBird.
 #
-# Wired by hand in the web pages once (their databases keep it): Prowlarr's indexers and its apps (Sonarr, Radarr,
-# Bookshelf, the anime pair), each app's download client (SABnzbd, category tv, movies, anime or books) and root folders, Jellyfin's
-# libraries, Seerr's link to Jellyfin, Sonarr and Radarr.
+# Wired by media-setup below: NZBgeek in Prowlarr, Prowlarr's link to each app, SABnzbd as each app's download client,
+# each app's root folder. By hand in the web pages once (their databases keep it): Jellyfin's libraries, Seerr's link
+# to Jellyfin, Sonarr and Radarr, Bazarr's to Sonarr and Radarr.
 { config, ... }:
 let
   nisaba = config.cosmos.netbird.peers.nisaba.ip;
@@ -139,6 +139,127 @@ in
 
       bookshelfUid = 2701;
       mediaGid = 2700;
+      # Wires the apps together through their APIs at every start, adding only what's missing (by name or path), so
+      # changes made in the web pages stay: NZBgeek in Prowlarr, Prowlarr's link to each app, SABnzbd as each app's
+      # download client with its category, and each app's root folder.
+      mediaSetup = {
+        description = "Wire the media apps together";
+        wantedBy = [ "multi-user.target" ];
+        after = [
+          "sabnzbd.service"
+          "sonarr.service"
+          "sonarr-anime.service"
+          "radarr.service"
+          "radarr-anime.service"
+          "prowlarr.service"
+          "podman-bookshelf.service"
+        ];
+        path = [
+          pkgs.curl
+          pkgs.jq
+        ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          DynamicUser = true;
+          LoadCredential = map (k: "${k}:${config.sops.secrets.${k}.path}") [
+            "sonarr-api-key"
+            "sonarr-anime-api-key"
+            "radarr-api-key"
+            "radarr-anime-api-key"
+            "prowlarr-api-key"
+            "bookshelf-api-key"
+            "sabnzbd-api-key"
+            "nzbgeek-api-key"
+          ];
+          # An app still starting (Bookshelf pulls its image on a first boot): try again.
+          Restart = "on-failure";
+          RestartSec = 60;
+        };
+        startLimitBurst = 5;
+        startLimitIntervalSec = 900;
+        script = ''
+          key() { cat "$CREDENTIALS_DIRECTORY/$1-api-key"; }
+          # api <port> <app key name> <method> <path> [curl args]
+          api() {
+            local port=$1 k=$2 method=$3 path=$4
+            shift 4
+            curl -fsS --retry 10 --retry-all-errors --retry-delay 6 -X "$method" \
+              -H "X-Api-Key: $(key "$k")" -H "Content-Type: application/json" \
+              "http://127.0.0.1:$port$path" "$@"
+          }
+          setf='def setf($n; $v): .fields |= map(if .name == $n then .value = $v else . end);'
+
+          # SABnzbd as the download client, and the root folder, for one app.
+          # app <port> <key name> <api version> <category> <root folder>
+          app() {
+            local port=$1 k=$2 v=$3 category=$4 root=$5
+            if ! api "$port" "$k" GET "/api/$v/downloadclient" | jq -e 'any(.[]; .name == "SABnzbd")' >/dev/null; then
+              api "$port" "$k" GET "/api/$v/downloadclient/schema" \
+                | jq --arg key "$(key sabnzbd)" --arg cat "$category" "$setf"'
+                    first(.[] | select(.implementation == "Sabnzbd"))
+                    | .name = "SABnzbd" | .enable = true | .priority = 1
+                    | setf("host"; "127.0.0.1") | setf("port"; ${toString ports.sabnzbd}) | setf("apiKey"; $key)
+                    | .fields |= map(if (.name | test("^(tv|movie|music|book)Category$")) then .value = $cat else . end)' \
+                | api "$port" "$k" POST "/api/$v/downloadclient" --data-binary @- >/dev/null
+              echo "$k: SABnzbd added"
+            fi
+            if ! api "$port" "$k" GET "/api/$v/rootfolder" | jq -e --arg p "$root" 'any(.[]; .path == $p)' >/dev/null; then
+              if [ "$v" = v1 ]; then
+                # Readarr's root folders carry their defaults: the first quality and metadata profiles.
+                jq -n --arg p "$root" \
+                  --argjson q "$(api "$port" "$k" GET /api/v1/qualityprofile | jq '.[0].id')" \
+                  --argjson m "$(api "$port" "$k" GET /api/v1/metadataprofile | jq '.[0].id')" \
+                  '{name: "Books", path: $p, defaultQualityProfileId: $q, defaultMetadataProfileId: $m,
+                    defaultMonitorOption: "all", defaultNewItemMonitorOption: "all", defaultTags: [],
+                    isCalibreLibrary: false}'
+              else
+                jq -n --arg p "$root" '{path: $p}'
+              fi | api "$port" "$k" POST "/api/$v/rootfolder" --data-binary @- >/dev/null
+              echo "$k: root folder $root added"
+            fi
+          }
+          app ${toString ports.sonarr} sonarr v3 tv ${media}/library/tv
+          app ${toString ports.sonarr-anime} sonarr-anime v3 anime ${media}/library/anime-tv
+          app ${toString ports.radarr} radarr v3 movies ${media}/library/movies
+          app ${toString ports.radarr-anime} radarr-anime v3 anime ${media}/library/anime-movies
+          app ${toString ports.bookshelf} bookshelf v1 books ${media}/library/books
+
+          # Prowlarr: NZBgeek, from its preset.
+          prowlarr() { api ${toString ports.prowlarr} prowlarr "$@"; }
+          if ! prowlarr GET /api/v1/indexer | jq -e 'any(.[]; .name == "NZBgeek")' >/dev/null; then
+            profile=$(prowlarr GET /api/v1/appprofile | jq '.[0].id')
+            prowlarr GET /api/v1/indexer/schema \
+              | jq --arg key "$(key nzbgeek)" --argjson profile "$profile" "$setf"'
+                  first(.[] | select(.name == "NZBgeek"))
+                  | .enable = true | .appProfileId = $profile | setf("apiKey"; $key)' \
+              | prowlarr POST /api/v1/indexer --data-binary @- >/dev/null
+            echo "prowlarr: NZBgeek added"
+          fi
+
+          # Prowlarr's apps, which it then keeps in step with its indexers.
+          # link <name> <implementation> <port> <key name>
+          link() {
+            local name=$1 impl=$2 port=$3 k=$4
+            if ! prowlarr GET /api/v1/applications | jq -e --arg n "$name" 'any(.[]; .name == $n)' >/dev/null; then
+              prowlarr GET /api/v1/applications/schema \
+                | jq --arg n "$name" --arg impl "$impl" --arg url "http://127.0.0.1:$port" --arg key "$(key "$k")" "$setf"'
+                    first(.[] | select(.implementation == $impl))
+                    | .name = $n | .syncLevel = "fullSync"
+                    | setf("prowlarrUrl"; "http://127.0.0.1:${toString ports.prowlarr}")
+                    | setf("baseUrl"; $url) | setf("apiKey"; $key)' \
+                | prowlarr POST /api/v1/applications --data-binary @- >/dev/null
+              echo "prowlarr: $name linked"
+            fi
+          }
+          link Sonarr Sonarr ${toString ports.sonarr} sonarr
+          link "Sonarr Anime" Sonarr ${toString ports.sonarr-anime} sonarr-anime
+          link Radarr Radarr ${toString ports.radarr} radarr
+          link "Radarr Anime" Radarr ${toString ports.radarr-anime} radarr-anime
+          link Bookshelf Readarr ${toString ports.bookshelf} bookshelf
+        '';
+      };
+
     in
     {
       users.groups.media.gid = mediaGid;
@@ -157,6 +278,7 @@ in
         {
           sonarr-anime = anime "sonarr" "Sonarr";
           radarr-anime = anime "radarr" "Radarr";
+          media-setup = mediaSetup;
         }
         {
           media-subvolume = {
@@ -194,6 +316,8 @@ in
         prowlarr-api-key = secret "prowlarr-api-key";
         sonarr-anime-api-key = secret "sonarr-anime-api-key";
         radarr-anime-api-key = secret "radarr-anime-api-key";
+        bookshelf-api-key = secret "bookshelf-api-key";
+        nzbgeek-api-key = secret "nzbgeek-api-key";
         sabnzbd-api-key = secret "sabnzbd-api-key" // {
           owner = config.services.sabnzbd.user;
         };
@@ -217,7 +341,12 @@ in
         // lib.genAttrs' [ "sonarr" "radarr" ] (app: {
           name = "${app}-anime.env";
           value.content = "${lib.toUpper app}__AUTH__APIKEY=${placeholder."${app}-anime-api-key"}\n";
-        });
+        })
+        // {
+          # Bookshelf still calls itself Readarr inside, so takes Readarr's variables.
+          "bookshelf.env".content =
+            "READARR__AUTH__APIKEY=${placeholder.bookshelf-api-key}\nREADARR__AUTH__METHOD=External\n";
+        };
 
       services = {
         sabnzbd = {
@@ -290,6 +419,7 @@ in
 
         # TRaSH Guides' 1080p profiles on the main Sonarr and Radarr, their anime profile and quality definition on the
         # anime pair, synced daily. Naming follows Jellyfin's presets (the IDs in folder names).
+        # Instance names must be unique across both apps (a clash is a config error, yet Recyclarr exits 0).
         recyclarr = {
           enable = true;
           configuration =
@@ -337,17 +467,19 @@ in
             {
               sonarr = {
                 # WEB-1080p
-                main = sonarr ports.sonarr "sonarr-api-key" "series" "72dae194fc92bf828f32cde7744e51a1";
+                tv = sonarr ports.sonarr "sonarr-api-key" "series" "72dae194fc92bf828f32cde7744e51a1";
                 # [Anime] Remux-1080p
-                anime = sonarr ports.sonarr-anime "sonarr-anime-api-key" "anime" "20e0fc959f1f1704bed501f23bdae76f";
+                tv-anime =
+                  sonarr ports.sonarr-anime "sonarr-anime-api-key" "anime"
+                    "20e0fc959f1f1704bed501f23bdae76f";
               };
               radarr = {
                 # HD Bluray + WEB
-                main =
+                movies =
                   radarr ports.radarr "radarr-api-key" "movie" "d1d67249d3890e49bc12e275d989a7e9"
                     "jellyfin-tmdb";
                 # [Anime] Remux-1080p, named with the audio languages and bit depth as TRaSH's anime format has them.
-                anime =
+                movies-anime =
                   radarr ports.radarr-anime "radarr-anime-api-key" "anime" "722b624f9af1e492284c4bc842153a38"
                     "jellyfin-anime-tmdb";
               };
@@ -407,6 +539,7 @@ in
           PGID = toString mediaGid;
           UMASK = "002";
         };
+        environmentFiles = [ config.sops.templates."bookshelf.env".path ];
         extraOptions = [ "--network=host" ];
       };
       systemd.tmpfiles.rules = [ "d /var/lib/bookshelf 0750 bookshelf media -" ];
@@ -453,6 +586,7 @@ in
   # lugh's side: each page as <app>.gatica.one, proxied to nisaba over NetBird. Private (the owner's devices); the
   # download apps behind Pocket ID, Jellyfin and Seerr with their own accounts, as their apps sign in themselves.
   flake.modules.nixos.media-sites =
+    { lib, ... }:
     let
       site =
         app: extra:
@@ -466,6 +600,9 @@ in
         value = site app {
           sso = true;
           inherit healthPath;
+          # The sign-in bypass matches the path alone, so SABnzbd's probe (a query) needs its path opened too. Its
+          # API answers nothing but the version without the key.
+          ssoBypass = lib.optional (app == "sabnzbd") "/api";
           websockets = true;
           homepage = {
             inherit name description;
@@ -519,7 +656,7 @@ in
         (download "prowlarr" "Prowlarr" "Indexers" "/ping")
         (download "bookshelf" "Bookshelf" "Books" "/ping")
         (download "bazarr" "Bazarr" "Subtitles" "/api/system/ping")
-        (download "sabnzbd" "SABnzbd" "Usenet downloads" "/sabnzbd/api")
+        (download "sabnzbd" "SABnzbd" "Usenet downloads" "/api?mode=version")
       ];
     };
 }
