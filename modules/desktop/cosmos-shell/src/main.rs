@@ -376,9 +376,11 @@ fn symbol(name: &str) -> gtk::Label {
 /// An icon button holding a Material Symbols Rounded glyph.
 fn ctrl_button(icon: &str, classes: &[&str]) -> (gtk::Button, gtk::Label) {
     let glyph = symbol(icon);
-    glyph.set_hexpand(true);
-    glyph.set_vexpand(true);
-    let btn = gtk::Button::builder().css_classes(classes).build();
+    let btn = gtk::Button::builder()
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::Center)
+        .css_classes(classes)
+        .build();
     btn.set_child(Some(&glyph));
     (btn, glyph)
 }
