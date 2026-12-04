@@ -18,6 +18,7 @@ struct Action {
     key: char,
     label: &'static str,
     icon: &'static str,
+    tone: &'static str,
     confirm: bool,
     command: &'static [&'static str],
 }
@@ -27,7 +28,8 @@ const ACTIONS: [Action; 5] = [
     Action {
         key: 'L',
         label: "Lock",
-        icon: "system-lock-screen-symbolic",
+        icon: "lock",
+        tone: "tone-primary",
         confirm: false,
         command: &["loginctl", "lock-session"],
     },
@@ -35,28 +37,32 @@ const ACTIONS: [Action; 5] = [
     Action {
         key: 'S',
         label: "Suspend",
-        icon: "system-suspend-symbolic",
+        icon: "bedtime",
+        tone: "tone-primary",
         confirm: false,
         command: &["systemctl", "suspend"],
     },
     Action {
         key: 'E',
         label: "Log out",
-        icon: "system-log-out-symbolic",
+        icon: "logout",
+        tone: "tone-tertiary",
         confirm: true,
         command: &["niri", "msg", "action", "quit", "--skip-confirmation"],
     },
     Action {
         key: 'R',
         label: "Reboot",
-        icon: "system-reboot-symbolic",
+        icon: "restart_alt",
+        tone: "tone-error",
         confirm: true,
         command: &["systemctl", "reboot"],
     },
     Action {
         key: 'P',
         label: "Shut down",
-        icon: "system-shutdown-symbolic",
+        icon: "power_settings_new",
+        tone: "tone-error",
         confirm: true,
         command: &["systemctl", "poweroff"],
     },
@@ -142,23 +148,42 @@ impl SimpleComponent for PowerMenu {
         for (i, action) in ACTIONS.iter().enumerate() {
             // The window handles keys, so the tiles take no focus (no focus ring beside the selection).
             let tile = gtk::Button::builder()
-                .css_classes(["tile"])
+                .css_classes(["tile", action.tone])
                 .focusable(false)
                 .build();
             if action.confirm {
                 tile.add_css_class("confirm");
             }
+            let overlay = gtk::Overlay::new();
             let inner = gtk::Box::builder()
                 .orientation(gtk::Orientation::Vertical)
-                .spacing(8)
-                .valign(gtk::Align::Center)
-                .build();
-            let icon = gtk::Image::builder()
-                .icon_name(action.icon)
-                .pixel_size(26)
+                .spacing(10)
                 .halign(gtk::Align::Center)
+                .valign(gtk::Align::Center)
+                .hexpand(true)
+                .vexpand(true)
                 .build();
-            let label = gtk::Label::new(Some(action.label));
+            let badge = gtk::Box::builder()
+                .halign(gtk::Align::Center)
+                .valign(gtk::Align::Center)
+                .css_classes(["icon-badge"])
+                .build();
+            let icon = gtk::Label::builder()
+                .label(action.icon)
+                .hexpand(true)
+                .vexpand(true)
+                .halign(gtk::Align::Center)
+                .valign(gtk::Align::Center)
+                .xalign(0.5)
+                .yalign(0.5)
+                .css_classes(["symbol", "tile-icon"])
+                .build();
+            badge.append(&icon);
+            let label = gtk::Label::builder()
+                .label(action.label)
+                .halign(gtk::Align::Center)
+                .css_classes(["tile-label"])
+                .build();
             let key = gtk::Label::builder()
                 .label(action.key.to_string())
                 .halign(gtk::Align::Center)
@@ -167,13 +192,16 @@ impl SimpleComponent for PowerMenu {
             // While armed, this drains along the bottom until it disarms (style.css).
             let strip = gtk::Box::builder()
                 .halign(gtk::Align::Center)
+                .valign(gtk::Align::End)
+                .margin_bottom(6)
                 .css_classes(["strip"])
                 .build();
-            inner.append(&icon);
+            inner.append(&badge);
             inner.append(&label);
             inner.append(&key);
-            inner.append(&strip);
-            tile.set_child(Some(&inner));
+            overlay.set_child(Some(&inner));
+            overlay.add_overlay(&strip);
+            tile.set_child(Some(&overlay));
 
             let s = sender.clone();
             tile.connect_clicked(move |_| s.input(PowerMsg::Press(i)));

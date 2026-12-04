@@ -1,19 +1,50 @@
-/* cosmos-shell's look: Material 3 Expressive. Floating islands on a see-through bar, raised surfaces with soft
-   depth, springy motion.
-   Colours are role names; the wallpaper's come from $XDG_STATE_HOME/theme/cosmos-shell.css, these are fallbacks.
-   In the base16 mapping surface_container_high and outline_variant are base02, which some palettes make red, and
-   error can come out grey: neutral surfaces use alpha(@on_surface, …) tints instead. */
-@define-color surface #1b1b1f;
-@define-color surface_container #24242a;
-@define-color surface_container_high #2e2e35;
-@define-color on_surface #e4e1e6;
-@define-color on_surface_variant #c7c5d0;
-@define-color outline #918f9a;
-@define-color outline_variant #46464f;
-@define-color primary #b9c3ff;
-@define-color on_primary #212c61;
-@define-color primary_container alpha(@primary, 0.24);
+/* cosmos-shell: Material 3 Expressive.
+   Crisp matte tonal surfaces, 3-accent HCT harmony (primary / secondary / tertiary), expressive display
+   typography (Bricolage Grotesque + Plus Jakarta Sans + Material Symbols Rounded), connected button groups,
+   and spring-driven shape morphing.
+   Live colours come from $XDG_STATE_HOME/theme/cosmos-shell.css (matugen --type scheme-expressive); these
+   are fallbacks. */
+@define-color surface #11131a;
+@define-color surface_dim #11131a;
+@define-color surface_bright #373941;
+@define-color surface_container_lowest #0b0e15;
+@define-color surface_container_low #191b23;
+@define-color surface_container #1d1f27;
+@define-color surface_container_high #272a31;
+@define-color surface_container_highest #32353c;
+@define-color on_surface #e1e2ec;
+@define-color on_surface_variant #c2c6d6;
+@define-color outline #8c909f;
+@define-color outline_variant #424754;
+@define-color primary #add284;
+@define-color on_primary #1e3700;
+@define-color primary_container #314f0f;
+@define-color on_primary_container #c8ef9d;
+@define-color secondary #e8b9d5;
+@define-color on_secondary #46263b;
+@define-color secondary_container #5e3c52;
+@define-color on_secondary_container #ffd8ed;
+@define-color tertiary #b2c6f9;
+@define-color on_tertiary #1a2f59;
+@define-color tertiary_container #324671;
+@define-color on_tertiary_container #d9e2ff;
 @define-color error #ffb4ab;
+@define-color on_error #690005;
+@define-color error_container #93000a;
+@define-color on_error_container #ffdad6;
+@define-color inverse_surface #e1e2ec;
+@define-color inverse_on_surface #2e3038;
+@define-color scrim #000000;
+
+/* Material Symbols Rounded: outlined by default, filled on active/selected states. */
+.symbol {
+  font-family: "Material Symbols Rounded", "Symbols Nerd Font";
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1;
+  font-variation-settings: "FILL" 0, "wght" 500, "GRAD" 0, "opsz" 20;
+  transition: color 180ms ease;
+}
 
 /* ---- The bar ------------------------------------------------------------------------------------------------- */
 
@@ -21,151 +52,274 @@ window.cosmos-bar {
   background: transparent;
 }
 
-/* The bar itself draws nothing: only its islands show. The margins leave room for their shadows. */
+/* Floating tonal islands over a transparent bar; margins leave room for soft elevation shadows. */
 .bar {
-  margin: 6px 12px 10px;
-  min-height: 36px;
+  margin: 8px 12px 10px;
+  min-height: 40px;
   background: transparent;
   color: @on_surface;
-  font-size: 14px;
+  font-family: "Plus Jakarta Sans", "Symbols Nerd Font", sans-serif;
+  font-size: 13.5px;
 }
 
-/* The islands: workspaces + title, the clock, and the status items. Raised like the power menu's card: lit from
-   above, a hairline edge, a two-layer shadow. */
 .start,
 .clock,
 .end {
   border-radius: 999px;
-  border: 1px solid alpha(@on_surface, 0.08);
-  background: linear-gradient(to bottom, alpha(mix(@surface, @on_surface, 0.08), 0.92), alpha(@surface, 0.9));
+  border: 1px solid alpha(@outline_variant, 0.45);
+  background: alpha(@surface_container_low, 0.94);
   box-shadow:
-    0 4px 10px alpha(black, 0.32),
-    0 1px 3px alpha(black, 0.25),
-    inset 0 1px alpha(@on_surface, 0.1);
-}
-.start {
-  padding: 4px 16px 4px 5px;
-}
-.end {
-  padding: 3px 5px;
+    0 4px 14px alpha(@scrim, 0.28),
+    0 1px 3px alpha(@scrim, 0.18);
 }
 
+.start {
+  padding: 5px 16px 5px 6px;
+}
+
+.end {
+  padding: 4px 5px;
+}
+
+/* Center clock island: muted date + bold expressive display time. */
 .clock {
   padding: 6px 18px;
-  font-weight: 700;
+}
+.clock-date {
+  color: @on_surface_variant;
+  font-weight: 600;
+  font-size: 13px;
+}
+.clock-time {
+  color: @on_surface;
+  font-family: "Bricolage Grotesque", "Plus Jakarta Sans", sans-serif;
+  font-weight: 800;
+  font-size: 15px;
   font-feature-settings: "tnum";
-  letter-spacing: 0.2px;
+  letter-spacing: -0.2px;
 }
 
-/* Workspaces sit in a sunken track, like the power menu's icon wells. The focused one stretches into a raised,
-   glowing pill. */
+/* Workspaces sit in a matte tonal pill; the focused workspace springs out into a vibrant primary pill,
+   and hovered dots morph into crisp squircles. */
 .workspaces {
   padding: 5px 8px;
   border-radius: 999px;
-  background: alpha(black, 0.18);
-  box-shadow:
-    inset 0 1px 2px alpha(black, 0.35),
-    0 1px alpha(@on_surface, 0.05);
+  background: @surface_container_high;
 }
 button.ws {
   all: unset;
-  min-width: 8px;
-  min-height: 8px;
+  min-width: 9px;
+  min-height: 9px;
   border-radius: 999px;
-  background: alpha(@on_surface, 0.22);
+  background: alpha(@on_surface_variant, 0.3);
   transition:
-    min-width 380ms cubic-bezier(0.34, 1.56, 0.64, 1),
-    background 200ms ease,
-    box-shadow 200ms ease;
+    min-width 360ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-radius 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 180ms ease;
 }
 button.ws.occupied {
-  background: alpha(@on_surface, 0.5);
-}
-button.ws.active {
-  min-width: 16px;
+  min-width: 10px;
+  min-height: 10px;
   background: @on_surface_variant;
 }
+button.ws.active {
+  min-width: 18px;
+  background: @secondary;
+}
 button.ws.focused {
-  min-width: 30px;
-  background: linear-gradient(to bottom, mix(@primary, white, 0.2), @primary);
-  box-shadow:
-    0 0 8px alpha(@primary, 0.45),
-    0 1px 2px alpha(black, 0.4);
+  min-width: 32px;
+  min-height: 10px;
+  background: @primary;
 }
 button.ws.urgent {
+  min-width: 18px;
   background: @error;
-  box-shadow: 0 0 8px alpha(@error, 0.5);
 }
 button.ws:hover {
+  border-radius: 4px;
   background: @on_surface;
+}
+button.ws.focused:hover {
+  border-radius: 5px;
+  background: @primary;
 }
 
 .title {
-  color: @on_surface_variant;
-  font-weight: 500;
+  color: @on_surface;
+  font-weight: 600;
+  font-size: 13.5px;
 }
 
-/* The status items: flat icons until hovered, then a small raised chip lifts out of the island; pressing pushes
-   it back in. The shape never changes. */
-.end .item {
-  all: unset;
-  min-width: 16px;
-  padding: 5px 8px;
+/* Right island: M3 Expressive connected button group (volume · brightness · bluetooth).
+   Outer corners are full-pill, inner corners are tight 6px; hovering or activating morphs to full pill. */
+.controls {
   border-radius: 999px;
-  border: 1px solid transparent;
+}
+.controls button.ctrl {
+  all: unset;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: @surface_container_high;
+  color: @on_surface_variant;
+  transition:
+    border-radius 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 180ms ease,
+    color 180ms ease;
+}
+.controls button.ctrl.first {
+  border-top-left-radius: 999px;
+  border-bottom-left-radius: 999px;
+  padding-left: 7px;
+}
+.controls button.ctrl.last {
+  border-top-right-radius: 999px;
+  border-bottom-right-radius: 999px;
+  padding-right: 7px;
+}
+.controls button.ctrl:hover {
+  border-radius: 999px;
+  background: @surface_container_highest;
+  color: @on_surface;
+}
+.controls button.ctrl:active {
+  border-radius: 10px;
+  background: @surface_bright;
+}
+.controls button.ctrl.on {
+  border-radius: 999px;
+  background: @secondary_container;
+  color: @on_secondary_container;
+}
+.controls button.ctrl.on .symbol {
+  font-variation-settings: "FILL" 1, "wght" 600, "GRAD" 0, "opsz" 20;
+}
+.controls button.ctrl.muted {
+  border-radius: 999px;
+  background: @error_container;
+  color: @on_error_container;
+}
+.controls button.ctrl.muted .symbol {
+  font-variation-settings: "FILL" 1, "wght" 600, "GRAD" 0, "opsz" 20;
+}
+
+/* Tonal pills: battery and notifications. */
+.end .pill {
+  all: unset;
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: @surface_container_high;
   color: @on_surface;
   transition:
-    transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
-    background 150ms ease,
-    border-color 150ms ease,
-    box-shadow 150ms ease;
+    border-radius 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 180ms ease,
+    color 180ms ease;
 }
-.end button.item:hover {
-  transform: translateY(-1px);
-  border-color: alpha(@on_surface, 0.08);
-  background: linear-gradient(to bottom, alpha(@on_surface, 0.14), alpha(@on_surface, 0.05));
-  box-shadow:
-    0 2px 5px alpha(black, 0.3),
-    inset 0 1px alpha(@on_surface, 0.12);
+.end button.pill:hover {
+  border-radius: 10px;
+  background: @surface_container_highest;
 }
-.end button.item:active {
-  transform: none;
-  background: alpha(black, 0.15);
-  box-shadow: inset 0 1px 3px alpha(black, 0.4);
+.end button.pill:active {
+  border-radius: 8px;
 }
-.end .item.on {
-  color: @primary;
-}
-.end .notifications label {
+
+.battery label:not(.symbol) {
   font-weight: 700;
+  font-size: 13px;
   font-feature-settings: "tnum";
 }
-.battery label {
-  font-weight: 600;
-  font-feature-settings: "tnum";
+.battery .symbol {
+  color: @on_surface_variant;
+}
+.battery.charging {
+  background: @tertiary_container;
+  color: @on_tertiary_container;
+}
+.battery.charging .symbol {
+  color: @on_tertiary_container;
+  font-variation-settings: "FILL" 1, "wght" 600, "GRAD" 0, "opsz" 20;
 }
 .battery.low {
-  color: @error;
+  background: @error_container;
+  color: @on_error_container;
+}
+.battery.low .symbol {
+  color: @on_error_container;
+  font-variation-settings: "FILL" 1, "wght" 600, "GRAD" 0, "opsz" 20;
+}
+
+.notifications {
+  min-width: 30px;
+  padding: 0 9px;
+}
+.notifications label:not(.symbol) {
+  font-family: "Bricolage Grotesque", "Plus Jakarta Sans", sans-serif;
+  font-weight: 800;
+  font-size: 13.5px;
+  font-feature-settings: "tnum";
+}
+.notifications.has-unread {
+  background: @primary_container;
+  color: @on_primary_container;
+  padding: 0 12px;
+}
+.notifications.has-unread .symbol {
+  font-variation-settings: "FILL" 1, "wght" 600, "GRAD" 0, "opsz" 20;
+}
+.notifications.has-unread:hover {
+  border-radius: 10px;
+  background: @primary;
+  color: @on_primary;
+}
+.notifications.dnd {
+  background: @surface_container_highest;
+  color: @on_surface_variant;
+}
+
+/* Expressive power button: full circle at rest, morphs to a crisp squircle in error_container on hover. */
+.end button.power-btn {
+  all: unset;
+  min-width: 30px;
+  min-height: 30px;
+  border-radius: 999px;
+  background: @secondary_container;
+  color: @on_secondary_container;
+  transition:
+    border-radius 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 180ms ease,
+    color 180ms ease;
+}
+.end button.power-btn:hover {
+  border-radius: 10px;
+  background: @error_container;
+  color: @on_error_container;
+}
+.end button.power-btn:active {
+  border-radius: 8px;
+  background: @error;
+  color: @on_error;
 }
 
 /* ---- The power menu ------------------------------------------------------------------------------------------ */
 
 window.cosmos-power {
-  background: alpha(@surface, 0.55);
+  background: alpha(@scrim, 0.58);
 }
 
-/* A raised card: lit from above, a hairline edge, a deep two-layer shadow, and a small pop when it opens. */
+/* Matte M3 Expressive card with generous 36px corners and spring pop-in. */
 .cosmos-power .card {
-  padding: 24px 24px 18px;
-  border-radius: 32px;
-  border: 1px solid alpha(@on_surface, 0.08);
-  background: linear-gradient(to bottom, mix(@surface, @on_surface, 0.07), @surface);
+  padding: 28px 28px 22px;
+  border-radius: 36px;
+  border: 1px solid alpha(@outline_variant, 0.45);
+  background: @surface_container_low;
   color: @on_surface;
+  font-family: "Plus Jakarta Sans", "Symbols Nerd Font", sans-serif;
   font-size: 14px;
   box-shadow:
-    0 24px 64px alpha(black, 0.5),
-    0 4px 12px alpha(black, 0.3),
-    inset 0 1px alpha(@on_surface, 0.1);
+    0 24px 64px alpha(@scrim, 0.52),
+    0 4px 14px alpha(@scrim, 0.3);
 }
 .cosmos-power .card.shown {
   animation: power-in 380ms cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -173,7 +327,7 @@ window.cosmos-power {
 @keyframes power-in {
   from {
     opacity: 0;
-    transform: translateY(12px) scale(0.94);
+    transform: translateY(14px) scale(0.93);
   }
   to {
     opacity: 1;
@@ -182,120 +336,179 @@ window.cosmos-power {
 }
 
 .cosmos-power .title {
-  font-size: 26px;
+  font-family: "Bricolage Grotesque", "Plus Jakarta Sans", sans-serif;
+  font-size: 30px;
   font-weight: 800;
-  letter-spacing: -0.3px;
+  letter-spacing: -0.6px;
+  color: @on_surface;
 }
+
 .cosmos-power .status {
-  padding: 4px 12px;
+  padding: 6px 14px;
   border-radius: 999px;
-  background: alpha(@on_surface, 0.08);
-  color: @on_surface_variant;
+  background: @secondary_container;
+  color: @on_secondary_container;
   font-size: 13px;
+  font-weight: 600;
+  transition: background 180ms ease, color 180ms ease;
 }
 .cosmos-power .status.warning {
   background: @error;
-  color: @surface;
+  color: @on_error;
   font-weight: 700;
 }
+
 .cosmos-power .hint {
-  color: alpha(@on_surface, 0.5);
+  color: @on_surface_variant;
   font-size: 12px;
+  font-weight: 500;
 }
 
-/* The tiles: raised buttons, all the same shape. The selected one lifts and takes the primary colour (error for
-   the actions that need a second press); its shape never changes. */
+/* Expressive tiles: crisp 22px rounded rectangles at rest; selecting morphs the tile to a lush 34px
+   squircle-capsule, fills it with its semantic M3 container (primary / tertiary / error), and morphs
+   the icon badge from a 16px squircle to a solid full circle with filled Material Symbols. */
 .cosmos-power button.tile {
   all: unset;
-  min-width: 112px;
-  min-height: 124px;
-  border-radius: 24px;
-  border: 1px solid alpha(@on_surface, 0.07);
-  background: linear-gradient(to bottom, alpha(@on_surface, 0.1), alpha(@on_surface, 0.035));
+  min-width: 122px;
+  min-height: 140px;
+  padding: 12px 8px;
+  border-radius: 22px;
+  border: 1px solid alpha(@outline_variant, 0.35);
+  background: @surface_container;
   color: @on_surface_variant;
-  box-shadow:
-    0 2px 4px alpha(black, 0.25),
-    inset 0 1px alpha(@on_surface, 0.1);
   transition:
-    transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1),
-    box-shadow 200ms ease,
-    background 200ms ease,
+    transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-radius 280ms cubic-bezier(0.34, 1.56, 0.64, 1),
     border-color 200ms ease,
-    color 200ms ease;
+    background 200ms ease,
+    color 200ms ease,
+    box-shadow 200ms ease;
 }
 .cosmos-power button.tile:hover {
-  transform: translateY(-1px);
-  background: linear-gradient(to bottom, alpha(@on_surface, 0.14), alpha(@on_surface, 0.05));
+  background: @surface_container_high;
+  border-color: alpha(@outline_variant, 0.6);
+  color: @on_surface;
 }
 .cosmos-power button.tile.selected {
   transform: translateY(-4px);
-  border-color: alpha(@primary, 0.55);
-  background: linear-gradient(to bottom, alpha(@primary, 0.3), alpha(@primary, 0.12));
-  color: @on_surface;
-  box-shadow:
-    0 12px 24px alpha(black, 0.4),
-    0 0 18px alpha(@primary, 0.18),
-    inset 0 1px alpha(@on_surface, 0.16);
+  border-radius: 34px;
+  box-shadow: 0 12px 24px alpha(@scrim, 0.34);
 }
-.cosmos-power button.tile.confirm.selected,
+
+/* Semantic container fills on selection. */
+.cosmos-power button.tile.tone-primary.selected {
+  background: @primary_container;
+  border-color: alpha(@primary, 0.5);
+  color: @on_primary_container;
+}
+.cosmos-power button.tile.tone-tertiary.selected {
+  background: @tertiary_container;
+  border-color: alpha(@tertiary, 0.5);
+  color: @on_tertiary_container;
+}
+.cosmos-power button.tile.tone-error.selected {
+  background: @error_container;
+  border-color: alpha(@error, 0.5);
+  color: @on_error_container;
+}
 .cosmos-power button.tile.armed {
-  border-color: alpha(@error, 0.6);
-  background: linear-gradient(to bottom, alpha(@error, 0.32), alpha(@error, 0.12));
-  box-shadow:
-    0 12px 24px alpha(black, 0.4),
-    0 0 18px alpha(@error, 0.2),
-    inset 0 1px alpha(@on_surface, 0.16);
+  transform: translateY(-4px);
+  border-radius: 34px;
+  border-color: @error;
+  background: @error;
+  color: @on_error;
+  box-shadow: 0 14px 28px alpha(@scrim, 0.4);
 }
-.cosmos-power button.tile label {
-  font-weight: 500;
+
+.cosmos-power .tile-label {
+  font-weight: 600;
+  font-size: 14px;
 }
-.cosmos-power button.tile.selected label {
+.cosmos-power button.tile.selected .tile-label,
+.cosmos-power button.tile.armed .tile-label {
   font-weight: 700;
 }
 
-/* Each icon in a round well; the selected tile's well fills. */
-.cosmos-power button.tile image {
-  padding: 12px;
-  border-radius: 999px;
-  background: alpha(@on_surface, 0.08);
-  box-shadow: inset 0 1px 2px alpha(black, 0.25);
-  transition: background 200ms ease, color 200ms ease;
+/* Icon badge: 16px squircle at rest, morphs to a solid full circle when selected. */
+.cosmos-power .icon-badge {
+  min-width: 56px;
+  min-height: 56px;
+  border-radius: 16px;
+  border: 1px solid alpha(@outline_variant, 0.25);
+  background: @surface_container_highest;
+  color: @on_surface;
+  transition:
+    border-radius 280ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 200ms ease,
+    background 200ms ease,
+    color 200ms ease;
 }
-.cosmos-power button.tile.selected image {
+.cosmos-power .tile-icon {
+  font-size: 30px;
+  font-variation-settings: "FILL" 0, "wght" 500, "GRAD" 0, "opsz" 24;
+}
+
+.cosmos-power button.tile.selected .icon-badge {
+  border-radius: 999px;
+  border-color: transparent;
+}
+.cosmos-power button.tile.selected .tile-icon,
+.cosmos-power button.tile.armed .tile-icon {
+  font-variation-settings: "FILL" 1, "wght" 600, "GRAD" 0, "opsz" 24;
+}
+
+.cosmos-power button.tile.tone-primary.selected .icon-badge {
   background: @primary;
   color: @on_primary;
-  box-shadow: 0 2px 6px alpha(black, 0.3);
 }
-.cosmos-power button.tile.confirm.selected image,
-.cosmos-power button.tile.armed image {
+.cosmos-power button.tile.tone-tertiary.selected .icon-badge {
+  background: @tertiary;
+  color: @on_tertiary;
+}
+.cosmos-power button.tile.tone-error.selected .icon-badge {
   background: @error;
-  color: @surface;
+  color: @on_error;
+}
+.cosmos-power button.tile.armed .icon-badge {
+  border-radius: 999px;
+  background: @on_error;
+  color: @error;
 }
 
-/* The letter that presses each action, as a small chip. */
+/* Keycap shortcut pill in CaskaydiaCove Nerd Font. */
 .cosmos-power .key {
-  min-width: 20px;
-  padding: 1px 6px;
-  border-radius: 8px;
-  background: alpha(@on_surface, 0.1);
+  min-width: 22px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: @surface_container;
   color: @on_surface_variant;
+  font-family: "CaskaydiaCove Nerd Font", monospace;
   font-size: 11px;
   font-weight: 700;
+  transition: background 180ms ease, color 180ms ease;
+}
+.cosmos-power button.tile.selected .key {
+  background: alpha(@scrim, 0.22);
+  color: inherit;
+}
+.cosmos-power button.tile.armed .key {
+  background: alpha(@on_error, 0.2);
+  color: @on_error;
 }
 
 /* While armed, this drains along the bottom over the three seconds the tile waits. */
 .cosmos-power .strip {
   min-width: 0;
-  min-height: 3px;
+  min-height: 4px;
   border-radius: 999px;
 }
 .cosmos-power .tile.armed .strip {
-  background: @error;
+  background: @on_error;
   animation: power-drain 3s linear forwards;
 }
 @keyframes power-drain {
   from {
-    min-width: 72px;
+    min-width: 76px;
   }
   to {
     min-width: 0;

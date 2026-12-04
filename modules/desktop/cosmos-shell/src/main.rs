@@ -49,14 +49,18 @@ struct Bar {
 struct Widgets {
     workspaces: gtk::Box,
     title: gtk::Label,
-    clock: gtk::Label,
-    bell: gtk::Image,
+    clock_date: gtk::Label,
+    clock_time: gtk::Label,
+    notifications: gtk::Button,
+    bell: gtk::Label,
     count: gtk::Label,
     volume: gtk::Button,
-    brightness: gtk::Image,
+    volume_icon: gtk::Label,
+    brightness: gtk::Button,
     bluetooth: gtk::Button,
+    bluetooth_icon: gtk::Label,
     battery: gtk::Box,
-    battery_icon: gtk::Image,
+    battery_icon: gtk::Label,
     battery_label: gtk::Label,
 }
 
@@ -107,59 +111,73 @@ impl SimpleComponent for Bar {
         start.append(&workspaces);
         start.append(&title);
 
-        let clock = gtk::Label::builder().css_classes(["clock"]).build();
+        let clock = gtk::Box::builder()
+            .spacing(8)
+            .valign(gtk::Align::Center)
+            .css_classes(["clock"])
+            .build();
+        let clock_date = gtk::Label::builder().css_classes(["clock-date"]).build();
+        let clock_time = gtk::Label::builder().css_classes(["clock-time"]).build();
+        clock.append(&clock_date);
+        clock.append(&clock_time);
 
-        // The right island: volume, brightness, Bluetooth, battery, notifications, power.
-        let end = gtk::Box::builder().spacing(2).css_classes(["end"]).build();
+        // The right island: connected controls group, battery pill, notifications badge, and power button.
+        let end = gtk::Box::builder().spacing(6).css_classes(["end"]).build();
 
-        let volume = item("audio-volume-high-symbolic");
+        let controls = gtk::Box::builder()
+            .spacing(2)
+            .css_classes(["controls"])
+            .build();
+
+        let (volume, volume_icon) = ctrl_button("volume_up", &["ctrl", "first"]);
         volume.connect_clicked(|_| status::panel("audio"));
         on_right_click(&volume, status::toggle_mute);
         on_scroll(&volume, status::volume_step);
 
-        let brightness = gtk::Image::from_icon_name("display-brightness-symbolic");
-        brightness.add_css_class("item");
+        let (brightness, _) = ctrl_button("light_mode", &["ctrl"]);
         on_scroll(&brightness, status::brightness_step);
 
-        let bluetooth = item("bluetooth-active-symbolic");
+        let (bluetooth, bluetooth_icon) = ctrl_button("bluetooth", &["ctrl", "last"]);
         bluetooth.connect_clicked(|_| status::panel("bluetooth"));
+
+        controls.append(&volume);
+        controls.append(&brightness);
+        controls.append(&bluetooth);
 
         let battery = gtk::Box::builder()
             .spacing(4)
-            .css_classes(["item", "battery"])
+            .valign(gtk::Align::Center)
+            .css_classes(["pill", "battery"])
             .build();
-        let battery_icon = gtk::Image::from_icon_name("battery-missing-symbolic");
+        let battery_icon = symbol("battery_full");
         let battery_label = gtk::Label::new(None);
         battery.append(&battery_icon);
         battery.append(&battery_label);
 
-        let power = item("system-shutdown-symbolic");
+        let notifications = gtk::Button::builder()
+            .css_classes(["pill", "notifications"])
+            .build();
+        let chip_box = gtk::Box::builder()
+            .spacing(5)
+            .valign(gtk::Align::Center)
+            .build();
+        let bell = symbol("notifications");
+        let count = gtk::Label::new(None);
+        chip_box.append(&bell);
+        chip_box.append(&count);
+        notifications.set_child(Some(&chip_box));
+        notifications.connect_clicked(|_| notifications::toggle_panel());
+        on_right_click(&notifications, notifications::toggle_dnd);
+
+        let (power, _) = ctrl_button("power_settings_new", &["power-btn"]);
         power.set_tooltip_text(Some("Power"));
         let s = sender.clone();
         power.connect_clicked(move |_| s.input(Msg::PowerMenu));
 
-        let chip = gtk::Button::builder()
-            .css_classes(["item", "notifications"])
-            .build();
-        let chip_box = gtk::Box::builder().spacing(6).build();
-        let bell = gtk::Image::from_icon_name("notifications-symbolic");
-        let count = gtk::Label::new(None);
-        chip_box.append(&bell);
-        chip_box.append(&count);
-        chip.set_child(Some(&chip_box));
-        chip.connect_clicked(|_| notifications::toggle_panel());
-        on_right_click(&chip, notifications::toggle_dnd);
-
-        for w in [
-            volume.upcast_ref::<gtk::Widget>(),
-            brightness.upcast_ref(),
-            bluetooth.upcast_ref(),
-            battery.upcast_ref(),
-            chip.upcast_ref(),
-            power.upcast_ref(),
-        ] {
-            end.append(w);
-        }
+        end.append(&controls);
+        end.append(&battery);
+        end.append(&notifications);
+        end.append(&power);
 
         bar.set_start_widget(Some(&start));
         bar.set_center_widget(Some(&clock));
@@ -196,12 +214,16 @@ impl SimpleComponent for Bar {
         let widgets = Widgets {
             workspaces,
             title,
-            clock,
+            clock_date,
+            clock_time,
+            notifications,
             bell,
             count,
             volume,
+            volume_icon,
             brightness,
             bluetooth,
+            bluetooth_icon,
             battery,
             battery_icon,
             battery_label,
@@ -253,13 +275,15 @@ impl SimpleComponent for Bar {
         widgets.title.set_label(&self.niri.title);
         widgets.title.set_visible(!self.niri.title.is_empty());
 
-        widgets.bell.set_icon_name(Some(if self.dnd {
-            "notifications-disabled-symbolic"
+        widgets.bell.set_label(if self.dnd {
+            "notifications_off"
         } else {
-            "notifications-symbolic"
-        }));
+            "notifications"
+        });
         widgets.count.set_label(&self.count.to_string());
         widgets.count.set_visible(self.count > 0);
+        set_class(&widgets.notifications, "has-unread", self.count > 0 && !self.dnd);
+        set_class(&widgets.notifications, "dnd", self.dnd);
         self.draw_status(widgets);
     }
 }
@@ -271,12 +295,13 @@ impl Bar {
         w.volume.set_visible(s.volume.is_some());
         if let Some(v) = s.volume {
             let icon = match (s.muted, v) {
-                (true, _) | (_, 0) => "audio-volume-muted-symbolic",
-                (_, ..=33) => "audio-volume-low-symbolic",
-                (_, ..=66) => "audio-volume-medium-symbolic",
-                _ => "audio-volume-high-symbolic",
+                (true, _) => "volume_off",
+                (_, 0) => "volume_mute",
+                (_, ..=45) => "volume_down",
+                _ => "volume_up",
             };
-            w.volume.set_icon_name(icon);
+            w.volume_icon.set_label(icon);
+            set_class(&w.volume, "muted", s.muted || v == 0);
             w.volume.set_tooltip_text(Some(&if s.muted {
                 format!("Volume {v}% (muted)")
             } else {
@@ -292,51 +317,78 @@ impl Bar {
 
         w.bluetooth.set_visible(s.bluetooth != Bluetooth::Missing);
         let (icon, tip) = match s.bluetooth {
-            Bluetooth::Off => ("bluetooth-disabled-symbolic", "Bluetooth off"),
-            Bluetooth::Connected => ("bluetooth-active-symbolic", "Bluetooth connected"),
-            _ => ("bluetooth-active-symbolic", "Bluetooth on"),
+            Bluetooth::Off => ("bluetooth_disabled", "Bluetooth off"),
+            Bluetooth::Connected => ("bluetooth_connected", "Bluetooth connected"),
+            _ => ("bluetooth", "Bluetooth on"),
         };
-        w.bluetooth.set_icon_name(icon);
+        w.bluetooth_icon.set_label(icon);
         w.bluetooth.set_tooltip_text(Some(tip));
-        if s.bluetooth == Bluetooth::Connected {
-            w.bluetooth.add_css_class("on");
-        } else {
-            w.bluetooth.remove_css_class("on");
-        }
+        set_class(&w.bluetooth, "on", s.bluetooth == Bluetooth::Connected);
 
         w.battery.set_visible(s.battery.is_some());
         if let Some(b) = &s.battery {
-            let level = (b.percent + 5) / 10 * 10;
             let icon = if b.full {
-                "battery-full-charged-symbolic".to_string()
+                "battery_full"
             } else if b.charging {
-                format!("battery-level-{level}-charging-symbolic")
+                "battery_charging_full"
             } else {
-                format!("battery-level-{level}-symbolic")
+                match b.percent {
+                    0..=15 => "battery_alert",
+                    16..=28 => "battery_1_bar",
+                    29..=42 => "battery_2_bar",
+                    43..=57 => "battery_3_bar",
+                    58..=72 => "battery_4_bar",
+                    73..=86 => "battery_5_bar",
+                    87..=96 => "battery_6_bar",
+                    _ => "battery_full",
+                }
             };
-            w.battery_icon.set_icon_name(Some(&icon));
+            w.battery_icon.set_label(icon);
             w.battery_label.set_label(&format!("{}%", b.percent));
-            if b.percent <= 15 && !b.charging {
-                w.battery.add_css_class("low");
-            } else {
-                w.battery.remove_css_class("low");
-            }
+            set_class(&w.battery, "charging", b.charging || b.full);
+            set_class(&w.battery, "low", b.percent <= 15 && !b.charging);
         }
     }
 
     fn draw_clock(&self, widgets: &Widgets) {
+        let now = chrono::Local::now();
         widgets
-            .clock
-            .set_label(&chrono::Local::now().format("%a %-d %b  %H:%M").to_string());
+            .clock_date
+            .set_label(&now.format("%a %-d %b").to_string());
+        widgets
+            .clock_time
+            .set_label(&now.format("%H:%M").to_string());
     }
 }
 
-/// A flat icon button for the right island.
-fn item(icon: &str) -> gtk::Button {
-    gtk::Button::builder()
-        .icon_name(icon)
-        .css_classes(["item"])
+/// A Material Symbols Rounded glyph label.
+fn symbol(name: &str) -> gtk::Label {
+    gtk::Label::builder()
+        .label(name)
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::Center)
+        .xalign(0.5)
+        .yalign(0.5)
+        .css_classes(["symbol"])
         .build()
+}
+
+/// An icon button holding a Material Symbols Rounded glyph.
+fn ctrl_button(icon: &str, classes: &[&str]) -> (gtk::Button, gtk::Label) {
+    let glyph = symbol(icon);
+    glyph.set_hexpand(true);
+    glyph.set_vexpand(true);
+    let btn = gtk::Button::builder().css_classes(classes).build();
+    btn.set_child(Some(&glyph));
+    (btn, glyph)
+}
+
+fn set_class(widget: &impl IsA<gtk::Widget>, class: &str, on: bool) {
+    if on {
+        widget.add_css_class(class);
+    } else {
+        widget.remove_css_class(class);
+    }
 }
 
 fn on_right_click(widget: &impl IsA<gtk::Widget>, run: fn()) {

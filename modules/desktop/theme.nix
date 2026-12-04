@@ -26,7 +26,6 @@ in
 
       (
         {
-          config,
           lib,
           pkgs,
           ...
@@ -37,25 +36,52 @@ in
             lib.filterAttrs (name: type: type == "regular" && isImage name) (builtins.readDir ./wallpapers)
           );
 
-          # Built exactly as Stylix builds its own, so the default wallpaper's palette is one derivation.
-          paletteFor =
-            image:
-            pkgs.runCommand "palette.json" {
-              inherit image polarity;
-              nativeBuildInputs = [ config.stylix.paletteGenerator ];
-            } ''palette-generator "$polarity" "$image" "$out"'';
+          # Shared jq filter: keeps matugen's full Material 3 Expressive `.colors` roles and derives
+          # a clean dark `.base16` palette (plus `accent`) from them for terminal/editor targets.
+          paletteJq = ''
+            .colors as $c
+            | def m($k): $c[$k].dark.color as $v
+                | { default: { color: $v }, dark: { color: $v }, light: { color: $v } };
+            {
+              colors: $c,
+              base16: {
+                base00: m("surface"),
+                base01: m("surface_container"),
+                base02: m("surface_container_highest"),
+                base03: m("outline"),
+                base04: m("on_surface_variant"),
+                base05: m("on_surface"),
+                base06: m("inverse_surface"),
+                base07: m("primary_fixed"),
+                base08: m("error"),
+                base09: m("tertiary_fixed_dim"),
+                base0a: m("secondary"),
+                base0b: m("tertiary"),
+                base0c: m("primary_fixed_dim"),
+                base0d: m("primary"),
+                base0e: m("secondary_fixed_dim"),
+                base0f: m("on_error_container"),
+                accent: m("primary")
+              }
+            }
+          '';
 
-          # The palette as matugen render data: base16.base0x.{default,dark,light}.color = "#rrggbb".
+          # Built at eval/build time with matugen (Material 3 Expressive) so every repo wallpaper
+          # has both real M3 Expressive roles and a matching dark base16 palette cached in the store.
           matugenPalette =
-            palette:
-            pkgs.runCommand "palette-matugen.json" { nativeBuildInputs = [ pkgs.jq ]; } ''
-              jq '{ base16: (to_entries
-                    | map(select(.key | test("^base0[0-9A-Fa-f]$")))
-                    | map(("#" + .value) as $c
-                          | { key: (.key | ascii_downcase),
-                              value: { default: { color: $c }, dark: { color: $c }, light: { color: $c } } })
-                    | from_entries) }' ${palette} > "$out"
-            '';
+            image:
+            pkgs.runCommand "palette-matugen.json"
+              {
+                inherit image polarity;
+                nativeBuildInputs = [
+                  pkgs.matugen
+                  pkgs.jq
+                ];
+              }
+              ''
+                matugen image "$image" --type scheme-expressive --mode "$polarity" --source-color-index 0 --dry-run --json hex \
+                  | jq ${lib.escapeShellArg paletteJq} > "$out"
+              '';
 
           # ~/.local/share/wallpapers: each image, and <image>.palette.json beside it.
           library = pkgs.linkFarm "wallpapers" (
@@ -71,20 +97,34 @@ in
                 }
                 {
                   name = "${name}.palette.json";
-                  path = matugenPalette (paletteFor image);
+                  path = matugenPalette image;
                 }
               ]
             ) wallpapers
           );
         in
         {
+          # Expressive display font (Bricolage Grotesque), Material Symbols Rounded for shell icons,
+          # and Symbols Nerd Font as a fallback for Nerd Font glyphs in window titles and prompts.
+          fonts.packages = [
+            (pkgs.google-fonts.override { fonts = [ "BricolageGrotesque" ]; })
+            pkgs.material-symbols
+            pkgs.nerd-fonts.symbols-only
+          ];
+
           stylix = {
             enable = true;
             image = ./wallpapers + "/${defaultWallpaper}";
             inherit polarity;
-            fonts.monospace = {
-              package = pkgs.nerd-fonts.jetbrains-mono;
-              name = "JetBrainsMono Nerd Font";
+            fonts = {
+              sansSerif = {
+                package = pkgs.plus-jakarta-sans;
+                name = "Plus Jakarta Sans";
+              };
+              monospace = {
+                package = pkgs.nerd-fonts.caskaydia-cove;
+                name = "CaskaydiaCove Nerd Font";
+              };
             };
             # A full icon theme, so apps that send icon names (udiskie's drives, tray items) get them;
             # hicolor alone has almost none.
@@ -150,53 +190,73 @@ in
                   ]
                   ++ [ "accent" ];
 
+                m3 = name: "{{colors.${name}.dark.hex}}";
+                m3Rgb =
+                  name: "{{colors.${name}.dark.red}}, {{colors.${name}.dark.green}}, {{colors.${name}.dark.blue}}";
+
                 templates = {
                   # The Quickshell bar watches this file and recolours itself.
                   "quickshell.json" = {
                     text = builtins.toJSON (lib.genAttrs bases c);
                   };
 
-                  # cosmos-shell's colours as Material 3 role names, mapped from the base16 palette (the render data has
-                  # no M3 roles for repo wallpapers). The bar watches the file and recolours itself.
+                  # cosmos-shell's Material 3 Expressive colour roles, directly from matugen's HCT palette.
+                  # The bar watches this file and recolours itself live.
                   "cosmos-shell.css" = {
                     text = ''
-                      @define-color surface ${c "base00"};
-                      @define-color surface_container ${c "base01"};
-                      @define-color surface_container_high ${c "base02"};
-                      @define-color on_surface ${c "base05"};
-                      @define-color on_surface_variant ${c "base04"};
-                      @define-color outline ${c "base03"};
-                      @define-color outline_variant ${c "base02"};
-                      @define-color primary ${c "accent"};
-                      @define-color on_primary ${c "base00"};
-                      @define-color primary_container alpha(@primary, 0.24);
-                      @define-color error ${c "base08"};
+                      @define-color surface ${m3 "surface"};
+                      @define-color surface_dim ${m3 "surface_dim"};
+                      @define-color surface_bright ${m3 "surface_bright"};
+                      @define-color surface_container_lowest ${m3 "surface_container_lowest"};
+                      @define-color surface_container_low ${m3 "surface_container_low"};
+                      @define-color surface_container ${m3 "surface_container"};
+                      @define-color surface_container_high ${m3 "surface_container_high"};
+                      @define-color surface_container_highest ${m3 "surface_container_highest"};
+                      @define-color on_surface ${m3 "on_surface"};
+                      @define-color on_surface_variant ${m3 "on_surface_variant"};
+                      @define-color outline ${m3 "outline"};
+                      @define-color outline_variant ${m3 "outline_variant"};
+                      @define-color primary ${m3 "primary"};
+                      @define-color on_primary ${m3 "on_primary"};
+                      @define-color primary_container ${m3 "primary_container"};
+                      @define-color on_primary_container ${m3 "on_primary_container"};
+                      @define-color secondary ${m3 "secondary"};
+                      @define-color on_secondary ${m3 "on_secondary"};
+                      @define-color secondary_container ${m3 "secondary_container"};
+                      @define-color on_secondary_container ${m3 "on_secondary_container"};
+                      @define-color tertiary ${m3 "tertiary"};
+                      @define-color on_tertiary ${m3 "on_tertiary"};
+                      @define-color tertiary_container ${m3 "tertiary_container"};
+                      @define-color on_tertiary_container ${m3 "on_tertiary_container"};
+                      @define-color error ${m3 "error"};
+                      @define-color on_error ${m3 "on_error"};
+                      @define-color error_container ${m3 "error_container"};
+                      @define-color on_error_container ${m3 "on_error_container"};
+                      @define-color inverse_surface ${m3 "inverse_surface"};
+                      @define-color inverse_on_surface ${m3 "inverse_on_surface"};
+                      @define-color scrim ${m3 "scrim"};
                     '';
                   };
 
                   # swaync's stylesheet variables (its style imports this after its stock one), reloaded in place.
                   "swaync.css" = {
-                    text =
-                      let
-                        rgb = n: "{{base16.${n}.default.red}}, {{base16.${n}.default.green}}, {{base16.${n}.default.blue}}";
-                      in
-                      ''
-                        :root {
-                          --cc-bg: rgba(${rgb "base00"}, 0.94);
-                          --noti-border-color: transparent;
-                          --noti-bg: ${rgb "base01"};
-                          --noti-bg-alpha: 0.96;
-                          --noti-bg-darker: ${c "base00"};
-                          --noti-bg-hover: ${c "base02"};
-                          --noti-bg-focus: rgba(${rgb "base02"}, 0.6);
-                          --noti-close-bg: ${c "base02"};
-                          --noti-close-bg-hover: ${c "base03"};
-                          --text-color: ${c "base06"};
-                          --text-color-disabled: ${c "base04"};
-                          --bg-selected: ${c "accent"};
-                          --border-radius: 20px;
-                        }
-                      '';
+                    text = ''
+                      :root {
+                        --cc-bg: rgba(${m3Rgb "surface_container_low"}, 0.95);
+                        --noti-border-color: rgba(${m3Rgb "outline_variant"}, 0.5);
+                        --noti-bg: ${m3Rgb "surface_container"};
+                        --noti-bg-alpha: 0.96;
+                        --noti-bg-darker: ${m3 "surface_container_lowest"};
+                        --noti-bg-hover: ${m3 "surface_container_high"};
+                        --noti-bg-focus: rgba(${m3Rgb "surface_container_highest"}, 0.8);
+                        --noti-close-bg: ${m3 "surface_container_highest"};
+                        --noti-close-bg-hover: ${m3 "secondary_container"};
+                        --text-color: ${m3 "on_surface"};
+                        --text-color-disabled: ${m3 "on_surface_variant"};
+                        --bg-selected: ${m3 "primary"};
+                        --border-radius: 24px;
+                      }
+                    '';
                     # Only with swaync up, and never for long: swaync-client waits forever for a swaync that isn't
                     # running, as at boot, when Home Manager renders this before any session (a 5-minute boot stall).
                     hook = "${pkgs.procps}/bin/pgrep -x swaync >/dev/null && ${pkgs.coreutils}/bin/timeout 3 ${pkgs.swaynotificationcenter}/bin/swaync-client --reload-css --skip-wait || true";
@@ -462,24 +522,12 @@ in
                       echo "  --render   rewrite the colour files for the current wallpaper"
                     }
 
-                    # Material You colours from matugen, laid out as a base16 palette.
+                    # Material 3 Expressive colours from matugen, plus a clean dark base16 derived from them.
                     # shellcheck disable=SC2016 # the $ are jq's
-                    material_to_base16='
-                      .colors as $c
-                      | def m($k): $c[$k].dark.color as $v
-                          | { default: { color: $v }, dark: { color: $v }, light: { color: $v } };
-                      { base16: {
-                          base00: m("surface"), base01: m("surface_container"),
-                          base02: m("surface_container_highest"), base03: m("outline"),
-                          base04: m("on_surface_variant"), base05: m("on_surface"),
-                          base06: m("inverse_surface"), base07: m("primary_fixed"),
-                          base08: m("error"), base09: m("tertiary_fixed_dim"),
-                          base0a: m("secondary"), base0b: m("tertiary"),
-                          base0c: m("primary_fixed_dim"), base0d: m("primary"),
-                          base0e: m("secondary_fixed_dim"), base0f: m("on_error_container") } }'
+                    palette_jq=${lib.escapeShellArg paletteJq}
 
-                    # Prints the render data for an image: the repo's cached Stylix palette when the
-                    # image is a repo wallpaper, otherwise matugen's, cached by the image's hash.
+                    # Prints the render data for an image: the repo's cached M3 Expressive palette when the
+                    # image is a repo wallpaper, otherwise generated with matugen and cached by hash.
                     palette_for() {
                       local img=$1 name sum out
                       name=$(basename "$img")
@@ -488,30 +536,17 @@ in
                         return
                       fi
                       sum=$(sha256sum "$img" | cut -c1-32)
-                      out=$cache/$sum.json
+                      out=$cache/expressive-$sum.json
                       if [[ ! -f $out ]]; then
-                        matugen image "$img" --mode dark --source-color-index 0 --dry-run --json hex \
-                          | jq "$material_to_base16" > "$out.tmp"
+                        matugen image "$img" --type scheme-expressive --mode ${polarity} --source-color-index 0 --dry-run --json hex \
+                          | jq "$palette_jq" > "$out.tmp"
                         mv "$out.tmp" "$out"
                       fi
                       echo "$out"
                     }
 
-                    # Adds `accent`: the most vivid of base09–base0f, by chroma (brightest channel
-                    # minus dimmest), so it is both saturated and bright. base08 is left out, being
-                    # the urgent colour; base00–07 are the greys.
-                    # shellcheck disable=SC2016 # the $ are jq's
-                    with_accent='
-                      def chroma: ltrimstr("#") | ascii_downcase | explode
-                        | map(if . >= 97 then . - 87 else . - 48 end)
-                        | [.[0] * 16 + .[1], .[2] * 16 + .[3], .[4] * 16 + .[5]]
-                        | max - min;
-                      .base16.accent = ([.base16 | to_entries[]
-                          | select(.key | test("^base0[9a-f]$"))]
-                        | max_by(.value.default.color | chroma) | .value)'
-
                     render() {
-                      jq "$with_accent" "$(palette_for "$1")" > "$state/palette.json"
+                      cp "$(palette_for "$1")" "$state/palette.json"
                       matugen --config ${matugenConfig} json "$state/palette.json" > /dev/null
                     }
 
