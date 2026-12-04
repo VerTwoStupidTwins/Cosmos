@@ -254,7 +254,9 @@ in
         {
           name = "Home";
           groups = [
-            (row "Systems" (builtins.length hosts + 1))
+            (row "Systems" (builtins.length hosts))
+            # Alone, full width, so a long list doesn't stretch the host cards.
+            (row "Alerts" 1)
             (row "Apps" 3)
             (side "Cosmos")
             (side "Nix")
@@ -340,8 +342,9 @@ in
           let
             sited = lib.mergeAttrsList (lib.concatMap siteGroup groups);
             all = sited // {
-              # The hosts, and alongside them anything firing.
-              Systems = map hostCard hosts ++ [ alerts ];
+              Systems = map hostCard hosts;
+              # Anything firing, under the hosts.
+              Alerts = [ alerts ];
               # Media joins the apps on Home: one row, not two half-empty ones.
               Apps = (sited.Apps or [ ]) ++ (sited.Media or [ ]);
               Network = [
