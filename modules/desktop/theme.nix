@@ -114,6 +114,9 @@ in
 
           stylix = {
             enable = true;
+            # nixos-unstable and Home Manager are 27.05, Stylix still says 26.11 (master, 2026-12-03), so every
+            # rebuild warned. Remove once Stylix's release (stylix/release.nix) catches up.
+            enableReleaseChecks = false;
             image = ./wallpapers + "/${defaultWallpaper}";
             inherit polarity;
             fonts = {
