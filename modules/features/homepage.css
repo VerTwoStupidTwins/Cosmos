@@ -79,6 +79,10 @@ body,
   background: rgb(var(--hp-ink) / 0.045) !important;
   border-radius: 10px !important;
   padding: 0.5rem 0.25rem !important;
+  /* Equal shares of the card, shrinking to fit: four tiles on a host card. */
+  flex: 1 1 0 !important;
+  min-width: 0 !important;
+  margin: 0.15rem !important;
 }
 .service-block-value {
   font-size: 1.05rem !important;

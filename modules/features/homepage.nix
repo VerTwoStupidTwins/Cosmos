@@ -82,7 +82,7 @@ in
               (metric "CPU" ''100 * (1 - avg(rate(node_cpu_seconds_total{host="${host}", mode="idle"}[5m])))''
                 percent
               )
-              (metric "Memory"
+              (metric "RAM"
                 ''100 * (1 - node_memory_MemAvailable_bytes{host="${host}"} / node_memory_MemTotal_bytes{host="${host}"})''
                 percent
               )
