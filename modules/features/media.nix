@@ -33,6 +33,7 @@ let
     bookshelf = 8787;
     jellyfin = 8096;
     seerr = 5055;
+    shoko = 8111;
   };
 in
 {
@@ -55,6 +56,12 @@ in
         "downloads"
         "downloads/usenet"
         "downloads/usenet/complete"
+        # SABnzbd's categories, made up front: it only makes one at its first download, and until then the apps
+        # warn they can't see it.
+        "downloads/usenet/complete/tv"
+        "downloads/usenet/complete/movies"
+        "downloads/usenet/complete/anime"
+        "downloads/usenet/complete/books"
         "library"
         "library/movies"
         "library/tv"
@@ -277,6 +284,8 @@ in
       systemd.services = lib.mkMerge [
         {
           sonarr-anime = anime "sonarr" "Sonarr";
+          # Reads the anime folders in group media; systemd keeps the rest of the system, /tank included, read-only to it.
+          shoko.serviceConfig.SupplementaryGroups = [ "media" ];
           radarr-anime = anime "radarr" "Radarr";
           media-setup = mediaSetup;
         }
@@ -300,11 +309,20 @@ in
             '';
           };
         }
-        (lib.genAttrs (writers ++ [ "jellyfin" ]) (_: {
-          requires = [ "media-subvolume.service" ];
-          after = [ "media-subvolume.service" ];
-          unitConfig.RequiresMountsFor = media;
-        }))
+        (lib.genAttrs
+          (
+            writers
+            ++ [
+              "jellyfin"
+              "shoko"
+            ]
+          )
+          (_: {
+            requires = [ "media-subvolume.service" ];
+            after = [ "media-subvolume.service" ];
+            unitConfig.RequiresMountsFor = media;
+          })
+        )
         (lib.genAttrs writers (_: {
           serviceConfig.UMask = lib.mkForce "0002";
         }))
@@ -521,6 +539,12 @@ in
           enable = true;
           port = ports.seerr;
         };
+
+        # Shoko identifies the anime files by hash against AniDB, for Jellyfin's anime libraries through the Shokofin
+        # plugin (installed in Jellyfin, pointed at http://127.0.0.1:8111). Read-only: Sonarr Anime and Radarr Anime
+        # still file everything; Shokofin shows Jellyfin AniDB's layout without moving a file. Its AniDB login is set
+        # in its first-run wizard and kept in its state, out of this public repo.
+        shoko.enable = true;
       };
 
       # Bookshelf, the maintained Readarr fork, with Hardcover's metadata. Not in nixpkgs: its LinuxServer-style image,
@@ -563,6 +587,7 @@ in
         "podman-bookshelf"
         "jellyfin"
         "seerr"
+        "shoko"
       ];
 
       topology.self.services = {
@@ -579,6 +604,11 @@ in
           name = "Seerr";
           info = "Requests";
           details.site.text = "seerr.gatica.one";
+        };
+        shoko = {
+          name = "Shoko";
+          info = "Anime identified against AniDB, for Jellyfin";
+          details.site.text = "shoko.gatica.one";
         };
       };
     };
@@ -657,6 +687,7 @@ in
         (download "bookshelf" "Bookshelf" "Books" "/ping")
         (download "bazarr" "Bazarr" "Subtitles" "/api/system/ping")
         (download "sabnzbd" "SABnzbd" "Usenet downloads" "/api?mode=version")
+        (download "shoko" "Shoko" "Anime metadata from AniDB" "/api/v3/Init/Status")
       ];
     };
 }

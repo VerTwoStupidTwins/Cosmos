@@ -275,9 +275,10 @@ in
           "8787"
           "8989"
           "8990"
+          "8111"
           "9696"
         ];
-        why = "lugh's nginx serves nisaba's media apps as <app>.gatica.one (media.nix): Jellyfin, Seerr, SABnzbd, Sonarr and Radarr (and their anime pair), Prowlarr, Bazarr, Bookshelf";
+        why = "lugh's nginx serves nisaba's media apps as <app>.gatica.one (media.nix): Jellyfin, Seerr, SABnzbd, Sonarr and Radarr (and their anime pair), Prowlarr, Bazarr, Bookshelf, Shoko";
       };
       CosmosNasDirect = {
         from = [ "CosmosAdmin" ];
