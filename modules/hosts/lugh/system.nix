@@ -29,7 +29,7 @@ in
       nixos.ntfy
       nixos.hermes
       nixos.memory-store
-      nixos.shared-nas
+      nixos.media-sites
       nixos.frigate-site
       nixos.budget
       nixos.rss

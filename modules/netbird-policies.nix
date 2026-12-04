@@ -154,6 +154,10 @@ in
         members = [ "kuebiko" ];
         description = "the camera recorder";
       };
+      CosmosNas = {
+        members = [ "nisaba" ];
+        description = "the NAS (nisaba): media, and later the backups";
+      };
       CosmosDesktop = {
         members = [
           "tenjin"
@@ -247,7 +251,7 @@ in
         from = [ "CosmosInfra" ];
         to = [ "SharedNas" ];
         protocol = "tcp";
-        why = "lugh's nginx fronts the NAS's web services (web.sites.<name>.upstream)";
+        why = "lugh's nginx fronted hestia's web services; unused since Jellyfin and Seerr moved to nisaba (2026-12-03), to remove";
         broad = "all TCP until the mapped ports are settled (2026-11-22)";
       };
       CosmosNvrProxy = {
@@ -256,6 +260,24 @@ in
         protocol = "tcp";
         ports = [ "80" ];
         why = "lugh's nginx serves Frigate on kuebiko as frigate.gatica.one (frigate.nix)";
+      };
+      CosmosMediaProxy = {
+        from = [ "CosmosInfra" ];
+        to = [ "CosmosNas" ];
+        protocol = "tcp";
+        ports = [
+          "5055"
+          "6767"
+          "7878"
+          "7879"
+          "8080"
+          "8096"
+          "8787"
+          "8989"
+          "8990"
+          "9696"
+        ];
+        why = "lugh's nginx serves nisaba's media apps as <app>.gatica.one (media.nix): Jellyfin, Seerr, SABnzbd, Sonarr and Radarr (and their anime pair), Prowlarr, Bazarr, Bookshelf";
       };
       CosmosNasDirect = {
         from = [ "CosmosAdmin" ];

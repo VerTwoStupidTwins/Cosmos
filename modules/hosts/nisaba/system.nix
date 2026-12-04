@@ -15,6 +15,8 @@ in
       # Deployed from the desktops (rebuild-nisaba, deploy.nix), built on lugh.
       nixos.build-target
       nixos.observed
+      nixos.gpu-intel
+      nixos.media
     ];
 
     nixpkgs.hostPlatform = "x86_64-linux";
