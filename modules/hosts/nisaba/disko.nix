@@ -2,16 +2,18 @@
 let
   mountOptions = [ "noatime" ];
   # By SATA/PCI port, not serial (the by-id names carry it, and the repo is public), nor sdX (the order changes).
-  # The chipset has one HDD; the ASMedia ASM1166 card has the rest.
-  nvme = "/dev/disk/by-path/pci-0000:05:00.0-nvme-1"; # Team TM8FP6 2 TB
+  # The chipset has one HDD; the ASMedia ASM1166 card has the rest. The bus numbers shift when a card goes in the x16
+  # slot (all +4 with the Arc Pro B50), so these are only for formatting: the running system finds each drive by its
+  # partition label (disk-<name>-luks).
+  nvme = "/dev/disk/by-path/pci-0000:09:00.0-nvme-1"; # Team TM8FP6 2 TB
   ssds = {
-    ssd-a = "/dev/disk/by-path/pci-0000:03:00.0-ata-3"; # Team T253 512 GB
-    ssd-b = "/dev/disk/by-path/pci-0000:03:00.0-ata-5"; # Team T253 512 GB
+    ssd-a = "/dev/disk/by-path/pci-0000:07:00.0-ata-3"; # Team T253 512 GB
+    ssd-b = "/dev/disk/by-path/pci-0000:07:00.0-ata-5"; # Team T253 512 GB
   };
   hdds = {
-    hdd-a = "/dev/disk/by-path/pci-0000:01:00.1-ata-2"; # Seagate Exos X16 14 TB
-    hdd-b = "/dev/disk/by-path/pci-0000:03:00.0-ata-4"; # Seagate Exos X16 14 TB
-    hdd-c = "/dev/disk/by-path/pci-0000:03:00.0-ata-6"; # Seagate Exos X16 14 TB
+    hdd-a = "/dev/disk/by-path/pci-0000:05:00.1-ata-2"; # Seagate Exos X16 14 TB
+    hdd-b = "/dev/disk/by-path/pci-0000:07:00.0-ata-4"; # Seagate Exos X16 14 TB
+    hdd-c = "/dev/disk/by-path/pci-0000:07:00.0-ata-6"; # Seagate Exos X16 14 TB
   };
 
   # The passphrase at format time only, handed over by nixos-anywhere --disk-encryption-keys (never in the store).
@@ -73,17 +75,20 @@ in
       systemd.services.hd-idle = {
         description = "Spin down idle hard drives";
         wantedBy = [ "multi-user.target" ];
-        serviceConfig = {
-          ExecStart = lib.concatStringsSep " " (
-            [
-              "${pkgs.hd-idle}/bin/hd-idle"
-              "-i 0"
-              "-s 1"
-            ]
-            ++ map (path: "-a ${path} -i 1800 -c ata") (builtins.attrValues hdds)
-          );
-          Restart = "on-failure";
-        };
+        # Each drive by its partition label, resolved to its disk (sdX) at start, after the array is unlocked.
+        after = map (
+          name: "systemd-cryptsetup@crypt\\x2d${lib.replaceStrings [ "-" ] [ "\\x2d" ] name}.service"
+        ) (builtins.attrNames hdds);
+        path = [ pkgs.util-linux ];
+        script = ''
+          args=(-i 0)
+          for name in ${lib.concatStringsSep " " (builtins.attrNames hdds)}; do
+            disk=$(lsblk -ndo PKNAME /dev/disk/by-partlabel/disk-$name-luks)
+            args+=(-a "$disk" -i 1800 -c ata)
+          done
+          exec ${pkgs.hd-idle}/bin/hd-idle "''${args[@]}"
+        '';
+        serviceConfig.Restart = "on-failure";
       };
 
       # The array drives unlock once the system is up, from the key on the encrypted root: in the initrd, nofail drives
