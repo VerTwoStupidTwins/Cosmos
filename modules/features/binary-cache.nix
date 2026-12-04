@@ -45,8 +45,12 @@ in
           description = "Attic: what lugh and tenjin build";
           path = "/${cache}/nix-cache-info";
         };
-        # nabu pulls too (NetBird policy CosmosCache).
-        peers = [ "nabu" ];
+        # The other servers pull too (NetBird policy CosmosCache): each that imports cache-pull.
+        peers = [
+          "nabu"
+          "kuebiko"
+          "nisaba"
+        ];
         extraConfig = ''
           # Pushes upload whole NARs.
           client_max_body_size 0;

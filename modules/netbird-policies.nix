@@ -241,7 +241,7 @@ in
         to = [ "CosmosInfra" ];
         protocol = "tcp";
         ports = [ "443" ];
-        why = "nabu pulls from the binary cache, cache.gatica.one on lugh (binary-cache.nix; nginx lets it in by web.sites.cache.peers)";
+        why = "nabu, kuebiko and nisaba pull from the binary cache, cache.gatica.one on lugh (binary-cache.nix; nginx lets it in by web.sites.cache.peers)";
       };
       CosmosNasProxy = {
         from = [ "CosmosInfra" ];
