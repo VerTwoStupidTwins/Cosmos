@@ -2,7 +2,7 @@
 #
 # Clients ask for a role: main on the RX 7900 XT for chats, subagents and long work alike, swapping with
 # image when a picture is asked for; helper, which names chats and reads pictures (also called vision), on one P100;
-# transcription and speech, Hermes' voice, on the other; decision, embedding and reranker on the Arc Pro B50.
+# transcription and speech, Hermes' voice, on the other, with decision, embedding and reranker beside them.
 { config, ... }:
 let
   nixos = config.flake.modules.nixos;
@@ -10,10 +10,11 @@ let
   helpers = "/models/helpers";
   imageModels = "/models/image/qwen-image-2.1";
 
-  # The B50 is the only Intel card, so SYCL's first device. Its three models take about 7 GB of its 16. Qwen3-VL-Reranker-2B
-  # would fit too and ranked all 17 test questions right (the 0.6B 16), but took 5.9 s a query against 2.9 (2026-11-26).
-  b50 = [
-    "-dev SYCL0"
+  # Decision, embedding and reranker share the first P100 with transcription and speech: 6.4 GB more, 13.7 GB of its 16
+  # in use. They were on the Arc Pro B50 until it went to nisaba (2026-12-03): decision and embedding are as fast here,
+  # the reranker 1.4-2x slower (notes search 4.1 s against 2.9, memory recall 0.6 s against 0.3; RESULTS.md).
+  aux = [
+    "-dev CUDA0"
     "-ngl 99"
   ];
 in
@@ -255,9 +256,9 @@ in
       # Liquid's d1-2B judges flagged commands for Hermes through /v1/systemone, in one pass and about 80 ms. Four
       # thousand tokens hold any command; its context and batch at lugh's 8192 and 4096 took memory Gemma needs.
       llm.models.decision = {
-        backend = "sycl";
+        backend = "cuda";
         aliases = [ "d1-2b" ];
-        args = b50 ++ [
+        args = aux ++ [
           "-m ${helpers}/d1-2b/d1-2B-Q8_0.gguf"
           "-c 4096"
           "-np 1"
@@ -267,9 +268,9 @@ in
 
       # Every memory and wiki search embeds. Its projector embeds pictures into the same space as text.
       llm.models.embedding = {
-        backend = "sycl";
+        backend = "cuda";
         aliases = [ "embeddinggemma-2" ];
-        args = b50 ++ [
+        args = aux ++ [
           "-m ${helpers}/embeddinggemma-2/embeddinggemma-2-Q8_0.gguf"
           "--mmproj ${helpers}/embeddinggemma-2/mmproj-embeddinggemma-2-BF16.gguf"
           "--embedding"
@@ -283,9 +284,9 @@ in
       # Orders memory and wiki search results: the right section first for 16 of 17 questions, 1.6 s for 19 sections.
       # Qwen3-VL-Reranker-2B got all 17 and ranks pictures, but took twice the time and memory.
       llm.models.reranker = {
-        backend = "sycl";
+        backend = "cuda";
         aliases = [ "qwen3-reranker-0.6b" ];
-        args = b50 ++ [
+        args = aux ++ [
           "-m ${helpers}/qwen3-reranker-0.6b/qwen3-reranker-0.6b-q8_0.gguf"
           "--rerank --embedding --pooling rank"
           "-c 4096"

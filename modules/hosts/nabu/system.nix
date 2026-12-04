@@ -4,10 +4,10 @@ let
 in
 {
   # The LLM server, taking over from lugh: an ASUS WS C422 SAGE/10G with a Xeon W-2145 and 128 GB of ECC RAM.
-  # Its GPUs come from three vendors: two Tesla P100s (16 GB HBM2 each), lugh's Radeon RX 7900 XT (20 GB) and
-  # lugh's Arc Pro B50 (16 GB). Named for the Mesopotamian god of scribes and wisdom.
+  # Its GPUs: two Tesla P100s (16 GB HBM2 each) and lugh's Radeon RX 7900 XT (20 GB); the Arc Pro B50 it also had went
+  # to nisaba (2026-12). Named for the Mesopotamian god of scribes and wisdom.
   hosts.nabu = {
-    topology.self.hardware.info = "Xeon W-2145, 128 GB, 2× Tesla P100, RX 7900 XT, Arc Pro B50; LLM server";
+    topology.self.hardware.info = "Xeon W-2145, 128 GB, 2× Tesla P100, RX 7900 XT; LLM server";
     imports = [
       nixos.systemd-boot
       nixos.server
@@ -16,10 +16,8 @@ in
       nixos.dns
       nixos.gpu-nvidia
       nixos.gpu-amd
-      nixos.gpu-intel
       nixos.llama-cuda
       nixos.llama-rocm
-      nixos.llama-sycl
       nixos.llama-vulkan
       nixos.observed
       nixos.monitor
@@ -68,7 +66,6 @@ in
       "0000:68:00.0" = 200; # P100
     };
     gpu.amd.powerLimits."0000:1f:00.0" = 231; # RX 7900 XT, its minimum (stock 257 W)
-    gpu.intel.powerLimits."0000:1b:00.0" = 60; # Arc Pro B50 (stock 70 W)
 
     # The board's fan headers and temperatures, from its Nuvoton NCT6796D, which nothing loads on its own.
     boot.kernelModules = [ "nct6775" ];
