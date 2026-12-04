@@ -268,6 +268,7 @@ in
         ports = [
           "5055"
           "6767"
+          "6768"
           "7878"
           "7879"
           "8080"
@@ -278,7 +279,7 @@ in
           "8111"
           "9696"
         ];
-        why = "lugh's nginx serves nisaba's media apps as <app>.gatica.one (media.nix): Jellyfin, Seerr, SABnzbd, Sonarr and Radarr (and their anime pair), Prowlarr, Bazarr, Bookshelf, Shoko";
+        why = "lugh's nginx serves nisaba's media apps as <app>.gatica.one (media.nix): Jellyfin, Seerr, SABnzbd, Sonarr and Radarr (and their anime pair), Prowlarr, Bazarr (and its anime twin), Bookshelf, Shoko";
       };
       CosmosNasDirect = {
         from = [ "CosmosAdmin" ];

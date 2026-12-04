@@ -1,7 +1,7 @@
 # modules/features/media.nix
 # Movies, TV, anime and books on nisaba: SABnzbd downloads from Usenet; Sonarr (TV), Radarr (movies), a second Sonarr
-# and Radarr for anime, Bookshelf (books) and Bazarr (subtitles, for the main pair: it takes one of each) find, fetch and
-# file them; Prowlarr keeps the indexers for all
+# and Radarr for anime, Bookshelf (books) and two Bazarrs (subtitles, one per pair: it takes one Sonarr and one Radarr) find,
+# fetch and file them; Prowlarr keeps the indexers for all
 # of them; Recyclarr keeps Sonarr's and Radarr's quality profiles in line with the TRaSH Guides; Jellyfin plays it all,
 # transcoding on the Arc Pro B50, and Seerr takes requests.
 #
@@ -16,7 +16,7 @@
 #
 # Wired by media-setup below: NZBgeek in Prowlarr, Prowlarr's link to each app, SABnzbd as each app's download client,
 # each app's root folder. By hand in the web pages once (their databases keep it): Jellyfin's libraries, Seerr's link
-# to Jellyfin, Sonarr and Radarr, Bazarr's to Sonarr and Radarr.
+# to Jellyfin, Sonarr and Radarr. Bazarr's links are set here (bazarrEnv); its languages and providers in its page.
 { config, ... }:
 let
   nisaba = config.cosmos.netbird.peers.nisaba.ip;
@@ -29,6 +29,7 @@ let
     radarr-anime = 7879;
     prowlarr = 9696;
     bazarr = 6767;
+    bazarr-anime = 6768;
     sabnzbd = 8080;
     bookshelf = 8787;
     jellyfin = 8096;
@@ -78,6 +79,7 @@ in
         "radarr"
         "radarr-anime"
         "bazarr"
+        "bazarr-anime"
         "sabnzbd"
         "podman-bookshelf"
       ];
@@ -143,6 +145,73 @@ in
             ];
           };
         };
+
+      # A second Bazarr for the anime pair (it takes one Sonarr and one Radarr), copying the module's service: same
+      # package and user, own state and port. Both read their connections from DYNACONF_ variables (bazarrEnv).
+      bazarrAnime = {
+        description = "Bazarr for anime";
+        after = [ "network.target" ];
+        wantedBy = [ "multi-user.target" ];
+        environment = {
+          DYNACONF_analytics__enabled = "@json false";
+          DYNACONF_general__auto_update = "@json false";
+          DYNACONF_general__port = "@json ${toString ports.bazarr-anime}";
+          DYNACONF_sonarr__port = "@json ${toString ports.sonarr-anime}";
+          DYNACONF_radarr__port = "@json ${toString ports.radarr-anime}";
+        };
+        serviceConfig = {
+          Type = "exec";
+          User = config.services.bazarr.user;
+          Group = config.services.bazarr.group;
+          StateDirectory = "bazarr-anime";
+          StateDirectoryMode = "0700";
+          EnvironmentFile = config.sops.templates."bazarr-anime.env".path;
+          ExecStart = "${lib.getExe config.services.bazarr.package} --config /var/lib/bazarr-anime --no-update";
+          Restart = "on-failure";
+          KillSignal = "SIGINT";
+          SuccessExitStatus = "0 156";
+          CapabilityBoundingSet = "";
+          LockPersonality = true;
+          NoNewPrivileges = true;
+          PrivateDevices = true;
+          PrivateIPC = true;
+          PrivateTmp = "disconnected";
+          PrivateUsers = true;
+          ProcSubset = "pid";
+          ProtectClock = true;
+          ProtectControlGroups = "strict";
+          ProtectHome = true;
+          ProtectHostname = true;
+          ProtectKernelLogs = true;
+          ProtectKernelModules = true;
+          ProtectKernelTunables = true;
+          ProtectProc = "invisible";
+          ProtectSystem = "full";
+          RemoveIPC = true;
+          RestrictAddressFamilies = [
+            "AF_INET"
+            "AF_INET6"
+            "AF_UNIX"
+          ];
+          RestrictNamespaces = true;
+          RestrictRealtime = true;
+          RestrictSUIDSGID = true;
+          SystemCallArchitectures = "native";
+          SystemCallErrorNumber = "EPERM";
+          SystemCallFilter = [
+            "@system-service"
+            "~@privileged"
+            "~@resources"
+          ];
+        };
+      };
+      # Each Bazarr's link to its Sonarr and Radarr; their addresses are Bazarr's defaults (or set above).
+      bazarrEnv = sonarr: radarr: ''
+        DYNACONF_general__use_sonarr=@json true
+        DYNACONF_general__use_radarr=@json true
+        DYNACONF_sonarr__apikey=@json "${placeholder."${sonarr}-api-key"}"
+        DYNACONF_radarr__apikey=@json "${placeholder."${radarr}-api-key"}"
+      '';
 
       bookshelfUid = 2701;
       mediaGid = 2700;
@@ -288,6 +357,8 @@ in
           shoko.serviceConfig.SupplementaryGroups = [ "media" ];
           radarr-anime = anime "radarr" "Radarr";
           media-setup = mediaSetup;
+          bazarr-anime = bazarrAnime;
+          bazarr.serviceConfig.EnvironmentFile = config.sops.templates."bazarr.env".path;
         }
         {
           media-subvolume = {
@@ -364,6 +435,8 @@ in
           # Bookshelf still calls itself Readarr inside, so takes Readarr's variables.
           "bookshelf.env".content =
             "READARR__AUTH__APIKEY=${placeholder.bookshelf-api-key}\nREADARR__AUTH__METHOD=External\n";
+          "bazarr.env".content = bazarrEnv "sonarr" "radarr";
+          "bazarr-anime.env".content = bazarrEnv "sonarr-anime" "radarr-anime";
         };
 
       services = {
@@ -584,6 +657,7 @@ in
         "radarr-anime"
         "prowlarr"
         "bazarr"
+        "bazarr-anime"
         "podman-bookshelf"
         "jellyfin"
         "seerr"
@@ -598,7 +672,7 @@ in
         };
         arr = {
           name = "Media downloads";
-          info = "SABnzbd, Sonarr and Radarr (and an anime pair), Prowlarr, Bazarr, Bookshelf, Recyclarr";
+          info = "SABnzbd, Sonarr, Radarr and Bazarr (and an anime set), Prowlarr, Bookshelf, Recyclarr";
         };
         seerr = {
           name = "Seerr";
@@ -643,6 +717,7 @@ in
                 bookshelf = "readarr.png";
                 sonarr-anime = "sonarr.png";
                 radarr-anime = "radarr.png";
+                bazarr-anime = "bazarr.png";
               }
               .${app} or "${app}.png";
           };
@@ -686,6 +761,7 @@ in
         (download "prowlarr" "Prowlarr" "Indexers" "/ping")
         (download "bookshelf" "Bookshelf" "Books" "/ping")
         (download "bazarr" "Bazarr" "Subtitles" "/api/system/ping")
+        (download "bazarr-anime" "Bazarr Anime" "Anime subtitles" "/api/system/ping")
         (download "sabnzbd" "SABnzbd" "Usenet downloads" "/api?mode=version")
         (download "shoko" "Shoko" "Anime metadata from AniDB" "/api/v3/Init/Status")
       ];
