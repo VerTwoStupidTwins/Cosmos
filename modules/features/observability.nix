@@ -6,6 +6,7 @@ let
     lugh = { };
     nabu.nvidia = true;
     kuebiko.nvidia = true;
+    nisaba = { };
     tenjin.sometimesOff = true;
     brigid.sometimesOff = true;
   };

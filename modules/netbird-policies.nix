@@ -109,6 +109,7 @@ in
       lugh.ip = "100.94.36.6";
       nabu.ip = "100.94.123.249";
       kuebiko.ip = "100.94.93.103";
+      nisaba.ip = "100.94.69.175";
       hestia.ip = "100.94.252.21";
     };
 
@@ -130,6 +131,7 @@ in
           "lugh"
           "nabu"
           "kuebiko"
+          "nisaba"
         ];
         description = "the homelab servers";
       };
@@ -138,6 +140,7 @@ in
           "lugh"
           "nabu"
           "kuebiko"
+          "nisaba"
           "tenjin"
           "brigid"
         ];

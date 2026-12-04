@@ -5,6 +5,7 @@ keys:
   - &nabu   age1j26ya0tq8keac3sk4xrd3w7rj5ytuhfwph0rdxejyw8t8fwvv4zq5uhk36
   - &brigid age1hdweavdeyhp42yn59mpzgrn2q9y57mv7dk9yflrk8meggqk264dqu2mpeg
   - &kuebiko age14p53z5tmty5vtcns5xnmyddteqt9ruqud6492x4l6gnjvtslsgfsmn95pe
+  - &nisaba age1gyz0p9rv87tte0f7sx8vegg2z6adnaz7hnpxz8wg52hf39q2z4mq684vxl
 creation_rules:
   # Secrets only one host may read, like its Nix signing key.
   - path_regex: secrets/lugh\.yaml$
@@ -22,6 +23,9 @@ creation_rules:
   - path_regex: secrets/kuebiko\.yaml$
     key_groups:
       - age: [*admin, *kuebiko]
+  - path_regex: secrets/nisaba\.yaml$
+    key_groups:
+      - age: [*admin, *nisaba]
   - path_regex: secrets/.*\.yaml$
     key_groups:
-      - age: [*admin, *lugh, *tenjin, *nabu, *brigid, *kuebiko]
+      - age: [*admin, *lugh, *tenjin, *nabu, *brigid, *kuebiko, *nisaba]

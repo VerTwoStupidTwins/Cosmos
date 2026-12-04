@@ -21,6 +21,7 @@ in
     tenjin = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOJF/cycor9+kykf4SVYNLraIPJ68HOsawS7ctmoB+eY";
     brigid = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM3KPH0WZe3fplK+dgBhCiekJc1xa6B/Zd7AvpbQ3qlS";
     kuebiko = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIATqxDuoNXq3nQONk+lZlqJGAdRwKx9SJ5NCu48B+wWp";
+    nisaba = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAacHnT77hQ/dLVyAoaJC4x+ER5w/v8FvKjA6wagR5HP";
   };
 
   # Under its short name, its NetBird name, its NetBird address and any aliases.

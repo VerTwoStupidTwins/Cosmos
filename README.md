@@ -11,7 +11,7 @@ NixOS configuration for a small homelab: one flake, built with flake-parts and i
 | <a href="modules/hosts/nabu/README.md"><img src="assets/hosts/nabu/nabu.png" alt="Nabu" width="160"></a> | [**nabu**](modules/hosts/nabu/README.md) | LLM server: llama.cpp across three GPU vendors | Xeon W-2145, 128 GB ECC, 2× Tesla P100, RX 7900 XT, Arc Pro B50 |
 | <a href="modules/hosts/tenjin/README.md"><img src="assets/hosts/tenjin/tenjin.png" alt="Tenjin" width="160"></a> | [**tenjin**](modules/hosts/tenjin/README.md) | Main workstation: a convertible laptop for drawing and media work | ThinkPad C13 Yoga Chromebook |
 | <a href="modules/hosts/brigid/README.md"><img src="assets/hosts/brigid/brigid.png" alt="Brigid" width="160"></a> | [**brigid**](modules/hosts/brigid/README.md) | Home desktop: running the homelab, writing, streamed games | GMKtec NucBox G10 (Ryzen 5 3500U, 12 GB) |
-| <a href="modules/hosts/nisaba/README.md"><img src="assets/hosts/nisaba/nisaba.png" alt="Nisaba" width="160"></a> | [**nisaba**](modules/hosts/nisaba/README.md) | NAS: bcachefs array, backup target, media *(planned)* | AM4, 3× 14 TB HDD, 2× 500 GB SSD |
+| <a href="modules/hosts/nisaba/README.md"><img src="assets/hosts/nisaba/nisaba.png" alt="Nisaba" width="160"></a> | [**nisaba**](modules/hosts/nisaba/README.md) | NAS: bcachefs array, backup target, media *(planned)* | Ryzen 3 PRO 4350G, 64 GB, 2 TB NVMe, 3× 14 TB HDD, 2× 512 GB SSD |
 | <a href="modules/hosts/kuebiko/README.md"><img src="assets/hosts/kuebiko/kuebiko.png" alt="Kuebiko" width="160"></a> | [**kuebiko**](modules/hosts/kuebiko/README.md) | Camera recorder: Frigate *(planned)* | |
 
 The built hosts are on a NetBird mesh, back up daily with restic, and report to lugh's Prometheus and Loki.

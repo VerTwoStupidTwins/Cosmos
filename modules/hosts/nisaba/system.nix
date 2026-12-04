@@ -1,0 +1,51 @@
+{ config, lib, ... }:
+let
+  nixos = config.flake.modules.nixos;
+in
+{
+  # The NAS: an ASRock B550M Pro4 with a Ryzen 3 PRO 4350G and 64 GB, a 2 TB NVMe for the system, and an array of three
+  # 14 TB drives behind two SATA SSDs (disko.nix). Named for the Mesopotamian goddess of grain stores and
+  # record-keeping.
+  hosts.nisaba = nisaba: {
+    topology.self.hardware.info = "B550M Pro4 (Ryzen 3 PRO 4350G, 64 GB), 3× 14 TB + 2× 512 GB SSD array; NAS";
+    imports = [
+      nixos.systemd-boot
+      nixos.server
+      nixos.cache-pull
+      # Deployed from the desktops (rebuild-nisaba, deploy.nix), built on lugh.
+      nixos.build-target
+      nixos.observed
+    ];
+
+    nixpkgs.hostPlatform = "x86_64-linux";
+    hardware.facter.reportPath = ./facter.json;
+    system.stateVersion = "27.05";
+
+    # disko marks every bcachefs as needed in early boot; the array isn't, and nofail only works later.
+    fileSystems."/tank".neededForBoot = lib.mkForce false;
+
+    # Unlocking: the TPM opens all six LUKS volumes on its own (enrolled after the install, PCR 7, like lugh). When it
+    # won't (a firmware update changes PCR 7), the initrd answers SSH on port 2222 from the LAN: log in as root with
+    # the owner's key and type the passphrase once; systemd tries it on every drive.
+    boot.initrd = {
+      availableKernelModules = [ "r8169" ]; # the onboard Realtek, for the network in the initrd
+      systemd.network = {
+        enable = true;
+        networks."10-lan" = {
+          matchConfig.Name = "en*";
+          networkConfig.DHCP = "yes";
+        };
+      };
+      network.ssh = {
+        enable = true;
+        port = 2222;
+        # Not the real host key: this one sits unencrypted in the initrd on the ESP. Placed at install with
+        # nixos-anywhere --extra-files.
+        hostKeys = [ "/etc/ssh/initrd_ssh_host_ed25519_key" ];
+        authorizedKeys = nisaba.config.users.users.twins.openssh.authorizedKeys.keys;
+      };
+      # Straight to the password prompt on login.
+      systemd.users.root.shell = "/bin/systemd-tty-ask-password-agent";
+    };
+  };
+}
