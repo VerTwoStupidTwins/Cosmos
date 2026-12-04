@@ -357,6 +357,73 @@ in
           shoko.serviceConfig.SupplementaryGroups = [ "media" ];
           radarr-anime = anime "radarr" "Radarr";
           media-setup = mediaSetup;
+          # What Jellyfin's own metrics leave out, for node_exporter's textfile collector every 15 s: streams by how
+          # they play (from its sessions API), library counts, and the B50's engines (idle time and clock from sysfs; the
+          # media GT is the video engines Jellyfin transcodes on).
+          media-metrics = {
+            description = "Jellyfin streams and the B50's load, for Prometheus";
+            after = [ "jellyfin.service" ];
+            path = [
+              pkgs.curl
+              pkgs.jq
+            ];
+            serviceConfig = {
+              Type = "oneshot";
+              # Not a throwaway user: its directory would land under /var/lib/private, out of node_exporter's reach.
+              User = config.services.jellyfin.user;
+              StateDirectory = "media-metrics";
+              StateDirectoryMode = "0755";
+              LoadCredential = "jellyfin-api-key:${config.sops.secrets.jellyfin-api-key.path}";
+            };
+            script = ''
+              out=$STATE_DIRECTORY/media.prom
+              tmp=$(mktemp -p "$STATE_DIRECTORY")
+              jf() {
+                curl -fsS --max-time 10 \
+                  -H "Authorization: MediaBrowser Token=\"$(cat "$CREDENTIALS_DIRECTORY/jellyfin-api-key")\"" \
+                  "http://127.0.0.1:${toString ports.jellyfin}$1"
+              }
+              {
+                if sessions=$(jf "/Sessions?activeWithinSeconds=120"); then
+                  echo "jellyfin_up 1"
+                  jq -r '
+                    [.[] | select(.NowPlayingItem)] as $s
+                    | "jellyfin_streams{method=\"DirectPlay\"} \([$s[] | select(.PlayState.PlayMethod == "DirectPlay")] | length)",
+                      "jellyfin_streams{method=\"DirectStream\"} \([$s[] | select(.PlayState.PlayMethod == "DirectStream")] | length)",
+                      "jellyfin_streams{method=\"Transcode\"} \([$s[] | select(.PlayState.PlayMethod == "Transcode")] | length)",
+                      "jellyfin_streams_paused \([$s[] | select(.PlayState.IsPaused)] | length)",
+                      "jellyfin_sessions \(length)"' <<<"$sessions"
+                  jf /Items/Counts | jq -r '
+                    "jellyfin_library_items{type=\"movies\"} \(.MovieCount)",
+                    "jellyfin_library_items{type=\"series\"} \(.SeriesCount)",
+                    "jellyfin_library_items{type=\"episodes\"} \(.EpisodeCount)",
+                    "jellyfin_library_items{type=\"books\"} \(.BookCount)"' || true
+                else
+                  echo "jellyfin_up 0"
+                fi
+                for gt in /sys/class/drm/card*/device/tile*/gt*; do
+                  [ -r "$gt/gtidle/idle_residency_ms" ] || continue
+                  name=$(cat "$gt/gtidle/name")
+                  echo "xe_gt_idle_residency_ms_total{gt=\"$name\"} $(cat "$gt/gtidle/idle_residency_ms")"
+                  echo "xe_gt_frequency_mhz{gt=\"$name\"} $(cat "$gt/freq0/act_freq")"
+                done
+              } >"$tmp"
+              chmod 644 "$tmp"
+              mv "$tmp" "$out"
+            '';
+          };
+          # Jellyfin's Prometheus metrics (/metrics, scraped by lugh), switched on in its own system.xml, which it also
+          # writes itself: set before each start, added if missing.
+          jellyfin.preStart = ''
+            f=${config.services.jellyfin.configDir}/system.xml
+            if [ -f "$f" ]; then
+              if ${lib.getExe pkgs.xmlstarlet} sel -t -c //EnableMetrics "$f" >/dev/null; then
+                ${lib.getExe pkgs.xmlstarlet} ed -L -u //EnableMetrics -v true "$f"
+              else
+                ${lib.getExe pkgs.xmlstarlet} ed -L -s /ServerConfiguration -t elem -n EnableMetrics -v true "$f"
+              fi
+            fi
+          '';
           bazarr-anime = bazarrAnime;
           bazarr.serviceConfig.EnvironmentFile = config.sops.templates."bazarr.env".path;
         }
@@ -407,6 +474,7 @@ in
         radarr-anime-api-key = secret "radarr-anime-api-key";
         bookshelf-api-key = secret "bookshelf-api-key";
         nzbgeek-api-key = secret "nzbgeek-api-key";
+        jellyfin-api-key = secret "jellyfin-api-key";
         sabnzbd-api-key = secret "sabnzbd-api-key" // {
           owner = config.services.sabnzbd.user;
         };
@@ -649,6 +717,19 @@ in
         iptables -A nixos-fw -p udp --dport 7359 -s 10.77.10.0/24 -j nixos-fw-accept
       '';
 
+      systemd.timers.media-metrics = {
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnBootSec = "1min";
+          OnUnitActiveSec = "15s";
+          AccuracySec = "1s";
+        };
+      };
+      # nisaba's only textfile directory so far; a second module wanting one here would have to share it.
+      services.prometheus.exporters.node.extraFlags = [
+        "--collector.textfile.directory=/var/lib/media-metrics"
+      ];
+
       monitor.units = [
         "sabnzbd"
         "sonarr"
@@ -690,8 +771,153 @@ in
   # lugh's side: each page as <app>.gatica.one, proxied to nisaba over NetBird. Private (the owner's devices); the
   # download apps behind Pocket ID, Jellyfin and Seerr with their own accounts, as their apps sign in themselves.
   flake.modules.nixos.media-sites =
-    { lib, ... }:
+    { lib, pkgs, ... }:
     let
+      # The Jellyfin dashboard: streams and the B50 from media-metrics (node job, host nisaba), bandwidth and CPU from
+      # node_exporter, requests and memory from Jellyfin's own /metrics.
+      datasource = {
+        type = "prometheus";
+        uid = "\${datasource}";
+      };
+      panel =
+        id: title: type: gridPos: targets: extra:
+        {
+          inherit
+            id
+            title
+            type
+            gridPos
+            datasource
+            ;
+          targets = lib.imap0 (
+            i: t:
+            {
+              inherit datasource;
+              refId = builtins.elemAt [ "A" "B" "C" "D" ] i;
+            }
+            // t
+          ) targets;
+        }
+        // extra;
+      pos = x: y: w: h: {
+        inherit
+          x
+          y
+          w
+          h
+          ;
+      };
+      nisaba' = ''host="nisaba"'';
+      dashboard = pkgs.writeText "jellyfin.json" (
+        builtins.toJSON {
+          title = "Jellyfin";
+          uid = "jellyfin";
+          tags = [ "homelab" ];
+          time = {
+            from = "now-24h";
+            to = "now";
+          };
+          refresh = "30s";
+          schemaVersion = 39;
+          templating.list = [
+            {
+              name = "datasource";
+              type = "datasource";
+              query = "prometheus";
+              label = "Data source";
+            }
+          ];
+          panels = [
+            (panel 1 "Streams now" "stat" (pos 0 0 4 5) [
+              { expr = "sum(jellyfin_streams{${nisaba'}})"; }
+            ] { })
+            (panel 2 "Transcoding now" "stat" (pos 4 0 4 5) [
+              { expr = ''sum(jellyfin_streams{${nisaba'}, method="Transcode"})''; }
+            ] { })
+            (panel 3 "Library" "stat" (pos 8 0 16 5) [
+              {
+                expr = "jellyfin_library_items{${nisaba'}}";
+                legendFormat = "{{type}}";
+              }
+            ] { options.textMode = "value_and_name"; })
+            (panel 4 "Streams by how they play" "timeseries" (pos 0 5 12 8)
+              [
+                {
+                  expr = "sum by (method) (jellyfin_streams{${nisaba'}})";
+                  legendFormat = "{{method}}";
+                }
+              ]
+              {
+                fieldConfig.defaults = {
+                  unit = "short";
+                  custom.stacking.mode = "normal";
+                  custom.fillOpacity = 30;
+                };
+                description = "Direct play sends the file as it is; direct stream repackages it; transcode re-encodes it on the B50.";
+              }
+            )
+            (panel 5 "B50 engines busy" "timeseries" (pos 12 5 12 8)
+              [
+                {
+                  expr = "100 * (1 - rate(xe_gt_idle_residency_ms_total{${nisaba'}}[2m]) / 1000)";
+                  legendFormat = "{{gt}}";
+                }
+              ]
+              {
+                fieldConfig.defaults = {
+                  unit = "percent";
+                  min = 0;
+                  max = 100;
+                };
+                description = "Time not idle. gt1-mc is the media engines (decode and encode); gt0-rc is render and compute (tone mapping, scaling).";
+              }
+            )
+            (panel 6 "nisaba sending" "timeseries" (pos 0 13 12 8)
+              [
+                {
+                  expr = ''sum(rate(node_network_transmit_bytes_total{${nisaba'}, device=~"en.*"}[2m])) * 8'';
+                  legendFormat = "LAN out";
+                }
+              ]
+              {
+                fieldConfig.defaults.unit = "bps";
+                description = "Everything nisaba sends on its network port, streams included.";
+              }
+            )
+            (panel 7 "nisaba CPU" "timeseries" (pos 12 13 12 8)
+              [
+                {
+                  expr = ''100 * (1 - avg(rate(node_cpu_seconds_total{${nisaba'}, mode="idle"}[2m])))'';
+                  legendFormat = "all cores";
+                }
+              ]
+              {
+                fieldConfig.defaults = {
+                  unit = "percent";
+                  min = 0;
+                  max = 100;
+                };
+              }
+            )
+            (panel 8 "Jellyfin requests" "timeseries" (pos 0 21 12 8) [
+              {
+                expr = ''sum(rate(http_requests_received_total{job="jellyfin"}[5m]))'';
+                legendFormat = "per second";
+              }
+              {
+                expr = ''histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job="jellyfin"}[5m])))'';
+                legendFormat = "95th percentile seconds";
+              }
+            ] { fieldConfig.defaults.unit = "short"; })
+            (panel 9 "Jellyfin memory" "timeseries" (pos 12 21 12 8) [
+              {
+                expr = ''process_working_set_bytes{job="jellyfin"}'';
+                legendFormat = "working set";
+              }
+            ] { fieldConfig.defaults.unit = "bytes"; })
+          ];
+        }
+      );
       site =
         app: extra:
         {
@@ -725,6 +951,25 @@ in
       };
     in
     {
+      # Jellyfin's metrics, straight from nisaba over NetBird (CosmosMediaProxy has its port).
+      services.prometheus.scrapeConfigs = [
+        {
+          job_name = "jellyfin";
+          static_configs = [
+            {
+              targets = [ "nisaba.netbird.cloud:${toString ports.jellyfin}" ];
+              labels.host = "nisaba";
+            }
+          ];
+        }
+      ];
+      observability.dashboards = [
+        {
+          name = "jellyfin.json";
+          path = dashboard;
+        }
+      ];
+
       web.sites = {
         jellyfin = site "jellyfin" {
           healthPath = "/health";
