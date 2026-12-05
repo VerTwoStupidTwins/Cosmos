@@ -243,7 +243,7 @@ in
             };
           };
           nodes.nisaba.interfaces = {
-            enp4s0 = {
+            enp8s0 = {
               network = "home";
               addresses = [ "10.77.10.110" ];
               physicalConnections = [ (mkConnection "router" "lan") ];

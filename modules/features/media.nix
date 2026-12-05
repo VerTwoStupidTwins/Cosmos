@@ -36,6 +36,7 @@ let
     seerr = 5055;
     shoko = 8111;
     kavita = 5000;
+    whisparr = 6969;
   };
 in
 {
@@ -64,12 +65,14 @@ in
         "downloads/usenet/complete/movies"
         "downloads/usenet/complete/anime"
         "downloads/usenet/complete/books"
+        "downloads/usenet/complete/adult"
         "library"
         "library/movies"
         "library/tv"
         "library/anime-tv"
         "library/anime-movies"
         "library/books"
+        "library/adult"
       ];
 
       # The services that write to /tank/media: in group media, files group-writable, and never before the subvolume is
@@ -79,6 +82,7 @@ in
         "sonarr-anime"
         "radarr"
         "radarr-anime"
+        "podman-whisparr"
         "bazarr"
         "bazarr-anime"
         "sabnzbd"
@@ -215,6 +219,7 @@ in
       '';
 
       bookshelfUid = 2701;
+      whisparrUid = 2702;
       mediaGid = 2700;
       # Wires the apps together through their APIs at every start, adding only what's missing (by name or path), so
       # changes made in the web pages stay: NZBgeek in Prowlarr, Prowlarr's link to each app, SABnzbd as each app's
@@ -228,6 +233,7 @@ in
           "sonarr-anime.service"
           "radarr.service"
           "radarr-anime.service"
+          "podman-whisparr.service"
           "prowlarr.service"
           "podman-bookshelf.service"
         ];
@@ -244,6 +250,7 @@ in
             "sonarr-anime-api-key"
             "radarr-api-key"
             "radarr-anime-api-key"
+            "whisparr-api-key"
             "prowlarr-api-key"
             "bookshelf-api-key"
             "sabnzbd-api-key"
@@ -300,6 +307,7 @@ in
           app ${toString ports.sonarr-anime} sonarr-anime v3 anime ${media}/library/anime-tv
           app ${toString ports.radarr} radarr v3 movies ${media}/library/movies
           app ${toString ports.radarr-anime} radarr-anime v3 anime ${media}/library/anime-movies
+          app ${toString ports.whisparr} whisparr v3 adult ${media}/library/adult
           app ${toString ports.bookshelf} bookshelf v1 books ${media}/library/books
 
           # Prowlarr: NZBgeek, from its preset.
@@ -334,6 +342,7 @@ in
           link Radarr Radarr ${toString ports.radarr} radarr
           link "Radarr Anime" Radarr ${toString ports.radarr-anime} radarr-anime
           link Bookshelf Readarr ${toString ports.bookshelf} bookshelf
+          link Whisparr Whisparr ${toString ports.whisparr} whisparr
         '';
       };
 
@@ -343,6 +352,11 @@ in
       users.users.bookshelf = {
         isSystemUser = true;
         uid = bookshelfUid;
+        group = "media";
+      };
+      users.users.whisparr = {
+        isSystemUser = true;
+        uid = whisparrUid;
         group = "media";
       };
       users.users.kavita.extraGroups = [ "media" ];
@@ -475,6 +489,7 @@ in
         prowlarr-api-key = secret "prowlarr-api-key";
         sonarr-anime-api-key = secret "sonarr-anime-api-key";
         radarr-anime-api-key = secret "radarr-anime-api-key";
+        whisparr-api-key = secret "whisparr-api-key";
         bookshelf-api-key = secret "bookshelf-api-key";
         nzbgeek-api-key = secret "nzbgeek-api-key";
         jellyfin-api-key = secret "jellyfin-api-key";
@@ -508,6 +523,8 @@ in
           "bookshelf.env".content =
             "READARR__AUTH__APIKEY=${placeholder.bookshelf-api-key}\nREADARR__AUTH__METHOD=External\n";
           "bazarr.env".content = bazarrEnv "sonarr" "radarr";
+          "whisparr.env".content =
+            "WHISPARR__AUTH__APIKEY=${placeholder.whisparr-api-key}\nWHISPARR__AUTH__METHOD=External\n";
           "bazarr-anime.env".content = bazarrEnv "sonarr-anime" "radarr-anime";
         };
 
@@ -551,7 +568,7 @@ in
               # Unset, the module writes "None", which SABnzbd reads as a date: "expiring in 0 days".
               expire_date = "";
             };
-            categories = lib.genAttrs [ "tv" "movies" "anime" "books" ] (name: {
+            categories = lib.genAttrs [ "tv" "movies" "anime" "books" "adult" ] (name: {
               inherit name;
               dir = name;
             });
@@ -720,7 +737,29 @@ in
         environmentFiles = [ config.sops.templates."bookshelf.env".path ];
         extraOptions = [ "--network=host" ];
       };
-      systemd.tmpfiles.rules = [ "d /var/lib/bookshelf 0750 bookshelf media -" ];
+      # Whisparr v3 (a Radarr fork: movies and scenes as their own items, performers and studios), into its own library.
+      # Not in nixpkgs (which has v2, scenes by site): hotio's image, pinned by digest, on the host's network like
+      # Bookshelf. No Recyclarr: TRaSH has no Whisparr guides.
+      virtualisation.oci-containers.containers.whisparr = {
+        # v3-3.6.5-release.1886, the newest on 2026-12-05.
+        image = "ghcr.io/hotio/whisparr:v3-3.6.5-release.1886@sha256:073c907902c3effe672d2afc1a9c16171652fd4ec9107eb618076bc67e8205eb";
+        volumes = [
+          "/var/lib/whisparr:/config"
+          "${media}:${media}"
+        ];
+        environment = {
+          PUID = toString whisparrUid;
+          PGID = toString mediaGid;
+          UMASK = "002";
+          WHISPARR__SERVER__PORT = toString ports.whisparr;
+        };
+        environmentFiles = [ config.sops.templates."whisparr.env".path ];
+        extraOptions = [ "--network=host" ];
+      };
+      systemd.tmpfiles.rules = [
+        "d /var/lib/bookshelf 0750 bookshelf media -"
+        "d /var/lib/whisparr 0750 whisparr media -"
+      ];
 
       # The web pages to lugh over NetBird (policy CosmosMediaProxy); Jellyfin (with its client discovery) and Kavita to
       # the home LAN too, for TVs and e-readers without NetBird.
@@ -750,6 +789,7 @@ in
         "sonarr-anime"
         "radarr"
         "radarr-anime"
+        "podman-whisparr"
         "prowlarr"
         "bazarr"
         "bazarr-anime"
@@ -768,7 +808,7 @@ in
         };
         arr = {
           name = "Media downloads";
-          info = "SABnzbd, Sonarr, Radarr and Bazarr (and an anime set), Prowlarr, Bookshelf, Recyclarr";
+          info = "SABnzbd, Sonarr, Radarr and Bazarr (and an anime set), Whisparr, Prowlarr, Bookshelf, Recyclarr";
         };
         seerr = {
           name = "Seerr";
@@ -1036,6 +1076,7 @@ in
         (download "sonarr-anime" "Sonarr Anime" "Anime series" "/ping")
         (download "radarr" "Radarr" "Movies" "/ping")
         (download "radarr-anime" "Radarr Anime" "Anime films" "/ping")
+        (download "whisparr" "Whisparr" "Adult films and scenes" "/ping")
         (download "prowlarr" "Prowlarr" "Indexers" "/ping")
         (download "bookshelf" "Bookshelf" "Books" "/ping")
         (download "bazarr" "Bazarr" "Subtitles" "/api/system/ping")
