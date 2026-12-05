@@ -35,6 +35,7 @@ let
     jellyfin = 8096;
     seerr = 5055;
     shoko = 8111;
+    kavita = 5000;
   };
 in
 {
@@ -344,6 +345,7 @@ in
         uid = bookshelfUid;
         group = "media";
       };
+      users.users.kavita.extraGroups = [ "media" ];
       users.users.jellyfin.extraGroups = [
         "media"
         "render"
@@ -453,6 +455,7 @@ in
             ++ [
               "jellyfin"
               "shoko"
+              "kavita"
             ]
           )
           (_: {
@@ -475,6 +478,7 @@ in
         bookshelf-api-key = secret "bookshelf-api-key";
         nzbgeek-api-key = secret "nzbgeek-api-key";
         jellyfin-api-key = secret "jellyfin-api-key";
+        kavita-token-key = secret "kavita-token-key";
         sabnzbd-api-key = secret "sabnzbd-api-key" // {
           owner = config.services.sabnzbd.user;
         };
@@ -686,6 +690,15 @@ in
         # still file everything; Shokofin shows Jellyfin AniDB's layout without moving a file. Its AniDB login is set
         # in its first-run wizard and kept in its state, out of this public repo.
         shoko.enable = true;
+
+        # Kavita serves the books (and anything else put in its libraries) to a browser reader, OPDS apps and KOReader,
+        # whose reading position it keeps per user. Read-only to the files; its covers and database stay on the NVMe.
+        # Its own accounts: KOReader and OPDS use per-user keys from it, which a sign-in proxy in front would block.
+        kavita = {
+          enable = true;
+          settings.Port = ports.kavita;
+          credentials.token_key = config.sops.secrets.kavita-token-key.path;
+        };
       };
 
       # Bookshelf, the maintained Readarr fork, with Hardcover's metadata. Not in nixpkgs: its LinuxServer-style image,
@@ -709,12 +722,13 @@ in
       };
       systemd.tmpfiles.rules = [ "d /var/lib/bookshelf 0750 bookshelf media -" ];
 
-      # The web pages to lugh over NetBird (policy CosmosMediaProxy); Jellyfin to the home LAN too, with its client
-      # discovery.
+      # The web pages to lugh over NetBird (policy CosmosMediaProxy); Jellyfin (with its client discovery) and Kavita to
+      # the home LAN too, for TVs and e-readers without NetBird.
       networking.firewall.interfaces."nb-wt0".allowedTCPPorts = builtins.attrValues ports;
       networking.firewall.extraCommands = ''
         iptables -A nixos-fw -p tcp --dport ${toString ports.jellyfin} -s 10.77.10.0/24 -j nixos-fw-accept
         iptables -A nixos-fw -p udp --dport 7359 -s 10.77.10.0/24 -j nixos-fw-accept
+        iptables -A nixos-fw -p tcp --dport ${toString ports.kavita} -s 10.77.10.0/24 -j nixos-fw-accept
       '';
 
       systemd.timers.media-metrics = {
@@ -743,6 +757,7 @@ in
         "jellyfin"
         "seerr"
         "shoko"
+        "kavita"
       ];
 
       topology.self.services = {
@@ -764,6 +779,11 @@ in
           name = "Shoko";
           info = "Anime identified against AniDB, for Jellyfin";
           details.site.text = "shoko.gatica.one";
+        };
+        kavita = {
+          name = "Kavita";
+          info = "Books: browser reader, OPDS, KOReader sync";
+          details.site.text = "books.gatica.one";
         };
       };
     };
@@ -985,6 +1005,19 @@ in
             group = "Media";
             icon = "jellyfin.png";
             description = "Movies, TV and anime";
+          };
+        };
+        # Its own accounts, as e-reader apps sign in with per-user keys (media.nix, Kavita).
+        books = site "kavita" {
+          healthPath = "/api/health";
+          # The Boox too (CosmosReaders), for OPDS and KOReader's reading-position sync away from home.
+          peers = [ "boox" ];
+          websockets = true;
+          homepage = {
+            name = "Kavita";
+            group = "Media";
+            icon = "kavita.png";
+            description = "Books";
           };
         };
         # Signed in with Jellyfin accounts.

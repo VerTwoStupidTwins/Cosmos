@@ -110,6 +110,7 @@ in
       nabu.ip = "100.94.123.249";
       kuebiko.ip = "100.94.93.103";
       nisaba.ip = "100.94.69.175";
+      boox.ip = "100.94.143.140";
       hestia.ip = "100.94.252.21";
     };
 
@@ -157,6 +158,10 @@ in
       CosmosNas = {
         members = [ "nisaba" ];
         description = "the NAS (nisaba): media, and later the backups";
+      };
+      CosmosReaders = {
+        members = [ "boox" ];
+        description = "the owner's reading devices (the Boox e-reader): a few sites on lugh, nothing else";
       };
       CosmosDesktop = {
         members = [
@@ -234,11 +239,12 @@ in
         from = [
           "CosmosAdmin"
           "CosmosInfra"
+          "CosmosReaders"
         ];
         to = [ "CosmosServers" ];
         protocol = "udp";
         ports = [ "5300" ];
-        why = "the owner's devices use Blocky on lugh and nabu (nameserver group Cosmos DNS, dns.nix); lugh probes both";
+        why = "the owner's devices and readers use Blocky on lugh and nabu (nameserver group Cosmos DNS, dns.nix; public DNS has only some *.gatica.one names); lugh probes both";
       };
       CosmosCache = {
         from = [ "CosmosServers" ];
@@ -266,6 +272,7 @@ in
         to = [ "CosmosNas" ];
         protocol = "tcp";
         ports = [
+          "5000"
           "5055"
           "6767"
           "6768"
@@ -279,7 +286,14 @@ in
           "8111"
           "9696"
         ];
-        why = "lugh's nginx serves nisaba's media apps as <app>.gatica.one (media.nix): Jellyfin, Seerr, SABnzbd, Sonarr and Radarr (and their anime pair), Prowlarr, Bazarr (and its anime twin), Bookshelf, Shoko";
+        why = "lugh's nginx serves nisaba's media apps as <app>.gatica.one (media.nix): Jellyfin, Seerr, SABnzbd, Sonarr and Radarr (and their anime pair), Prowlarr, Bazarr (and its anime twin), Bookshelf, Shoko, Kavita";
+      };
+      CosmosReaderSites = {
+        from = [ "CosmosReaders" ];
+        to = [ "CosmosInfra" ];
+        protocol = "tcp";
+        ports = [ "443" ];
+        why = "the reading devices reach lugh's sites, but nginx only lets them into those that list them (web.sites.<name>.peers): books.gatica.one (Kavita, media.nix)";
       };
       CosmosNasDirect = {
         from = [ "CosmosAdmin" ];
