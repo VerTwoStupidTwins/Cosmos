@@ -17,7 +17,27 @@ in
       nixos.observed
       nixos.gpu-intel
       nixos.media
+      # The homelab's backups land here (backup-target), and nisaba backs up its own state to them like any host.
+      nixos.backup-target
+      nixos.backup
     ];
+
+    # To itself nightly, from the NVMe to the array: every app's database and settings, and home. Not what's big and
+    # comes back on its own (container images, unfinished downloads, transcodes, metrics). The media itself isn't
+    # backed up: it can be downloaded again, and it's on the array already.
+    backup = {
+      paths = [
+        "/var/lib"
+        "/home"
+      ];
+      exclude = [
+        "/var/lib/containers"
+        "/var/lib/sabnzbd/incomplete"
+        "/var/lib/jellyfin/transcodes"
+        "/var/lib/media-metrics"
+        "/var/lib/alloy"
+      ];
+    };
 
     nixpkgs.hostPlatform = "x86_64-linux";
     hardware.facter.reportPath = ./facter.json;

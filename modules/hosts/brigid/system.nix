@@ -24,7 +24,7 @@ in
       nixos.backup
     ];
 
-    # To hestia nightly: home, minus what's downloaded again (Flatpak apps, Steam) and the trash. At the default 05:30,
+    # To nisaba nightly: home, minus what's downloaded again (Flatpak apps, Steam) and the trash. At the default 05:30,
     # since it no longer sleeps on idle; switched off, the run happens at the next boot, and lugh alerts after three
     # days without one.
     backup = {

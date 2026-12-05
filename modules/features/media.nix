@@ -739,7 +739,7 @@ in
           AccuracySec = "1s";
         };
       };
-      # nisaba's only textfile directory so far; a second module wanting one here would have to share it.
+      # node_exporter takes one textfile directory per module (the backups add theirs).
       services.prometheus.exporters.node.extraFlags = [
         "--collector.textfile.directory=/var/lib/media-metrics"
       ];

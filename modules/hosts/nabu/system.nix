@@ -24,7 +24,7 @@ in
       nixos.backup
     ];
 
-    # To hestia nightly: home, the benchmark records and the cloned voice's reference clip. Never the model weights,
+    # To nisaba nightly: home, the benchmark records and the cloned voice's reference clip. Never the model weights,
     # which can be downloaded again.
     backup.paths = [
       "/home"

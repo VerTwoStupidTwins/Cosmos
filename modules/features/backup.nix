@@ -1,14 +1,27 @@
 # modules/features/backup.nix
+{ config, ... }:
 let
-  # hestia, the NAS shared with the brother (he administers it): an SFTP-only account, cosmos-backup, locked into
-  # /cosmos-backups on a 200 GB btrfs quota, over NetBird only (policy CosmosBackup). It takes its own read-only
-  # snapshot of the folder every night and keeps about 30, out of SFTP's reach: if a host is compromised and deletes
-  # its backups, those copies survive. Nothing to run there; pruning is done from here.
-  nas = "100.94.252.21";
+  # nisaba, the NAS: an SFTP-only account, cosmos-backup, locked into /tank/backups (a subvolume of the array) and
+  # reached over NetBird (policy CosmosBackup; nisaba's host key is in everyone's known hosts, known-hosts.nix). nisaba
+  # snapshots that subvolume read-only every night and keeps 30, out of SFTP's reach: if a host is compromised and
+  # deletes its backups, those copies survive. Pruning is done from the hosts. (Until 2026-12-05 this was hestia, the NAS
+  # shared with the brother; its old repositories stay there.)
+  nas = config.cosmos.netbird.peers.nisaba.ip;
   user = "cosmos-backup";
+  chroot = "/tank/backups";
+  snapshots = "/tank/snapshots";
+
+  # Each host's backup key (sops: backup-ssh-key), the public half, which nisaba lets in.
+  hostKeys = {
+    lugh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKYMztdzWb+RqhkowYjE02qWbtg4X0/Fxv888OvffQ0t";
+    nabu = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAoAc6s1IQj2mfUM5eFnk4ZQAS2EaTAJFe1EvPhMpYZP";
+    tenjin = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBR3QoJf1t4LYRfAvN5kkRyP0FQSxGnb1NAaubPsk63N";
+    brigid = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMnAaHSVGokoePjKv1ewIpVuz3PGPNeLp84XRtq1cLcc";
+    nisaba = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK+tHnKiTtuzmxhTH4QmJIGuuyIg+a8AYM7zSdsv3XbX";
+  };
 in
 {
-  # Nightly restic backups of each host to hestia, one repository per host (/cosmos-backups/<host>), encrypted here
+  # Nightly restic backups of each host to nisaba, one repository per host (/hosts/<host>), encrypted here
   # with the host's own password (sops: restic-password) and sent with its own SSH key (sops: backup-ssh-key). Restic
   # dedups, so after the first run a night only sends what changed. The passwords live only in sops: to restore a host
   # that's gone, clone the repo and decrypt its secrets file with the admin age key from 1Password (sops-admin-age).
@@ -18,7 +31,7 @@ in
   # `restic check` after each run. Each run writes its result for node_exporter, and lugh alerts (BackupStale) when a
   # host's last good backup is older than it should be: a day and a bit for servers, three days for the desktops.
   #
-  # By hand, as root: `restic-backups-hestia snapshots`, `… restore latest --target /tmp/restore --include /home/…`.
+  # By hand, as root: `restic-backups-nisaba snapshots`, `… restore latest --target /tmp/restore --include /home/…`.
   flake.modules.nixos.backup =
     {
       config,
@@ -44,7 +57,7 @@ in
                   expr = "time() - last_over_time(restic_backup_last_success_timestamp_seconds[7d]) > last_over_time(restic_backup_max_age_seconds[7d])";
                   for = "30m";
                   labels.severity = "warning";
-                  annotations.summary = "{{ $labels.host }} hasn't backed up to hestia in {{ $value | humanizeDuration }}";
+                  annotations.summary = "{{ $labels.host }} hasn't backed up in {{ $value | humanizeDuration }}";
                 }
               ];
             }
@@ -100,8 +113,8 @@ in
           ++ lib.optional config.services.postgresql.enable config.services.postgresql.dataDir;
         };
 
-        services.restic.backups.hestia = {
-          repository = "sftp:${user}@${nas}:/cosmos-backups/${host}";
+        services.restic.backups.nisaba = {
+          repository = "sftp:${user}@${nas}:/hosts/${host}";
           passwordFile = config.sops.secrets.restic-password.path;
           extraOptions = [
             "sftp.command='ssh ${user}@${nas} -i ${config.sops.secrets.backup-ssh-key.path} -o IdentitiesOnly=yes -o BatchMode=yes -o ServerAliveInterval=60 -s sftp'"
@@ -141,8 +154,8 @@ in
           '';
         };
 
-        # A run that fails (hestia briefly unreachable, the laptop just woken) tries again before it counts as failed.
-        systemd.services.restic-backups-hestia = {
+        # A run that fails (nisaba briefly unreachable, the laptop just woken) tries again before it counts as failed.
+        systemd.services.restic-backups-nisaba = {
           serviceConfig = {
             Restart = "on-failure";
             RestartSec = "15min";
@@ -156,12 +169,84 @@ in
         systemd.tmpfiles.settings.restic-metrics.${metrics}.d.mode = "0755";
         services.prometheus.exporters.node.extraFlags = [ "--collector.textfile.directory=${metrics}" ];
         services.prometheus.ruleFiles = lib.mkIf config.services.prometheus.enable [ rules ];
+      };
+    };
 
-        # hestia's SSH host key, for the backups' SFTP (the brother sent it, 2026-11-28).
-        programs.ssh.knownHosts.hestia-backup = {
-          hostNames = [ nas ];
-          publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGi9SsNdPJHFqmsNgY6bjkgGVyvhHmTTYGSpo73d35Nc";
+  # nisaba's side: the account the hosts send to, its subvolume, and the nightly read-only snapshots.
+  flake.modules.nixos.backup-target =
+    { pkgs, ... }:
+    {
+      users.groups.${user} = { };
+      users.users.${user} = {
+        isSystemUser = true;
+        group = user;
+        # SFTP only (below); restrict also rules out forwarding and terminals for each key.
+        openssh.authorizedKeys.keys = map (key: "restrict ${key}") (builtins.attrValues hostKeys);
+      };
+
+      # Locked into the subvolume, which sshd needs owned by root and unwritable by anyone else; the account writes
+      # only in hosts/, one repository per host.
+      services.openssh.extraConfig = ''
+        Match User ${user}
+          ChrootDirectory ${chroot}
+          ForceCommand internal-sftp
+          AllowTcpForwarding no
+          X11Forwarding no
+      '';
+
+      systemd.services.backup-subvolume = {
+        description = "The backups subvolume on /tank";
+        wantedBy = [ "multi-user.target" ];
+        before = [ "sshd.service" ];
+        unitConfig.RequiresMountsFor = "/tank";
+        path = [ pkgs.bcachefs-tools ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
         };
+        script = ''
+          [ -d ${chroot} ] || bcachefs subvolume create ${chroot}
+          chown root:root ${chroot}
+          chmod 755 ${chroot}
+          install -d -o ${user} -g ${user} -m 700 ${chroot}/hosts
+          install -d -m 700 ${snapshots}
+        '';
+      };
+
+      # Every night, after the hosts' runs and their retries: a read-only snapshot of everything they sent, 30 kept.
+      systemd.services.backup-snapshot = {
+        description = "Read-only snapshot of the backups";
+        requires = [ "backup-subvolume.service" ];
+        after = [ "backup-subvolume.service" ];
+        path = [
+          pkgs.bcachefs-tools
+          pkgs.coreutils
+        ];
+        serviceConfig.Type = "oneshot";
+        script = ''
+          name=${snapshots}/backups-$(date +%F)
+          [ -e "$name" ] || bcachefs subvolume snapshot --read-only ${chroot} "$name"
+          ls -1d ${snapshots}/backups-* | sort | head -n -30 | while read -r old; do
+            bcachefs subvolume delete "$old"
+          done
+        '';
+      };
+      systemd.timers.backup-snapshot = {
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnCalendar = "*-*-* 10:00:00";
+          Persistent = true;
+        };
+      };
+
+      monitor.units = [
+        "backup-subvolume"
+        "backup-snapshot"
+      ];
+
+      topology.self.services.backups = {
+        name = "Backups";
+        info = "restic repositories of every host, snapshotted nightly";
       };
     };
 }

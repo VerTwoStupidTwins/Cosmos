@@ -47,7 +47,7 @@ in
       nixos.netboot
     ];
 
-    # To hestia nightly: every service's state, minus what's big and can be had again (metrics, logs, the binary
+    # To nisaba nightly: every service's state, minus what's big and can be had again (metrics, logs, the binary
     # cache, container images, LanguageTool's n-grams) and Nextcloud's leftovers (it moved to the NAS). Minecraft goes
     # as its nightly archive, not the live world. PostgreSQL goes as a dump (backup.nix).
     backup = {

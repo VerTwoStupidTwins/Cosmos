@@ -304,10 +304,10 @@ in
       };
       CosmosBackup = {
         from = [ "CosmosWatched" ];
-        to = [ "SharedNas" ];
+        to = [ "CosmosNas" ];
         protocol = "tcp";
         ports = [ "22" ];
-        why = "lugh, nabu, tenjin and brigid push their nightly restic backups to hestia over SFTP (backup.nix); hestia never connects back";
+        why = "lugh, nabu, tenjin and brigid push their nightly restic backups to nisaba over SFTP (backup.nix); nisaba never connects back";
       };
       CosmosSitesShared = {
         from = [ "Olympus" ];

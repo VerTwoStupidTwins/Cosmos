@@ -29,7 +29,7 @@ in
       nixos.backup
     ];
 
-    # To hestia daily: home, minus what's downloaded again (Flatpak apps, Steam) and the trash. A laptop isn't always on
+    # To nisaba daily: home, minus what's downloaded again (Flatpak apps, Steam) and the trash. A laptop isn't always on
     # at a set hour, so midday, and a missed day runs at the next boot or wake; lugh alerts after three days without one.
     backup = {
       paths = [ "/home/twins" ];
