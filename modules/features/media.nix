@@ -37,6 +37,7 @@ let
     shoko = 8111;
     kavita = 5000;
     whisparr = 6969;
+    tdarr = 8265;
   };
 in
 {
@@ -83,6 +84,7 @@ in
         "radarr"
         "radarr-anime"
         "podman-whisparr"
+        "podman-tdarr"
         "bazarr"
         "bazarr-anime"
         "sabnzbd"
@@ -220,6 +222,7 @@ in
 
       bookshelfUid = 2701;
       whisparrUid = 2702;
+      tdarrUid = 2703;
       mediaGid = 2700;
       # Wires the apps together through their APIs at every start, adding only what's missing (by name or path), so
       # changes made in the web pages stay: NZBgeek in Prowlarr, Prowlarr's link to each app, SABnzbd as each app's
@@ -358,6 +361,12 @@ in
         isSystemUser = true;
         uid = whisparrUid;
         group = "media";
+      };
+      users.users.tdarr = {
+        isSystemUser = true;
+        uid = tdarrUid;
+        group = "media";
+        extraGroups = [ "render" ];
       };
       users.users.kavita.extraGroups = [ "media" ];
       users.users.jellyfin.extraGroups = [
@@ -604,6 +613,19 @@ in
           enable = true;
           configuration =
             let
+              # The library is re-encoded to AV1 (Tdarr, below), which TRaSH's profiles score at -10000 to keep out of
+              # downloads; at 0, Sonarr and Radarr never "upgrade" an encode away (and may grab an AV1 release).
+              av1 = id: profile: [
+                {
+                  trash_ids = [ id ];
+                  assign_scores_to = [
+                    {
+                      trash_id = profile;
+                      score = 0;
+                    }
+                  ];
+                }
+              ];
               sonarr = port: key: definition: profile: {
                 base_url = "http://127.0.0.1:${toString port}";
                 api_key._secret = config.sops.secrets.${key}.path;
@@ -614,6 +636,7 @@ in
                     reset_unmatched_scores.enabled = true;
                   }
                 ];
+                custom_formats = av1 "15a05bc7c1a36e2b57fd628f8977e2fc" profile;
                 media_naming = {
                   series = "jellyfin-tvdb";
                   season = "default";
@@ -635,6 +658,7 @@ in
                     reset_unmatched_scores.enabled = true;
                   }
                 ];
+                custom_formats = av1 "cae4ca30163749b891686f95532519bd" profile;
                 media_naming = {
                   folder = "jellyfin-tmdb";
                   movie = {
@@ -756,9 +780,51 @@ in
         environmentFiles = [ config.sops.templates."whisparr.env".path ];
         extraOptions = [ "--network=host" ];
       };
+      # Tdarr: re-encodes the library to AV1 on the B50 (av1_qsv, beside Jellyfin's transcodes: the card has two media
+      # engines), keeping a file only when it's smaller and still looks the same (VMAF). Every player in the house
+      # decodes AV1, so the files shrink by about half and stream at half the bitrate without transcoding. Its
+      # libraries, flow and hours (03:00 to 07:00) live in its own database, set in its UI. Server and its one
+      # node in one container, from the project's image pinned by digest; work files on the NVMe.
+      virtualisation.oci-containers.containers.tdarr = {
+        # 3.11.00, the newest on 2026-12-06.
+        image = "ghcr.io/haveagitgat/tdarr:3.11.00@sha256:c6af95b1f9392d0590fbc7a0ff97f6c208ca1f3e5cc770d0c6fec5785c23caf9";
+        volumes = [
+          "/var/lib/tdarr/server:/app/server"
+          "/var/lib/tdarr/configs:/app/configs"
+          "/var/lib/tdarr/logs:/app/logs"
+          "/var/lib/tdarr/cache:/temp"
+          # Its schedule runs on the host's local time.
+          "/etc/localtime:/etc/localtime:ro"
+          "${media}:${media}"
+        ];
+        environment = {
+          PUID = toString tdarrUid;
+          PGID = toString mediaGid;
+          UMASK_SET = "002";
+          serverIP = "127.0.0.1";
+          serverPort = "8266";
+          webUIPort = toString ports.tdarr;
+          internalNode = "true";
+          inContainer = "true";
+          ffmpegVersion = "7";
+          nodeName = "nisaba";
+        };
+        extraOptions = [
+          "--network=host"
+          "--device=/dev/dri:/dev/dri"
+          "--group-add=${toString config.users.groups.render.gid}"
+        ];
+      };
       systemd.tmpfiles.rules = [
         "d /var/lib/bookshelf 0750 bookshelf media -"
         "d /var/lib/whisparr 0750 whisparr media -"
+      ]
+      ++ map (d: "d /var/lib/tdarr${d} 0750 tdarr media -") [
+        ""
+        "/server"
+        "/configs"
+        "/logs"
+        "/cache"
       ];
 
       # The web pages to lugh over NetBird (policy CosmosMediaProxy); Jellyfin (with its client discovery) and Kavita to
@@ -790,6 +856,7 @@ in
         "radarr"
         "radarr-anime"
         "podman-whisparr"
+        "podman-tdarr"
         "prowlarr"
         "bazarr"
         "bazarr-anime"
@@ -808,7 +875,7 @@ in
         };
         arr = {
           name = "Media downloads";
-          info = "SABnzbd, Sonarr, Radarr and Bazarr (and an anime set), Whisparr, Prowlarr, Bookshelf, Recyclarr";
+          info = "SABnzbd, Sonarr, Radarr and Bazarr (and an anime set), Whisparr, Prowlarr, Bookshelf, Recyclarr, Tdarr";
         };
         seerr = {
           name = "Seerr";
@@ -1078,6 +1145,7 @@ in
         (download "radarr-anime" "Radarr Anime" "Anime films" "/ping")
         (download "whisparr" "Whisparr" "Adult films and scenes" "/ping")
         (download "prowlarr" "Prowlarr" "Indexers" "/ping")
+        (download "tdarr" "Tdarr" "AV1 encoding" "/api/v2/status")
         (download "bookshelf" "Bookshelf" "Books" "/ping")
         (download "bazarr" "Bazarr" "Subtitles" "/api/system/ping")
         (download "bazarr-anime" "Bazarr Anime" "Anime subtitles" "/api/system/ping")

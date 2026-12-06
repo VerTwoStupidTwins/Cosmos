@@ -35,6 +35,7 @@ in
         "/var/lib/sabnzbd/incomplete"
         "/var/lib/jellyfin/transcodes"
         "/var/lib/media-metrics"
+        "/var/lib/tdarr/cache"
         "/var/lib/alloy"
       ];
     };

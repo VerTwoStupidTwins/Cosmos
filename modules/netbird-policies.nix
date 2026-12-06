@@ -285,9 +285,10 @@ in
           "8989"
           "8990"
           "8111"
+          "8265"
           "9696"
         ];
-        why = "lugh's nginx serves nisaba's media apps as <app>.gatica.one (media.nix): Jellyfin, Seerr, SABnzbd, Sonarr and Radarr (and their anime pair), Prowlarr, Bazarr (and its anime twin), Bookshelf, Shoko, Kavita";
+        why = "lugh's nginx serves nisaba's media apps as <app>.gatica.one (media.nix): Jellyfin, Seerr, SABnzbd, Sonarr and Radarr (and their anime pair), Prowlarr, Bazarr (and its anime twin), Bookshelf, Shoko, Kavita, Whisparr, Tdarr";
       };
       CosmosReaderSites = {
         from = [ "CosmosReaders" ];
