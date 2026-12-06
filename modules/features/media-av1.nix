@@ -17,8 +17,9 @@ in
   #
   # Each file: skipped if it's AV1 already, changed in the last hour (still being imported) or handled before. Otherwise
   # encoded on the card (video only; audio, subtitles and the rest copied), then kept only if it's as long as the
-  # original, at most ${maxRatio} of its size, and scores at least ${toString minVmaf} VMAF against it; it then replaces the
-  # original under the same name, so Sonarr and Jellyfin see the same file. One that fails is noted and left alone.
+  # original, at most ${maxRatio} of its size, and scores at least ${toString minVmaf} VMAF against it (on six 20-second
+  # clips); it then replaces the original under the same name, so Sonarr and Jellyfin see the same file. One that fails
+  # is noted and left alone.
   #
   # The journal has a line per file (journalctl -u media-av1); Prometheus has the totals (av1_*). By hand:
   # systemctl start media-av1 runs it now, for up to four hours.
@@ -122,15 +123,28 @@ in
                 note "$f" kept 0 "only down to $ratio"; rm -f "$out"; continue
               fi
 
-              # VMAF on every tenth frame: a fair score at a tenth of the work.
+              # VMAF on samples: six 20-second clips spread over the file (a short file whole), each original and
+              # encode decoded from the same moment, every second frame scored, the clips averaged. The whole file is
+              # encoded with the same settings, so samples judge it fairly at a fraction of the decoding.
               if [ "$(left)" -le 60 ]; then rm -f "$out"; echo "Out of time for tonight"; exit 0; fi
-              timeout "$(left)" ffmpeg -nostdin -hide_banner -loglevel error -i "$out" -i "$f" -lavfi \
-                "[0:v:0]setpts=PTS-STARTPTS,format=yuv420p[d];[1:v:0]setpts=PTS-STARTPTS,format=yuv420p[r];[d][r]libvmaf=n_subsample=10:n_threads=4:log_fmt=json:log_path=$work/vmaf.json" \
-                -f null - || true
+              length=$(duration "$f" || echo 0)
+              if [ "$length" -lt 240 ]; then starts=(0); clip=$length; else
+                starts=(); for i in 0 1 2 3 4 5; do starts+=( $(( length * (2 * i + 1) / 12 - 10 )) ); done; clip=20
+              fi
+              scores=()
+              for t in "''${starts[@]}"; do
+                rm -f "$work/vmaf.json"
+                timeout "$(left)" ffmpeg -nostdin -hide_banner -loglevel error \
+                  -ss "$t" -t "$clip" -i "$out" -ss "$t" -t "$clip" -i "$f" -lavfi \
+                  "[0:v:0]setpts=PTS-STARTPTS,format=yuv420p[d];[1:v:0]setpts=PTS-STARTPTS,format=yuv420p[r];[d][r]libvmaf=n_subsample=2:n_threads=4:log_fmt=json:log_path=$work/vmaf.json" \
+                  -f null - || true
+                scores+=( "$(jq -r '.pooled_metrics.vmaf.mean // 0' "$work/vmaf.json" 2>/dev/null || echo 0)" )
+              done
               if [ "$(left)" -le 0 ]; then rm -f "$out"; echo "Out of time for tonight"; exit 0; fi
-              vmaf=$(jq -r '.pooled_metrics.vmaf.mean // 0' "$work/vmaf.json" 2>/dev/null || echo 0)
+              vmaf=$(printf '%s\n' "''${scores[@]}" | awk '{ s += $1 } END { printf "%.1f", s / NR }')
+              low=$(printf '%s\n' "''${scores[@]}" | sort -n | head -1 | awk '{ printf "%.1f", $1 }')
               if awk -v v="$vmaf" 'BEGIN { exit !(v < ${toString minVmaf}) }'; then
-                note "$f" kept 0 "VMAF $vmaf at $ratio"; rm -f "$out"; continue
+                note "$f" kept 0 "VMAF $vmaf (lowest clip $low) at $ratio"; rm -f "$out"; continue
               fi
 
               # Beside the original first (the work folder is on another drive), then over it in one step.
@@ -139,7 +153,7 @@ in
               touch -r "$f" "$tmp"
               mv -f "$tmp" "$f"
               rm -f "$out"
-              note "$f" encoded $(( before - after )) "VMAF $vmaf, $ratio of $(( before / 1048576 )) MB"
+              note "$f" encoded $(( before - after )) "VMAF $vmaf (lowest clip $low), $ratio of $(( before / 1048576 )) MB"
             done
           done
         '';
