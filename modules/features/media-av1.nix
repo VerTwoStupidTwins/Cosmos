@@ -1,0 +1,193 @@
+# modules/features/media-av1.nix
+let
+  media = "/tank/media";
+  # What it re-encodes, under /tank/media/library. One to start with; more once the first look right on the TV.
+  libraries = [ "tv" ];
+  # av1_qsv's quality (lower is better and bigger), and the least VMAF an encode must reach to replace its original.
+  quality = 26;
+  minVmaf = 93;
+  # An encode must also come out at most this share of the original's size, or it isn't worth the second generation.
+  maxRatio = "0.90";
+  uid = 2703;
+in
+{
+  # The library re-encoded to AV1 on nisaba's B50, overnight: every player in the house decodes AV1, so the files shrink
+  # by about half and still play directly at half the bitrate. One file at a time from 03:00, stopping itself at 07:00
+  # (late movies on days off before, the owner's work day after); an interrupted file is simply done again the next night.
+  #
+  # Each file: skipped if it's AV1 already, changed in the last hour (still being imported) or handled before. Otherwise
+  # encoded on the card (video only; audio, subtitles and the rest copied), then kept only if it's as long as the
+  # original, at most ${maxRatio} of its size, and scores at least ${toString minVmaf} VMAF against it; it then replaces the
+  # original under the same name, so Sonarr and Jellyfin see the same file. One that fails is noted and left alone.
+  #
+  # The journal has a line per file (journalctl -u media-av1); Prometheus has the totals (av1_*). By hand:
+  # systemctl start media-av1 runs it now, for up to four hours.
+  flake.modules.nixos.media-av1 =
+    { pkgs, ... }:
+    let
+      state = "/var/lib/media-av1";
+      ffmpeg = pkgs.jellyfin-ffmpeg;
+
+      encode = pkgs.writeShellApplication {
+        name = "media-av1";
+        runtimeInputs = [
+          ffmpeg
+          pkgs.coreutils
+          pkgs.findutils
+          pkgs.gawk
+          pkgs.jq
+        ];
+        text = ''
+          work=${state}/work
+          done_file=${state}/done.tsv
+          metrics=${state}/metrics
+          gpu=/dev/dri/renderD128
+          libs=(${toString libraries})
+          # Stops by itself at 07:00 (or four hours on, started by hand later in the day), between files or by cutting
+          # the encode short: a clean exit, not a failed unit.
+          deadline=$(date -d 07:00 +%s)
+          [ "$deadline" -gt "$(date +%s)" ] || deadline=$(( $(date +%s) + 4 * 3600 ))
+          left() { echo $(( deadline - $(date +%s) )); }
+          mkdir -p "$work" "$metrics"
+          rm -f "$work"/*
+          touch "$done_file"
+
+          # What was handled before, by path, size and modification time: an upgrade from Sonarr is a new file.
+          declare -A handled
+          while IFS=$'\t' read -r key _; do handled[$key]=1; done < "$done_file"
+
+          # Totals for node_exporter, from the list of what was handled.
+          publish() {
+            awk -F'\t' '
+              { n[$2]++; if ($2 == "encoded") saved += $3 }
+              END {
+                print "# TYPE av1_files gauge"
+                for (r in n) printf "av1_files{result=\"%s\"} %d\n", r, n[r]
+                printf "av1_bytes_saved %d\n", saved
+              }' "$done_file" > "$metrics/.av1.tmp"
+            echo "av1_last_file_timestamp_seconds $(date +%s)" >> "$metrics/.av1.tmp"
+            mv "$metrics/.av1.tmp" "$metrics/av1.prom"
+          }
+          # note <file> <result> <bytes saved> <detail>, keyed by the file as it now is.
+          note() {
+            printf '%s\t%s\t%s\t%s\n' "$(stat -c '%n|%s|%Y' "$1")" "$2" "$3" "$4" >> "$done_file"
+            echo "$2: $1 ($4)"
+            publish
+          }
+          probe() { ffprobe -v error -select_streams v:0 -show_entries "$1" -of csv=p=0 "$2" | head -1; }
+          duration() { ffprobe -v error -show_entries format=duration -of csv=p=0 "$1" | cut -d. -f1; }
+
+          # Left behind if a replace was cut short.
+          for lib in "''${libs[@]}"; do
+            find "${media}/library/$lib" -name '.*.av1tmp' -delete
+          done
+
+          for lib in "''${libs[@]}"; do
+            find "${media}/library/$lib" -type f \( -iname '*.mkv' -o -iname '*.mp4' \) -mmin +60 -print0 | sort -z |
+            while IFS= read -r -d "" f; do
+              [ -z "''${handled[$(stat -c '%n|%s|%Y' "$f")]:-}" ] || continue
+              if [ "$(left)" -le 60 ]; then echo "Out of time for tonight"; exit 0; fi
+              codec=$(probe stream=codec_name "$f" || true)
+              case "$codec" in
+                av1) note "$f" av1 0 "already AV1"; continue ;;
+                "") note "$f" failed 0 "no video stream"; continue ;;
+              esac
+              ext=''${f##*.}
+              out="$work/out.$ext"
+              before=$(stat -c %s "$f")
+
+              # Decoded on the card where it can; otherwise in software and handed to it (10-bit stays 10-bit).
+              if ! timeout "$(left)" ffmpeg -nostdin -hide_banner -loglevel error -y \
+                  -init_hw_device "qsv=hw:$gpu" -hwaccel qsv -hwaccel_output_format qsv -i "$f" \
+                  -map 0 -c copy -c:v:0 av1_qsv -preset slower -global_quality ${toString quality} "$out"; then
+                if [ "$(left)" -le 60 ]; then rm -f "$out"; echo "Out of time for tonight"; exit 0; fi
+                case "$(probe stream=pix_fmt "$f")" in *10*) fmt=p010le ;; *) fmt=nv12 ;; esac
+                if ! timeout "$(left)" ffmpeg -nostdin -hide_banner -loglevel error -y \
+                    -init_hw_device "qsv=hw:$gpu" -filter_hw_device hw -i "$f" \
+                    -map 0 -c copy -vf "format=$fmt,hwupload=extra_hw_frames=64" \
+                    -c:v:0 av1_qsv -preset slower -global_quality ${toString quality} "$out"; then
+                  rm -f "$out"
+                  if [ "$(left)" -le 60 ]; then echo "Out of time for tonight"; exit 0; fi
+                  note "$f" failed 0 "encode failed"; continue
+                fi
+              fi
+
+              after=$(stat -c %s "$out")
+              ratio=$(awk -v a="$after" -v b="$before" 'BEGIN { printf "%.2f", a / b }')
+              gap=$(( $(duration "$out" || echo 0) - $(duration "$f" || echo 0) ))
+              if [ "''${gap#-}" -gt 2 ]; then
+                note "$f" kept 0 "length differs by ''${gap}s"; rm -f "$out"; continue
+              fi
+              if awk -v r="$ratio" 'BEGIN { exit !(r > ${maxRatio}) }'; then
+                note "$f" kept 0 "only down to $ratio"; rm -f "$out"; continue
+              fi
+
+              # VMAF on every tenth frame: a fair score at a tenth of the work.
+              if [ "$(left)" -le 60 ]; then rm -f "$out"; echo "Out of time for tonight"; exit 0; fi
+              timeout "$(left)" ffmpeg -nostdin -hide_banner -loglevel error -i "$out" -i "$f" -lavfi \
+                "[0:v:0]setpts=PTS-STARTPTS,format=yuv420p[d];[1:v:0]setpts=PTS-STARTPTS,format=yuv420p[r];[d][r]libvmaf=n_subsample=10:n_threads=4:log_fmt=json:log_path=$work/vmaf.json" \
+                -f null - || true
+              if [ "$(left)" -le 0 ]; then rm -f "$out"; echo "Out of time for tonight"; exit 0; fi
+              vmaf=$(jq -r '.pooled_metrics.vmaf.mean // 0' "$work/vmaf.json" 2>/dev/null || echo 0)
+              if awk -v v="$vmaf" 'BEGIN { exit !(v < ${toString minVmaf}) }'; then
+                note "$f" kept 0 "VMAF $vmaf at $ratio"; rm -f "$out"; continue
+              fi
+
+              # Beside the original first (the work folder is on another drive), then over it in one step.
+              tmp="$(dirname "$f")/.$(basename "$f").av1tmp"
+              cp "$out" "$tmp"
+              touch -r "$f" "$tmp"
+              mv -f "$tmp" "$f"
+              rm -f "$out"
+              note "$f" encoded $(( before - after )) "VMAF $vmaf, $ratio of $(( before / 1048576 )) MB"
+            done
+          done
+        '';
+      };
+    in
+    {
+      users.users.av1 = {
+        isSystemUser = true;
+        inherit uid;
+        group = "media";
+        extraGroups = [ "render" ];
+      };
+
+      systemd.services.media-av1 = {
+        description = "Re-encode the media library to AV1";
+        requires = [ "media-subvolume.service" ];
+        after = [ "media-subvolume.service" ];
+        unitConfig.RequiresMountsFor = media;
+        serviceConfig = {
+          Type = "exec";
+          User = "av1";
+          Group = "media";
+          SupplementaryGroups = [ "render" ];
+          UMask = "0002";
+          StateDirectory = "media-av1";
+          StateDirectoryMode = "0755";
+          ExecStart = "${encode}/bin/media-av1";
+          # It stops itself at 07:00; this is only the backstop. The original is only touched once an encode has passed.
+          RuntimeMaxSec = "4h 15min";
+          # Behind everything else for the CPU and disks (the VMAF check is on the CPU).
+          Nice = 15;
+          IOSchedulingClass = "idle";
+        };
+      };
+      systemd.timers.media-av1 = {
+        wantedBy = [ "timers.target" ];
+        timerConfig.OnCalendar = "*-*-* 03:00:00";
+      };
+
+      services.prometheus.exporters.node.extraFlags = [
+        "--collector.textfile.directory=${state}/metrics"
+      ];
+
+      monitor.units = [ "media-av1" ];
+
+      topology.self.services.media-av1 = {
+        name = "AV1 encoding";
+        info = "The library re-encoded to AV1 on the B50, 03:00 to 07:00";
+      };
+    };
+}

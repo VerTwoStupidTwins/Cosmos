@@ -17,6 +17,7 @@ in
       nixos.observed
       nixos.gpu-intel
       nixos.media
+      nixos.media-av1
       # The homelab's backups land here (backup-target), and nisaba backs up its own state to them like any host.
       nixos.backup-target
       nixos.backup
@@ -35,7 +36,7 @@ in
         "/var/lib/sabnzbd/incomplete"
         "/var/lib/jellyfin/transcodes"
         "/var/lib/media-metrics"
-        "/var/lib/tdarr/cache"
+        "/var/lib/media-av1/work"
         "/var/lib/alloy"
       ];
     };
