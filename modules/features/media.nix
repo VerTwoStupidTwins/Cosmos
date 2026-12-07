@@ -164,6 +164,16 @@ in
           DYNACONF_general__port = "@json ${toString ports.bazarr-anime}";
           DYNACONF_sonarr__port = "@json ${toString ports.sonarr-anime}";
           DYNACONF_radarr__port = "@json ${toString ports.radarr-anime}";
+          # Its Whisper provider is nabu's subtitle service (subtitles.nix): transcribed and translated by nabu's
+          # models, as a fallback when no subtitle site has the episode. Bazarr falls back only in a series search
+          # (its Search button, or the API), never in its scheduled search for wanted subtitles. The provider
+          # itself is ticked in Bazarr's page, with the others.
+          DYNACONF_whisperai__endpoint = "http://nabu.netbird.cloud:9000";
+          # The episode's path, from which the service knows the series (for its character names).
+          DYNACONF_whisperai__pass_video_name = "@json true";
+          DYNACONF_whisperai__timeout = "@json 3600";
+          DYNACONF_general__use_whisper_fallback = "@json true";
+          DYNACONF_general__use_whisper_fallback_series = "@json true";
         };
         serviceConfig = {
           Type = "exec";
@@ -596,6 +606,28 @@ in
         bazarr = {
           enable = true;
           group = "media";
+          # To translate, its Whisper provider sends the first audio track, which on a dual-audio anime release is
+          # often the dub (Soul Eater's French): it takes the Japanese track when there is one. The anime Bazarr is
+          # the only one using Whisper (nabu's subtitle service, subtitles.nix).
+          package = pkgs.bazarr.overrideAttrs (
+            old:
+            let
+              # Python, so the indentation is spelled out (a '' string would strip it).
+              indent = "                ";
+              from = "${indent}sub.audio_language = eligible_languages[0] if eligible_languages else None";
+              to = lib.concatStringsSep "\n" [
+                "${indent}sub.audio_language = 'jpn' if 'jpn' in eligible_languages else (eligible_languages[0] if eligible_languages else None)"
+                "${indent}if sub.audio_language == 'jpn' and len(video.audio_languages) > 1:"
+                "${indent}    sub.force_audio_stream = next(l for l in video.audio_languages if language_mapping.get(l, l) == 'jpn')"
+              ];
+            in
+            {
+              postPatch = (old.postPatch or "") + ''
+                substituteInPlace custom_libs/subliminal_patch/providers/whisperai.py \
+                  --replace-fail ${lib.escapeShellArg from} ${lib.escapeShellArg to}
+              '';
+            }
+          );
         };
 
         # TRaSH Guides' 1080p profiles on the main Sonarr and Radarr, their anime profile and quality definition on the

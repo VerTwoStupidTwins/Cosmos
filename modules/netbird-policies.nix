@@ -235,6 +235,13 @@ in
         ports = [ "8080" ];
         why = "the agent on lugh uses nabu's models (llama-swap)";
       };
+      CosmosSubtitles = {
+        from = [ "CosmosNas" ];
+        to = [ "CosmosServers" ];
+        protocol = "tcp";
+        ports = [ "9000" ];
+        why = "the anime Bazarr on nisaba asks nabu's subtitle service for subtitles no site has (subtitles.nix)";
+      };
       CosmosDNS = {
         from = [
           "CosmosAdmin"

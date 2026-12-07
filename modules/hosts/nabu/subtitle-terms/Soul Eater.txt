@@ -1,0 +1,8 @@
+# Names and terms the translation gets wrong, for nabu's subtitle service: "Japanese = English", one per line.
+# The file's name is the series' folder name without its year and IDs.
+デスキャノン = Death Cannon
+魂の共鳴 = Soul Resonance
+死武専 = DWMA
+鬼神 = Kishin
+職人 = Meister
+デスキャンディア = Death Cannon
