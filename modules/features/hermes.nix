@@ -287,6 +287,17 @@ in
           owner = "hermes";
           mode = "0400";
         };
+        # Grafana (a Viewer service account, mcp-hermes) and Forgejo (a read token) for their MCP servers.
+        grafana-mcp-token = {
+          sopsFile = ../../secrets/${config.networking.hostName}.yaml;
+          owner = "hermes";
+          mode = "0400";
+        };
+        forgejo-read-token = {
+          sopsFile = ../../secrets/${config.networking.hostName}.yaml;
+          owner = "hermes";
+          mode = "0400";
+        };
         # Qdrant's key again, for the wiki tool's search by meaning: Hermes starts its MCP servers itself, so they get
         # no systemd credentials.
         qdrant-api-key-hermes = {
@@ -502,6 +513,30 @@ in
             "${pkgs.writeText "netbird-declared.json" netbirdDeclared}"
           ];
         };
+        # From nixpkgs, for every model Hermes uses (Claude's research and design subagents get them too, through Hermes).
+        # Tool Search keeps their tools out of the prompt until one is needed. NixOS packages and options; Grafana's
+        # metrics, logs, traces and dashboards, reading only; the repos, issues and CI on git.gatica.one, with a read
+        # token; and current library docs (context7: Upstash's service, so what's looked up leaves the house).
+        mcpServers.nixos.command = lib.getExe pkgs.mcp-nixos;
+        mcpServers.grafana = {
+          command = lib.getExe pkgs.mcp-grafana;
+          args = [
+            "--disable-write"
+            "--disable-admin"
+          ];
+          env = {
+            GRAFANA_URL = "https://grafana.gatica.one";
+            GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE = config.sops.secrets.grafana-mcp-token.path;
+          };
+        };
+        # It takes its token only from the environment or its arguments.
+        mcpServers.forgejo.command = toString (
+          pkgs.writeShellScript "forgejo-mcp" ''
+            FORGEJO_ACCESS_TOKEN=$(cat ${config.sops.secrets.forgejo-read-token.path}) \
+              FORGEJO_URL=https://git.gatica.one exec ${lib.getExe pkgs.forgejo-mcp}
+          ''
+        );
+        mcpServers.context7.command = lib.getExe pkgs.context7-mcp;
         # The Notes vault (its rules: Reference/How this vault works). Reading is free; editing and moving ask the owner
         # first (trust below), since nothing here has an undo.
         mcpServers.notes = vaultClient "notes" // {
