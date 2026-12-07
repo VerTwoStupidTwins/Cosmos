@@ -3,9 +3,18 @@ let
   media = "/tank/media";
   # What it re-encodes, under /tank/media/library. One to start with; more once the first look right on the TV.
   libraries = [ "tv" ];
-  # av1_qsv's quality (lower is better and bigger), and the least VMAF an encode must reach to replace its original.
-  quality = 26;
+  # av1_qsv's quality (lower is better and bigger), tried in turn: a file whose encode falls short on VMAF is encoded
+  # again a step lower. On a 9 Mb/s Blade Runner 2099 episode 26/22/19 came out at 0.17/0.41/0.75 of the size and
+  # 92.0/95.2/96.4 VMAF; Arcane mostly passes at 26.
+  qualities = [
+    26
+    22
+    19
+  ];
+  # What an encode must score against its original: on average over the sampled frames, and at the 5th percentile, so
+  # a few bad seconds (a dark or busy scene the average hides) fail it too. Blade Runner's 26 scored 85.9 there, 22 90.7.
   minVmaf = 93;
+  minP5 = 88;
   # An encode must also come out at most this share of the original's size, or it isn't worth the second generation.
   maxRatio = "0.90";
   uid = 2703;
@@ -17,9 +26,10 @@ in
   #
   # Each file: skipped if it's AV1 already, changed in the last hour (still being imported) or handled before. Otherwise
   # encoded on the card (video only; audio, subtitles and the rest copied), then kept only if it's as long as the
-  # original, at most ${maxRatio} of its size, and scores at least ${toString minVmaf} VMAF against it (on six 20-second
-  # clips); it then replaces the original under the same name, so Sonarr and Jellyfin see the same file. One that fails
-  # is noted and left alone.
+  # original, at most ${maxRatio} of its size, and scores at least ${toString minVmaf} VMAF against it on average and
+  # ${toString minP5} at the 5th-percentile frame (on six 20-second clips); short on VMAF, it's encoded again at the next
+  # quality down. A pass replaces the original under the same name, so Sonarr and Jellyfin see the same file. One that
+  # fails at every quality, comes out too big or the wrong length is noted and left alone.
   #
   # The journal has a line per file (journalctl -u media-av1); Prometheus has the totals (av1_*). By hand:
   # systemctl start media-av1 runs it now, for up to four hours.
@@ -77,6 +87,46 @@ in
           }
           probe() { ffprobe -v error -select_streams v:0 -show_entries "$1" -of csv=p=0 "$2" | head -1; }
           duration() { ffprobe -v error -show_entries format=duration -of csv=p=0 "$1" | cut -d. -f1; }
+          # enc <quality>: $f to $out, decoded on the card where it can; otherwise in software and handed to it (10-bit
+          # stays 10-bit).
+          enc() {
+            timeout "$(left)" ffmpeg -nostdin -hide_banner -loglevel error -y \
+              -init_hw_device "qsv=hw:$gpu" -hwaccel qsv -hwaccel_output_format qsv -i "$f" \
+              -map 0 -c copy -c:v:0 av1_qsv -preset slower -global_quality "$1" "$out" && return 0
+            [ "$(left)" -gt 60 ] || return 1
+            case "$(probe stream=pix_fmt "$f")" in *10*) fmt=p010le ;; *) fmt=nv12 ;; esac
+            timeout "$(left)" ffmpeg -nostdin -hide_banner -loglevel error -y \
+              -init_hw_device "qsv=hw:$gpu" -filter_hw_device hw -i "$f" \
+              -map 0 -c copy -vf "format=$fmt,hwupload=extra_hw_frames=64" \
+              -c:v:0 av1_qsv -preset slower -global_quality "$1" "$out"
+          }
+          # score: VMAF of $out against $f on samples, as "mean 5th-percentile lowest-clip". Six 20-second clips spread
+          # over the file (a short file whole), each original and encode decoded from the same moment (checked: a frame
+          # off either way scores 37 to 76), every second frame scored, all the frames pooled. The whole file is encoded
+          # with the same settings, so samples judge it fairly at a fraction of the decoding. A clip that can't be
+          # scored makes the whole score 0.
+          score() {
+            local length clip i
+            local -a starts
+            length=$(duration "$f" || echo 0)
+            if [ "$length" -lt 240 ]; then starts=(0); clip=$length; else
+              starts=(); for i in 0 1 2 3 4 5; do starts+=( $(( length * (2 * i + 1) / 12 - 10 )) ); done; clip=20
+            fi
+            rm -f "$work"/vmaf-*.json
+            for i in "''${!starts[@]}"; do
+              timeout "$(left)" ffmpeg -nostdin -hide_banner -loglevel error \
+                -ss "''${starts[$i]}" -t "$clip" -i "$out" -ss "''${starts[$i]}" -t "$clip" -i "$f" -lavfi \
+                "[0:v:0]setpts=PTS-STARTPTS,format=yuv420p[d];[1:v:0]setpts=PTS-STARTPTS,format=yuv420p[r];[d][r]libvmaf=n_subsample=2:n_threads=4:log_fmt=json:log_path=$work/vmaf-$i.json" \
+                -f null - || return 0
+            done
+            jq -rs --argjson n "''${#starts[@]}" '
+              def r: . * 10 | round / 10;
+              map([.frames[].metrics.vmaf]) as $clips
+              | ($clips | add | sort) as $all
+              | if ($clips | length) != $n or any($clips[]; length == 0) then "0 0 0"
+                else "\($all | add / length | r) \($all[$all | length * 0.05 | floor] | r) \($clips | map(add / length) | min | r)"
+                end' "$work"/vmaf-*.json 2>/dev/null || true
+          }
 
           # Left behind if a replace was cut short.
           for lib in "''${libs[@]}"; do
@@ -97,63 +147,46 @@ in
               out="$work/out.$ext"
               before=$(stat -c %s "$f")
 
-              # Decoded on the card where it can; otherwise in software and handed to it (10-bit stays 10-bit).
-              if ! timeout "$(left)" ffmpeg -nostdin -hide_banner -loglevel error -y \
-                  -init_hw_device "qsv=hw:$gpu" -hwaccel qsv -hwaccel_output_format qsv -i "$f" \
-                  -map 0 -c copy -c:v:0 av1_qsv -preset slower -global_quality ${toString quality} "$out"; then
-                if [ "$(left)" -le 60 ]; then rm -f "$out"; echo "Out of time for tonight"; exit 0; fi
-                case "$(probe stream=pix_fmt "$f")" in *10*) fmt=p010le ;; *) fmt=nv12 ;; esac
-                if ! timeout "$(left)" ffmpeg -nostdin -hide_banner -loglevel error -y \
-                    -init_hw_device "qsv=hw:$gpu" -filter_hw_device hw -i "$f" \
-                    -map 0 -c copy -vf "format=$fmt,hwupload=extra_hw_frames=64" \
-                    -c:v:0 av1_qsv -preset slower -global_quality ${toString quality} "$out"; then
+              # At each quality in turn until one passes; too big or the wrong length ends it there, since a lower
+              # quality would only be bigger.
+              result=kept detail="" short=()
+              for q in ${toString qualities}; do
+                if ! enc "$q"; then
                   rm -f "$out"
                   if [ "$(left)" -le 60 ]; then echo "Out of time for tonight"; exit 0; fi
-                  note "$f" failed 0 "encode failed"; continue
+                  result=failed detail="encode failed at $q"; break
                 fi
-              fi
+                after=$(stat -c %s "$out")
+                ratio=$(awk -v a="$after" -v b="$before" 'BEGIN { printf "%.2f", a / b }')
+                gap=$(( $(duration "$out" || echo 0) - $(duration "$f" || echo 0) ))
+                if [ "''${gap#-}" -gt 2 ]; then detail="length differs by ''${gap}s at $q"; break; fi
+                if awk -v r="$ratio" 'BEGIN { exit !(r > ${maxRatio}) }'; then detail="only down to $ratio at $q"; break; fi
 
-              after=$(stat -c %s "$out")
-              ratio=$(awk -v a="$after" -v b="$before" 'BEGIN { printf "%.2f", a / b }')
-              gap=$(( $(duration "$out" || echo 0) - $(duration "$f" || echo 0) ))
-              if [ "''${gap#-}" -gt 2 ]; then
-                note "$f" kept 0 "length differs by ''${gap}s"; rm -f "$out"; continue
-              fi
-              if awk -v r="$ratio" 'BEGIN { exit !(r > ${maxRatio}) }'; then
-                note "$f" kept 0 "only down to $ratio"; rm -f "$out"; continue
-              fi
-
-              # VMAF on samples: six 20-second clips spread over the file (a short file whole), each original and
-              # encode decoded from the same moment, every second frame scored, the clips averaged. The whole file is
-              # encoded with the same settings, so samples judge it fairly at a fraction of the decoding.
-              if [ "$(left)" -le 60 ]; then rm -f "$out"; echo "Out of time for tonight"; exit 0; fi
-              length=$(duration "$f" || echo 0)
-              if [ "$length" -lt 240 ]; then starts=(0); clip=$length; else
-                starts=(); for i in 0 1 2 3 4 5; do starts+=( $(( length * (2 * i + 1) / 12 - 10 )) ); done; clip=20
-              fi
-              scores=()
-              for t in "''${starts[@]}"; do
-                rm -f "$work/vmaf.json"
-                timeout "$(left)" ffmpeg -nostdin -hide_banner -loglevel error \
-                  -ss "$t" -t "$clip" -i "$out" -ss "$t" -t "$clip" -i "$f" -lavfi \
-                  "[0:v:0]setpts=PTS-STARTPTS,format=yuv420p[d];[1:v:0]setpts=PTS-STARTPTS,format=yuv420p[r];[d][r]libvmaf=n_subsample=2:n_threads=4:log_fmt=json:log_path=$work/vmaf.json" \
-                  -f null - || true
-                scores+=( "$(jq -r '.pooled_metrics.vmaf.mean // 0' "$work/vmaf.json" 2>/dev/null || echo 0)" )
+                if [ "$(left)" -le 60 ]; then rm -f "$out"; echo "Out of time for tonight"; exit 0; fi
+                read -r vmaf p5 low <<< "$(score)"
+                if [ "$(left)" -le 0 ]; then rm -f "$out"; echo "Out of time for tonight"; exit 0; fi
+                : "''${vmaf:=0}" "''${p5:=0}" "''${low:=0}"
+                if awk -v v="$vmaf" -v p="$p5" 'BEGIN { exit !(v >= ${toString minVmaf} && p >= ${toString minP5}) }'; then
+                  result=encoded
+                  detail="at $q VMAF $vmaf (5th percentile $p5, lowest clip $low), $ratio of $(( before / 1048576 )) MB"
+                  break
+                fi
+                short+=( "at $q VMAF $vmaf (5th percentile $p5, lowest clip $low) at $ratio" )
               done
-              if [ "$(left)" -le 0 ]; then rm -f "$out"; echo "Out of time for tonight"; exit 0; fi
-              vmaf=$(printf '%s\n' "''${scores[@]}" | awk '{ s += $1 } END { printf "%.1f", s / NR }')
-              low=$(printf '%s\n' "''${scores[@]}" | sort -n | head -1 | awk '{ printf "%.1f", $1 }')
-              if awk -v v="$vmaf" 'BEGIN { exit !(v < ${toString minVmaf}) }'; then
-                note "$f" kept 0 "VMAF $vmaf (lowest clip $low) at $ratio"; rm -f "$out"; continue
+              # What fell short on VMAF before it stopped.
+              if [ "''${#short[@]}" -gt 0 ] && [ "$result" != encoded ]; then
+                tried=$(printf '%s; ' "''${short[@]}")
+                detail="''${tried%; }''${detail:+; then $detail}"
               fi
 
+              if [ "$result" != encoded ]; then rm -f "$out"; note "$f" "$result" 0 "$detail"; continue; fi
               # Beside the original first (the work folder is on another drive), then over it in one step.
               tmp="$(dirname "$f")/.$(basename "$f").av1tmp"
               cp "$out" "$tmp"
               touch -r "$f" "$tmp"
               mv -f "$tmp" "$f"
               rm -f "$out"
-              note "$f" encoded $(( before - after )) "VMAF $vmaf (lowest clip $low), $ratio of $(( before / 1048576 )) MB"
+              note "$f" encoded $(( before - after )) "$detail"
             done
           done
         '';
