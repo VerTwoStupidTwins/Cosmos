@@ -194,6 +194,23 @@ in
           cp ${src}/plugins/obsidian/{plugin.json,LICENSE} $out/
           cp -r ${src}/plugins/obsidian/skills/{obsidian-markdown,obsidian-bases,json-canvas} $out/skills/
         '';
+      # For design subagents (the design route, research-routing): our ui-design skill (hermes/design-skills), and
+      # Anthropic's frontend-design beside it, as published. An Agent Plugin like Obsidian's, linked the same way.
+      designSkillsPlugin =
+        let
+          anthropic = pkgs.fetchFromGitHub {
+            owner = "anthropics";
+            repo = "skills";
+            rev = "c82f95bc9d46711013adb11f692bcd915f559ce0";
+            hash = "sha256-nRGOpLtU+chTbXIm5j9nKTLWFhGz4I16NF3f0GAZibU=";
+          };
+        in
+        pkgs.runCommand "design-skills" { } ''
+          cp -r ${./hermes/design-skills} $out
+          chmod -R u+w $out
+          cp -r ${anthropic}/skills/frontend-design $out/skills/
+        '';
+      designsDir = "${cfg.stateDir}/designs";
       # OpenTelemetry for every turn: model and API calls (tokens, cost, timing), tools, approvals and subagents, as
       # traces to Tempo and metrics to Prometheus on this host (observability.nix). Its Python needs come from Hermes'
       # own otlp group (extraDependencyGroups below); the gRPC exporter and PyYAML are dropped from its list, since it
@@ -349,7 +366,11 @@ in
       # With twins in the group, Hermes counts a group-writable home as unsafe and refuses to reach its gateway, which
       # fails every cron job. The module makes the home 2770 at boot (tmpfiles) and on every switch (activation), so
       # both are overridden: tmpfiles keeps the first line for a path, and this script runs after the module's.
-      systemd.tmpfiles.rules = lib.mkBefore [ "d ${hermesHome} 2750 hermes hermes - -" ];
+      systemd.tmpfiles.rules = lib.mkBefore [
+        "d ${hermesHome} 2750 hermes hermes - -"
+        # Design subagents' mock-ups and screenshots.
+        "d ${designsDir} 2750 hermes hermes - -"
+      ];
       #
       # Hermes stages a model-provider plugin by copying it and renaming the copy into place, which fails for a
       # read-only directory from the Nix store (extraPlugins). The Claude provider gets a writable copy instead, made
@@ -363,6 +384,7 @@ in
         cp -r --no-preserve=mode --preserve=timestamps ${claudePlugin} ${claudePluginDir}
         chown -R hermes:hermes ${claudePluginDir}
         ln -sfn ${obsidianPlugin} ${hermesHome}/plugins/obsidian
+        ln -sfn ${designSkillsPlugin} ${hermesHome}/plugins/design-skills
       '';
 
       # Hermes copies new bundled skills as it starts, so each start also unlocks the ones the previous start copied.
@@ -553,7 +575,7 @@ in
             supports_vision = false;
           };
 
-          # Subagents run on main too, so no model swap. Research goes to Claude instead (research-routing).
+          # Subagents run on main too, so no model swap. Research and UI design go to Claude instead (research-routing).
           delegation = {
             model = "main";
             base_url = models;
@@ -564,6 +586,9 @@ in
               model = "sonnet";
               # Deep dives, only when asked for one.
               deep_model = "opus";
+              # UI design, on the strongest model, with the design skills and the browser to look at its work.
+              design_model = "opus";
+              designs_dir = designsDir;
             };
           };
 
@@ -576,6 +601,7 @@ in
             "hermes-vcc-engine"
             "plan-mode"
             "obsidian"
+            "design-skills"
             "hermes_otel"
           ];
 

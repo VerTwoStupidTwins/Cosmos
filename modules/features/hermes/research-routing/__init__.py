@@ -1,4 +1,4 @@
-"""Sends research subagents to Claude in two tiers and keeps every other subagent local.
+"""Sends research and UI design subagents to Claude and keeps every other subagent local.
 
 Hermes' default delegation strategy gives every subagent the same model. This one adds a
 `route` choice to each delegate_task task:
@@ -6,10 +6,13 @@ Hermes' default delegation strategy gives every subagent the same model. This on
                  parent's local model when that section is empty (the default)
   research       Claude's everyday research model
   deep-research  Claude's strongest model, only when the owner asks for a deep dive
+  design         Claude's strongest model, for designing a user interface (with the design skills)
 
 Settings, under delegation.backends.research-routing:
   model:       the Claude model alias for research (default "sonnet")
   deep_model:  the Claude model alias for deep research (default "opus")
+  design_model: the Claude model alias for UI design (default "opus")
+  designs_dir: where design subagents keep their mock-ups and screenshots
   provider:    the Claude provider's ID (default the subscription plugin's)
 """
 
@@ -20,6 +23,7 @@ TIERS = {
     # route: (setting name, default model, label)
     "research": ("model", "sonnet", "Claude research"),
     "deep-research": ("deep_model", "opus", "Claude deep research"),
+    "design": ("design_model", "opus", "Claude design"),
 }
 
 ROUTE_PARAMETER = {
@@ -29,7 +33,9 @@ ROUTE_PARAMETER = {
         "Which model runs this subagent. 'research' is for research only: gathering and "
         "comparing information from many web sources, checking claims, or writing a sourced "
         "report. 'deep-research' uses a stronger, costlier model and is only for when the user "
-        "explicitly asks for a deep dive or an in-depth, thorough investigation. Everything else, "
+        "explicitly asks for a deep dive or an in-depth, thorough investigation. 'design' is for designing "
+        "or redesigning a user interface (an app, page, dashboard, panel or desktop element): it returns "
+        "rendered mock-ups and a spec, not finished code. Everything else, "
         "including coding, file work, system tasks and images, uses 'local'. Defaults to 'local'."
     ),
 }
@@ -51,6 +57,19 @@ GUIDANCE = (
     "report adds to what is there rather than repeating it, and link related notes."
 )
 
+DESIGN_GUIDANCE = (
+    " Set route='design' when the user asks for a user interface to be designed or redesigned, or when a "
+    "build needs its UI designed before anyone writes it. Put the whole brief in the task: what it is, who uses "
+    "it and on what (desktop, phone, TV), what it must show and do, the user's own words about the look, and "
+    "whether it belongs to Cosmos (the user's desktop, homepage and homelab pages) or stands alone. Tell it to "
+    "load the ui-design and frontend-design skills with skill_view before anything else, and to work in "
+    "{dir}/<short-name>. The first pass returns two or three rendered directions and a recommendation: show "
+    "the user their screenshots and let them choose, then continue that same subagent (action='continue') "
+    "with the choice and any changes to refine it. When the design is settled, build it yourself or hand it "
+    "on with its spec; never start building from a direction the user hasn't chosen. The same rules on "
+    "private content apply as for research."
+)
+
 
 class ResearchRoutingProvider(DelegationProvider):
     @property
@@ -63,13 +82,14 @@ class ResearchRoutingProvider(DelegationProvider):
 
     @property
     def summary(self) -> str:
-        return "Research subagents run on Claude, deep dives on its strongest model; every other subagent stays local."
+        return "Research and UI design subagents run on Claude, deep dives and design on its strongest model; every other subagent stays local."
 
     def task_parameters(self, config):
         return {"route": ROUTE_PARAMETER}
 
     def description(self, config):
-        return GUIDANCE
+        designs = str(self.settings(config).get("designs_dir") or "~/designs")
+        return GUIDANCE + DESIGN_GUIDANCE.format(dir=designs)
 
     def route_task(self, task, config):
         tier = TIERS.get(task.get("route"))

@@ -1,0 +1,9 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "design-skills",
+  "version": "1.0.0",
+  "description": "UI design for design subagents: ui-design (process, interface craft, hand-off, the Cosmos design language) and Anthropic's frontend-design.",
+  "author": { "name": "twins" },
+  "license": "Apache-2.0",
+  "keywords": ["design", "ui"]
+}
