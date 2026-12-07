@@ -19,7 +19,49 @@
       ...
     }:
     let
-      inherit (config.wolf) stateDir;
+      inherit (config.wolf) stateDir pauseWhileStreaming;
+
+      # Wolf's REST API, on the host: GET /api/v1/sessions lists the streams running now (paused ones too, whose games
+      # still hold the GPU).
+      socketDir = "/run/wolf";
+      socket = "${socketDir}/wolf.sock";
+
+      # Polls Wolf every 10 s. While any stream runs, the units are stopped, so they give up the GPU and nothing can
+      # wake them mid-game; once none has run for 30 s (a client reconnecting doesn't bounce them) they start again.
+      # It starts out as if a stream had just ended, so units left stopped by a restart come back. If Wolf can't be
+      # reached, no stream is running.
+      gate = pkgs.writeShellApplication {
+        name = "wolf-gpu-gate";
+        runtimeInputs = [
+          pkgs.curl
+          pkgs.jq
+          pkgs.systemd
+        ];
+        text = ''
+          units=(${lib.escapeShellArgs pauseWhileStreaming})
+          stopped=1 idle=0
+          while true; do
+            streams=$(curl -fsS --max-time 5 --unix-socket ${socket} http://localhost/api/v1/sessions 2>/dev/null |
+              jq '.sessions | length' 2>/dev/null) || streams=0
+            if [ "''${streams:-0}" -gt 0 ]; then
+              idle=0
+              if [ "$stopped" = 0 ]; then
+                echo "A stream started: stopping ''${units[*]}"
+                systemctl stop "''${units[@]}"
+                stopped=1
+              fi
+            elif [ "$stopped" = 1 ]; then
+              idle=$((idle + 1))
+              if [ "$idle" -ge 3 ]; then
+                echo "No stream for 30 s: starting ''${units[*]}"
+                systemctl start "''${units[@]}"
+                stopped=0
+              fi
+            fi
+            sleep 10
+          done
+        '';
+      };
 
       # Moonlight's ports: HTTPS and HTTP (pairing), RTSP; control, video and audio.
       tcpPorts = [
@@ -43,6 +85,16 @@
         description = "Where Wolf keeps its configuration, pairings, and the games installed through it.";
       };
 
+      options.wolf.pauseWhileStreaming = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        example = [ "llama-swap.service" ];
+        description = ''
+          systemd units that share the GPU with the games: stopped while any stream runs (paused ones included), and
+          started again once none has run for 30 seconds.
+        '';
+      };
+
       config = {
         virtualisation.podman.enable = true;
         virtualisation.oci-containers.backend = "podman";
@@ -57,6 +109,8 @@
             "/run/udev:/run/udev:rw"
             # The games' containers are started through Podman's Docker-compatible API.
             "/run/podman/podman.sock:/var/run/docker.sock:rw"
+            # Its own API, for the host (the GPU gate).
+            "${socketDir}:${socketDir}:rw"
           ];
           environment = {
             WOLF_CFG_FILE = "${stateDir}/cfg/config.toml";
@@ -67,6 +121,8 @@
             WOLF_RENDER_NODE = "/dev/dri/renderD128";
             # A game's container goes when its session ends.
             WOLF_STOP_CONTAINER_ON_EXIT = "TRUE";
+            # Otherwise the API's socket is in the container's /tmp/sockets.
+            WOLF_SOCKET_PATH = socket;
           };
           extraOptions = [
             # Moonlight's ports, and the games' shared memory with Wolf.
@@ -85,7 +141,21 @@
           requires = [ "podman.socket" ];
         };
 
-        systemd.tmpfiles.rules = [ "d ${stateDir} 0755 root root -" ];
+        systemd.tmpfiles.rules = [
+          "d ${stateDir} 0755 root root -"
+          "d ${socketDir} 0750 root root -"
+        ];
+
+        systemd.services.wolf-gpu-gate = lib.mkIf (pauseWhileStreaming != [ ]) {
+          description = "Stop what shares the GPU while Wolf streams";
+          wantedBy = [ "multi-user.target" ];
+          after = [ "podman-wolf.service" ];
+          serviceConfig = {
+            ExecStart = lib.getExe gate;
+            Restart = "always";
+            RestartSec = 10;
+          };
+        };
 
         # Virtual gamepads (uinput) and the DualSense's emulation (uhid), loaded at boot: loaded on demand, uhid comes up
         # with permissions Wolf can't use.
@@ -111,7 +181,9 @@
           allowedUDPPorts = udpPorts;
         };
 
-        monitor.units = lib.mkAfter [ "podman-wolf" ];
+        monitor.units = lib.mkAfter (
+          [ "podman-wolf" ] ++ lib.optional (pauseWhileStreaming != [ ]) "wolf-gpu-gate"
+        );
       };
     };
 }
