@@ -42,10 +42,16 @@ in
           ];
         });
 
-        # SYCL finds Intel's driver through these rather than through /run/opengl-driver.
         env = {
+          # SYCL finds Intel's driver through these rather than through /run/opengl-driver.
           LD_LIBRARY_PATH = "${runtime}/lib";
           OCL_ICD_VENDORS = "${runtime}/etc/OpenCL/vendors";
+          # The driver compiles SYCL's kernels for the card the first time they run: on lugh's B580 a model took 87 s
+          # to load and its first request wrote 2 tokens a second. Compiled kernels are kept in llama-swap's cache
+          # directory (anyone else running these programs can't write there, and compiles each time), so it's paid
+          # once, not at every start (and lugh's llama-swap starts again after every game stream).
+          NEO_CACHE_PERSISTENT = "1";
+          NEO_CACHE_DIR = "/var/cache/llama-swap";
         };
 
         devicePrefix = "SYCL";
