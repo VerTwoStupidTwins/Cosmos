@@ -599,8 +599,8 @@ in
         documents."AGENTS.md" = ./hermes/AGENTS.md;
 
         settings = {
-          # main: Ornith 35B on the 7900 XT, always thinking (tool calls go wrong without it). 262K context shared by
-          # two slots, so 131K a conversation. Ornith doesn't read images here; the vision role does.
+          # main: Qwen4 35B on the 7900 XT, thinking at its template's default. 262K context shared by two slots, so
+          # 131K a conversation. It doesn't read images here; the vision role (the helper) does.
           model = {
             provider = "custom";
             base_url = models;

@@ -87,81 +87,91 @@ in
       # Hermes on lugh thinks with these models (modules/features/hermes.nix).
       llm.openOnMesh = true;
 
-      # Ornith 1.5 35B-A3B (a Qwen 3.5-family MoE), abliterated: gbuzhf's APEX-I-Mini quant with its MTP head. It
-      # replaced Gemma 12B as main and Swift 27B as workhorse (2026-11-25): on the agent test it solved as many tasks as
-      # Swift (10 of 12) in about 60% of the time, called tools right in all 18 cases with 5 and with 55 tools, and
-      # finished the long-session test. It reads about 2,300 tokens a second and writes 125-165 with MTP, against
-      # Swift's 430 and 50-70 on both P100s.
+      # Qwen4 35B-A3B, abliterated: IsValorum's VAL-APEX NanoPlus V3 quant (2026-12-06). It replaced Ornith 1.5 35B-A3B:
+      # the first model here to solve all 12 agent tasks (Ornith 10), in ~590 s against ~510, with no malformed tool
+      # calls; 18 of 18 tool calls with 5 and with 55 tools, the whole long-session test, and 16 of 16 facts in both
+      # compaction runs (Ornith 15 and 13). It reads about 2,070 tokens a second and writes 93-112 with MTP (Ornith
+      # 2,300 and 125-170). SC117's GSQ-RCO IQ3_XXS also solved 12, but slower and in 196K.
+      # Qwen4 needs llama.cpp b12971 or later (its `qwen4` pre-tokenizer). Its chat template takes reasoning_effort
+      # only as off, low, high or xhigh: a number or "medium" fails the request. Hermes sends none, so it thinks at
+      # the template's default.
       llm.models.main = {
         backend = "rocm";
-        # It always thinks: with thinking off it skipped instructions and tool calls it should have made (2026-11-26).
-        aliases = [ "ornith-35b" ];
-        args = [
-          "-m /models/ornith-1.5-35b/Ornith-1.5-35B-A3B-Abliterated-MTPv2-APEX-I-Mini-v2D-lite.gguf"
-          "-dev ROCm0"
-          "-ngl 99"
-          "-fa on"
-          # The full native context, shared by two slots, so a background job needn't wait for a chat. 18.8 GB of the
-          # card's 20 after a 21K prompt.
-          "-c 262144"
-          "-np 2"
-          "--kv-unified"
-          "-ctk q8_0 -ctv q8_0"
-          # The model's MTP head drafts two tokens at a time.
-          "--spec-type draft-mtp"
-          "--spec-draft-n-max 2"
-          "-ngld 99"
-          "-ctkd q8_0 -ctvd q8_0"
-          # Its recurrent layers resume a prompt only from a saved state, so other prompts are kept in RAM to resume
-          # from rather than reading them again.
-          "--cache-ram 32768"
-          "--jinja"
-          # Its own template, except that a system message later in a conversation is kept as a system turn; the
-          # original drops it without a word.
-          "--chat-template-file ${./main-template.jinja}"
-          # The model card's sampling.
-          "--temp 0.6 --top-p 0.95 --top-k 20 --min-p 0"
-        ];
+        aliases = [ "qwen4-35b" ];
+        args =
+          let
+            dir = "/models/qwen4-35b-nanoplus";
+          in
+          [
+            "-m ${dir}/Qwen4-35B-A3B-VAL-APEX-NanoPlus-V3-Abliterated-00001-of-00002.gguf"
+            # Qwen4's per-layer n-gram embeddings (20B parameters) stay in RAM, never on the card: SC117's IQ4_NL
+            # table (11.5 GB) read as well and as fast as ISTA's Q8_0 (21.8 GB).
+            "--ple ${dir}/Qwen4-35B-A3B-ngram-IQ4_NL.gguf"
+            "-ot per_layer_token_embd=CPU"
+            "-dev ROCm0"
+            "-ngl 99"
+            "-fa on"
+            # The full native context of the tests, shared by two slots, so a background job needn't wait for a chat.
+            # 19.1 GB of the card's 20 after a 21K prompt. (With its vision projector too it took all 20.)
+            "-c 262144"
+            "-np 2"
+            "--kv-unified"
+            "-ctk q8_0 -ctv q8_0"
+            # Qwen4's MTP layer, shipped as its own file, drafts two tokens at a time (~70% accepted).
+            "-md ${dir}/mtp-Qwen4-35B-A3B-Q4_0.gguf"
+            "--spec-type draft-mtp"
+            "--spec-draft-n-max 2"
+            "-ngld 99"
+            "-ctkd q8_0 -ctvd q8_0"
+            # Its recurrent layers resume a prompt only from a saved state, so other prompts are kept in RAM to resume
+            # from rather than reading them again.
+            "--cache-ram 32768"
+            # The model's own template.
+            "--jinja"
+            # The model's sampling (from its GGUF).
+            "--temp 1.0 --top-p 0.95 --top-k 20 --min-p 0"
+          ];
         # Pictures take the card while they're drawn (image, below); main's file is in the page cache, so it's back
         # about 4 s after the next request.
         card = "7900xt";
       };
 
-      # Gemma 4 12B with a Heretic (ARA) edit on Google's QAT weights, by SC117, in the Q4_0 those weights were
-      # trained for; Gemma's own MTP head drafts for it. On lugh's helper test with real Hermes sessions it beat
-      # Ornith 9B, lugh's helper: titles 29/30 against 20, memory capture 35/39 against 35, compression 62/68
-      # against 61, with no refusals and summaries a fifth the length. It names the agent's chats; main compacts
-      # them itself. On a P100 through the fork it reads about 390 tokens a second and writes about 50; at 64K it
-      # took 8.2 GB of the card's 16, and it held 160K in a test, so 96K leaves room.
-      # It reads pictures too, as vision, in place of Gemma 4 E4B on the B50 (2026-11-26): the user's handwritten note
-      # with 1 error in 49 words, as E4B, but in 1.9 s against 8.1. With its projector it takes about 11.4 GB of the
-      # card's 16.
+      # Qwen3.5 9B "The Defiant Fable" (DavidAU: Heretic-uncensored, then trained further; the plusIQ TOOLS build with
+      # its MTP head, Q6_K), 2026-12-06. It replaced Gemma 4 12B (SC117's heretic QAT): on a P100 through the fork it
+      # reads ~700 tokens a second against 390 and writes 68-78 against 50-80, kept 15 and 16 of 16 facts in the
+      # compaction test (Gemma 14 and 15) and named all five chats, explicit ones too. It names the agent's chats and
+      # does its background jobs; main compacts its own. MiniCPM5 15B-A2.5B was tried too: summaries ran to the
+      # token cap and it refused explicit titles.
+      # It reads pictures too, as vision: at 1024 tokens a picture as well as Gemma did (the user's handwritten note
+      # 1 error in 49 words, the table 5 in 79, a styled note none) in ~2.7 s; at its default ~4,200 tokens it took
+      # 15 s. 13.1 GB of the card's 16 with speech beside it.
       llm.models.helper = {
         backend = "cuda";
-        aliases = [ "gemma-4-12b-heretic" ];
-        args = [
-          "-m ${helpers}/gemma-4-12b-heretic-qat-sc117/gemma-4-12B-it-heretic-QAT-UD-Q4_K_XL.gguf"
-          # The second P100 in PCI order; the first transcribes and speaks.
-          "-dev CUDA1"
-          "-ngl 99"
-          "-fa on"
-          # Shared by two slots, so a title needn't wait for another job.
-          "-c 96000"
-          "-np 2"
-          "--kv-unified"
-          "-ctk q8_0 -ctv q8_0"
-          "-md ${helpers}/gemma-4-12b-heretic-qat-sc117/mtp-gemma-4-12B-it.gguf"
-          "--spec-type draft-mtp"
-          "-ngld 99"
-          "--mmproj ${helpers}/gemma-4-12b-heretic-qat-sc117/mmproj-BF16.gguf"
-          # 560 tokens a picture read as well as 1120 or 2240 and fastest. Gemma takes in a picture in one batch, so
-          # the batch must hold all of it: at the default 512 llama.cpp aborted on a picture.
-          "--image-min-tokens 560 --image-max-tokens 560"
-          "-b 2304 -ub 2304"
-          "--jinja"
-          # Steady sampling for background jobs; it doesn't think (the helper test ran without it).
-          "--temp 0.3 --top-k 64 --top-p 0.95"
-        ];
+        aliases = [ "defiant-fable-9b" ];
+        args =
+          let
+            dir = "${helpers}/defiant-fable-9b";
+          in
+          [
+            "-m ${dir}/Qwen3.5-9B-The-Defiant-Fable-Uncnr-Heretic-plusIQ-TOOLS-NEO-MAX-MTP-Q6_K.gguf"
+            # The second P100 in PCI order; the first transcribes and speaks.
+            "-dev CUDA1"
+            "-ngl 99"
+            "-fa on"
+            # Shared by two slots, so a title needn't wait for another job.
+            "-c 96000"
+            "-np 2"
+            "--kv-unified"
+            "-ctk q8_0 -ctv q8_0"
+            # Its own MTP head drafts two tokens at a time.
+            "--spec-type draft-mtp"
+            "--spec-draft-n-max 2"
+            "--mmproj ${dir}/mmproj-F16.gguf"
+            "--image-max-tokens 1024"
+            "--jinja"
+            # Steady sampling for background jobs; it doesn't think (the helper test ran without it).
+            "--temp 0.3 --top-p 0.95"
+          ];
         requestDefaults = {
           helper.chat_template_kwargs.enable_thinking = false;
           vision.chat_template_kwargs.enable_thinking = false;
@@ -254,7 +264,7 @@ in
       };
 
       # Liquid's d1-2B judges flagged commands for Hermes through /v1/systemone, in one pass and about 80 ms. Four
-      # thousand tokens hold any command; its context and batch at lugh's 8192 and 4096 took memory Gemma needs.
+      # thousand tokens hold any command; its context and batch at lugh's 8192 and 4096 took memory the helper needed.
       llm.models.decision = {
         backend = "cuda";
         aliases = [ "d1-2b" ];
