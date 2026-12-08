@@ -3,7 +3,8 @@
 # dead code (deadnix). Entering the dev shell installs them; on tenjin direnv does that on `cd /Cosmos` (.envrc,
 # modules/features/deploy.nix). A misformatted file is formatted in place and the commit stops, to look and add again.
 # The same hooks run over the whole repo as `checks.<system>.pre-commit`, which is what CI runs, so the two can't
-# disagree. The shell also carries sops, for secrets/.
+# disagree. The shell also carries sops, for secrets/. A new worktree needs the dev shell entered once (`nix develop -c
+# true`, or direnv) before it can commit.
 { inputs, ... }:
 {
   imports = [ inputs.git-hooks.flakeModule ];
@@ -60,7 +61,15 @@
       # (SOPS_AGE_KEY_CMD, modules/desktop/1password.nix).
       devShells.default = pkgs.mkShellNoCC {
         packages = [ pkgs.sops ];
-        shellHook = config.pre-commit.installationScript;
+        # The installer points core.hooksPath at a path relative to the checkout it runs in, which means nothing in
+        # another worktree, so commits there skipped every hook without a word. An absolute path makes them run in
+        # every worktree, or refuse to commit (no .pre-commit-config.yaml) until the dev shell has been entered there.
+        shellHook = ''
+          ${config.pre-commit.installationScript}
+          if ${lib.getExe pkgs.git} rev-parse --git-dir >/dev/null 2>&1; then
+            ${lib.getExe pkgs.git} config --local core.hooksPath "$(${lib.getExe pkgs.git} rev-parse --path-format=absolute --git-common-dir)/hooks"
+          fi
+        '';
       };
     };
 }
