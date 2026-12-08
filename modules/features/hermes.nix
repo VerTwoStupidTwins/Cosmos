@@ -211,6 +211,15 @@ in
           cp -r ${anthropic}/skills/frontend-design $out/skills/
         '';
       designsDir = "${cfg.stateDir}/designs";
+
+      # Hermes' own account on Forgejo (forgejo.nix, on this host too), so the pull requests it opens are its own and
+      # main's protection can keep it off main. Only Pocket ID signs in to Forgejo's web pages, so the account never
+      # signs in there; it works through its token, which forgejo-hermes-account makes once and keeps here, readable by
+      # Forgejo and Hermes only. To replace it: delete the token in Forgejo and the file here, then restart that unit.
+      forgejo = config.services.forgejo;
+      forgejoAccount = "hermes";
+      forgejoTokenDir = "/var/lib/hermes-forgejo";
+      forgejoToken = "${forgejoTokenDir}/token";
       # OpenTelemetry for every turn: model and API calls (tokens, cost, timing), tools, approvals and subagents, as
       # traces to Tempo and metrics to Prometheus on this host (observability.nix). Its Python needs come from Hermes'
       # own otlp group (extraDependencyGroups below); the gRPC exporter and PyYAML are dropped from its list, since it
@@ -287,13 +296,9 @@ in
           owner = "hermes";
           mode = "0400";
         };
-        # Grafana (a Viewer service account, mcp-hermes) and Forgejo (a read token) for their MCP servers.
+        # Grafana (a Viewer service account, mcp-hermes) for its MCP server. Forgejo's token is Hermes' own account's
+        # (forgejoToken, above), not a secret here.
         grafana-mcp-token = {
-          sopsFile = ../../secrets/${config.networking.hostName}.yaml;
-          owner = "hermes";
-          mode = "0400";
-        };
-        forgejo-read-token = {
           sopsFile = ../../secrets/${config.networking.hostName}.yaml;
           owner = "hermes";
           mode = "0400";
@@ -378,6 +383,8 @@ in
       # fails every cron job. The module makes the home 2770 at boot (tmpfiles) and on every switch (activation), so
       # both are overridden: tmpfiles keeps the first line for a path, and this script runs after the module's.
       systemd.tmpfiles.rules = lib.mkBefore [
+        # Forgejo writes Hermes' token here, and the setgid bit gives the file Hermes' group.
+        "d ${forgejoTokenDir} 2750 ${forgejo.user} hermes - -"
         "d ${hermesHome} 2750 hermes hermes - -"
         # Design subagents' mock-ups and screenshots.
         "d ${designsDir} 2750 hermes hermes - -"
@@ -402,14 +409,75 @@ in
       # The repo carries no skills: they're Hermes' own, kept in its state and changed only by Hermes or the owner.
       # Conversations start with memory's core block, so Hermes waits for the memory service.
       systemd.services = {
+        # The forgejo MCP server reads Hermes' Forgejo token as it starts.
         hermes-agent = {
           preStart = lib.mkAfter unlockSkills;
-          after = [ "memory.service" ];
-          wants = [ "memory.service" ];
+          after = [
+            "memory.service"
+            "forgejo-hermes-account.service"
+          ];
+          wants = [
+            "memory.service"
+            "forgejo-hermes-account.service"
+          ];
         };
         hermes-backend = {
-          after = [ "memory.service" ];
-          wants = [ "memory.service" ];
+          after = [
+            "memory.service"
+            "forgejo-hermes-account.service"
+          ];
+          wants = [
+            "memory.service"
+            "forgejo-hermes-account.service"
+          ];
+        };
+
+        # Hermes' Forgejo account and its token (forgejoToken), made with Forgejo's own admin commands once Forgejo has
+        # started, the way forgejo-setup makes the sign-in source. Each is made only when it's missing. The token may
+        # push and open pull requests on repos the account collaborates on (the owner adds it to Cosmos with Write),
+        # and main's branch protection keeps it to other branches.
+        forgejo-hermes-account = {
+          description = "Hermes' account and token on Forgejo";
+          after = [ "forgejo.service" ];
+          requires = [ "forgejo.service" ];
+          wantedBy = [ "forgejo.service" ];
+          partOf = [ "forgejo.service" ];
+          startLimitIntervalSec = 0;
+          environment = {
+            inherit (config.systemd.services.forgejo.environment)
+              USER
+              HOME
+              FORGEJO_WORK_DIR
+              FORGEJO_CUSTOM
+              ;
+          };
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            Restart = "on-failure";
+            RestartSec = 15;
+            User = forgejo.user;
+            Group = forgejo.group;
+            WorkingDirectory = forgejo.stateDir;
+            UMask = "0027";
+          };
+          script =
+            let
+              exe = lib.getExe forgejo.package;
+            in
+            ''
+              set -euo pipefail
+              if ! ${exe} admin user list | ${lib.getExe pkgs.gawk} '$2 == "${forgejoAccount}" { found = 1 } END { exit !found }'; then
+                ${exe} admin user create --username ${forgejoAccount} --fullname Hermes \
+                  --email ${forgejoAccount}@git.gatica.one --random-password --must-change-password=false
+              fi
+              if [ ! -s ${forgejoToken} ]; then
+                ${exe} admin user generate-access-token --username ${forgejoAccount} \
+                  --token-name "hermes-$(date +%F)" --scopes write:repository,write:issue,read:user --raw \
+                  > ${forgejoToken}.new
+                mv ${forgejoToken}.new ${forgejoToken}
+              fi
+            '';
         };
       }
       # Each vault tool (vaultTools): one instance per connection, talking MCP over the socket, as hermes but able to
@@ -515,8 +583,8 @@ in
         };
         # From nixpkgs, for every model Hermes uses (Claude's research and design subagents get them too, through Hermes).
         # Tool Search keeps their tools out of the prompt until one is needed. NixOS packages and options; Grafana's
-        # metrics, logs, traces and dashboards, reading only; the repos, issues and CI on git.gatica.one, with a read
-        # token; and current library docs (context7: Upstash's service, so what's looked up leaves the house).
+        # metrics, logs, traces and dashboards, reading only; the repos, issues, pull requests and CI on git.gatica.one,
+        # as Hermes' own account (forgejoToken), which can't touch main; and current library docs (context7: Upstash's service, so what's looked up leaves the house).
         mcpServers.nixos.command = lib.getExe pkgs.mcp-nixos;
         mcpServers.grafana = {
           command = lib.getExe pkgs.mcp-grafana;
@@ -532,7 +600,7 @@ in
         # It takes its token only from the environment or its arguments.
         mcpServers.forgejo.command = toString (
           pkgs.writeShellScript "forgejo-mcp" ''
-            FORGEJO_ACCESS_TOKEN=$(cat ${config.sops.secrets.forgejo-read-token.path}) \
+            FORGEJO_ACCESS_TOKEN=$(cat ${forgejoToken}) \
               FORGEJO_URL=https://git.gatica.one exec ${lib.getExe pkgs.forgejo-mcp}
           ''
         );
