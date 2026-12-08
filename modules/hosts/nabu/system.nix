@@ -61,9 +61,10 @@ in
     # The 1200 W supply also feeds a 140 W Xeon. Stock, the cards alone would draw about 830 W, with the 7900 XT
     # spiking above that; these keep them near 690 W. Inference is mostly limited by memory bandwidth, so the
     # P100s lose little at 200 W.
-    # By PCI address, which moves when a card is added or removed (the B50 leaving renumbered the others, 2026-12-03).
+    # By PCI address, which moves when a card is added or moved (the B50 leaving renumbered the others, 2026-12-03; the
+    # P100s moved to x16 slots behind the second PLX switch, on risers, 2026-12-07).
     gpu.nvidia.powerLimits = {
-      "0000:1c:00.0" = 200; # P100, of 125-250 W
+      "0000:67:00.0" = 200; # P100, of 125-250 W
       "0000:68:00.0" = 200; # P100
     };
     gpu.amd.powerLimits."0000:1b:00.0" = 231; # RX 7900 XT, its minimum (stock 257 W)
@@ -71,7 +72,8 @@ in
     # The board's fan headers and temperatures, from its Nuvoton NCT6796D, which nothing loads on its own.
     boot.kernelModules = [ "nct6775" ];
 
-    # The server fan on the P100s' shared shroud, an Arctic S12038-8K (800-8,000 rpm) on header 3. By ear: 1,100
+    # The server fan on the P100s' shared shroud, an Arctic S12038-8K (800-8,000 rpm) on header 1 (CHA_FAN1; on
+    # header 3 until the cards moved, 2026-12-07). By ear: 1,100
     # rpm goes unnoticed, 1,400 is audible, 1,700 noticeable but fine under load, 2,400 the most for everyday use.
     # It idles at 1,100, holds the hotter card at 72 °C within 2,400 rpm, goes past that from 77 °C and runs flat
     # out from 78 °C; the cards slow down at 82. At full speed it draws 2.2 A (3.2 A peak), more than the header's
@@ -79,7 +81,7 @@ in
     # the header only setting its speed.
     gpu.nvidia.boardFan = {
       chip = "nct6796";
-      header = 3;
+      header = 1;
       minRpm = 1100;
       quietRpm = 2400;
       quietTemp = 77;
