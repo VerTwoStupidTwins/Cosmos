@@ -18,11 +18,16 @@ let
   # An encode must also come out at most this share of the original's size, or it isn't worth the second generation.
   maxRatio = "0.90";
   uid = 2703;
+  # When it runs: every day except the evening's viewing hours (03:00-07:00 until 2026-12-08, too slow: ~15 files a night).
+  start = "01:00";
+  stop = "17:00";
+  hours = 16;
 in
 {
-  # The library re-encoded to AV1 on nisaba's B50, overnight: every player in the house decodes AV1, so the files shrink
-  # by about half and still play directly at half the bitrate. One file at a time from 03:00, stopping itself at 07:00
-  # (late movies on days off before, the owner's work day after); an interrupted file is simply done again the next night.
+  # The library re-encoded to AV1 on nisaba's B50, outside the evening: every player in the house decodes AV1, so the files
+  # shrink by about half and still play directly at half the bitrate. One file at a time from ${start}, stopping itself at
+  # ${stop} for the evening's viewing; an interrupted file is simply done again the next day. The card also transcodes for
+  # Jellyfin, which it shares with this job during the day.
   #
   # Each file: skipped if it's AV1 already, changed in the last hour (still being imported) or handled before. Otherwise
   # encoded on the card (video only; audio, subtitles and the rest copied), then kept only if it's as long as the
@@ -32,7 +37,7 @@ in
   # fails at every quality, comes out too big or the wrong length is noted and left alone.
   #
   # The journal has a line per file (journalctl -u media-av1); Prometheus has the totals (av1_*). By hand:
-  # systemctl start media-av1 runs it now, for up to four hours.
+  # systemctl start media-av1 runs it now, until ${stop} (four hours, started in the evening).
   flake.modules.nixos.media-av1 =
     { pkgs, ... }:
     let
@@ -54,9 +59,9 @@ in
           metrics=${state}/metrics
           gpu=/dev/dri/renderD128
           libs=(${toString libraries})
-          # Stops by itself at 07:00 (or four hours on, started by hand later in the day), between files or by cutting
+          # Stops by itself at ${stop} (or four hours on, started by hand in the evening), between files or by cutting
           # the encode short: a clean exit, not a failed unit.
-          deadline=$(date -d 07:00 +%s)
+          deadline=$(date -d ${stop} +%s)
           [ "$deadline" -gt "$(date +%s)" ] || deadline=$(( $(date +%s) + 4 * 3600 ))
           left() { echo $(( deadline - $(date +%s) )); }
           mkdir -p "$work" "$metrics"
@@ -214,8 +219,8 @@ in
           StateDirectory = "media-av1";
           StateDirectoryMode = "0755";
           ExecStart = "${encode}/bin/media-av1";
-          # It stops itself at 07:00; this is only the backstop. The original is only touched once an encode has passed.
-          RuntimeMaxSec = "4h 15min";
+          # It stops itself at ${stop}; this is only the backstop. The original is only touched once an encode has passed.
+          RuntimeMaxSec = "${toString hours}h 15min";
           # Behind everything else for the CPU and disks (the VMAF check is on the CPU).
           Nice = 15;
           IOSchedulingClass = "idle";
@@ -223,7 +228,7 @@ in
       };
       systemd.timers.media-av1 = {
         wantedBy = [ "timers.target" ];
-        timerConfig.OnCalendar = "*-*-* 03:00:00";
+        timerConfig.OnCalendar = "*-*-* ${start}:00";
       };
 
       services.prometheus.exporters.node.extraFlags = [
@@ -234,7 +239,7 @@ in
 
       topology.self.services.media-av1 = {
         name = "AV1 encoding";
-        info = "The library re-encoded to AV1 on the B50, 03:00 to 07:00";
+        info = "The library re-encoded to AV1 on the B50, ${start} to ${stop}";
       };
     };
 }
