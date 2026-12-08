@@ -6,3 +6,6 @@ __pycache__/
 # The dev shell (direnv, nix-direnv) and the Git hooks it installs.
 .direnv/
 .pre-commit-config.yaml
+
+# Worktrees for agents' branches (AGENTS.md).
+.worktrees/
