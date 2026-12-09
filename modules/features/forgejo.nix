@@ -220,7 +220,7 @@
           gnugrep
           gnused
           jq
-          nix
+          config.nix.package
           nodejs
           openssh
           xz
