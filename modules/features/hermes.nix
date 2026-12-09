@@ -275,6 +275,59 @@ in
         fi
       '';
 
+      # The code profile: a second Hermes profile, served by the same gateway (Hermes multiplexes every profile in
+      # profiles/), that changes the Cosmos repo in its own clone and opens pull requests (the repo's AGENTS.md says
+      # how). The everyday profile hands it work through the code route (research-routing), and Desktop can open it
+      # directly. It shares memory (our provider), the Claude login and the MCP servers, but not the vault, art and
+      # figure tools, which coding has no use for. Its skills, sessions and state are its own, kept by Hermes.
+      codeProfile = "code";
+      codeHome = "${hermesHome}/profiles/${codeProfile}";
+      cosmosClone = "${cfg.workingDirectory}/Cosmos";
+      codeSettings = lib.recursiveUpdate cfg.settings {
+        # Its terminal starts in the clone, which also makes the clone a trusted workspace, so rust-analyzer and the
+        # other language servers that run project code check each edit there.
+        terminal.cwd = cosmosClone;
+        lsp.trusted_workspaces = [ cosmosClone ];
+        # /rollback, from snapshots taken before each edit and destructive command.
+        checkpoints.enabled = true;
+        mcp_servers =
+          lib.genAttrs
+            [
+              "notes"
+              "inbox"
+              "filing"
+              "wiki"
+              "campaign_research"
+              "campaigns"
+              "campaign_inbox"
+              "figures"
+              "campaign_figures"
+              "art"
+            ]
+            (_: {
+              enabled = false;
+            });
+        plugins.enabled = lib.remove "obsidian" cfg.settings.plugins.enabled;
+        # Its own subagents, for bounded pieces of a change, run on lugh's coding model (Ornith on the B580, two at
+        # once; stopped while Wolf streams), next to the clone. Planning stays on Claude; it never hands work to
+        # itself.
+        delegation = {
+          model = "coder";
+          base_url = "http://127.0.0.1:8080/v1";
+          api_key = modelKey;
+          backends.research-routing.code_profile = null;
+        };
+      };
+      # Hermes' own merge (Nix's keys win, keys Hermes wrote are kept), as for the default profile's config.yaml.
+      configMerge = import "${inputs.hermes-agent}/nix/configMergeScript.nix" { inherit pkgs; };
+
+      # Git asks this for the clone's credentials: Hermes' Forgejo account and its token.
+      forgejoCredentials = pkgs.writeShellScript "forgejo-credentials" ''
+        [ "$1" = get ] || exit 0
+        echo username=${forgejoAccount}
+        echo "password=$(cat ${forgejoToken})"
+      '';
+
     in
     {
       imports = [ inputs.hermes-agent.nixosModules.default ];
@@ -403,6 +456,21 @@ in
         chown -R hermes:hermes ${claudePluginDir}
         ln -sfn ${obsidianPlugin} ${hermesHome}/plugins/obsidian
         ln -sfn ${designSkillsPlugin} ${hermesHome}/plugins/design-skills
+
+        # The code profile (codeSettings), refreshed on every boot and switch: its config merged like the default's,
+        # and the default's .env, SOUL.md and plugins copied over, since Hermes reads them per profile and the
+        # plugins' links into the Nix store would otherwise go stale. Writing config.yaml is what makes the folder
+        # a profile, the first time.
+        install -d -o hermes -g hermes -m 2770 ${codeHome}
+        ${configMerge} ${pkgs.writeText "code-config.json" (builtins.toJSON codeSettings)} ${codeHome}/config.yaml
+        chown hermes:hermes ${codeHome}/config.yaml
+        chmod 0660 ${codeHome}/config.yaml
+        install -o hermes -g hermes -m 0600 ${hermesHome}/.env ${codeHome}/.env
+        install -o hermes -g hermes -m 0640 ${hermesHome}/SOUL.md ${codeHome}/SOUL.md
+        rm -rf ${codeHome}/plugins
+        cp -a ${hermesHome}/plugins ${codeHome}/plugins
+        rm -f ${codeHome}/plugins/obsidian
+        chown -hR hermes:hermes ${codeHome}/plugins
       '';
 
       # Hermes copies new bundled skills as it starts, so each start also unlocks the ones the previous start copied.
@@ -430,6 +498,48 @@ in
             "memory.service"
             "forgejo-hermes-account.service"
           ];
+        };
+
+        # The code profile's clone of Cosmos (cosmosClone), over HTTPS as Hermes' Forgejo account, committing as
+        # Hermes, unsigned (main doesn't require signatures; Hermes never pushes to it). Made once, then left to
+        # Hermes; the dev shell installs the Git hooks. It retries until the account is a collaborator on the repo.
+        hermes-cosmos-clone = {
+          description = "Hermes' clone of the Cosmos repo";
+          after = [
+            "forgejo-hermes-account.service"
+            "network-online.target"
+          ];
+          wants = [
+            "forgejo-hermes-account.service"
+            "network-online.target"
+          ];
+          wantedBy = [ "multi-user.target" ];
+          startLimitIntervalSec = 0;
+          path = [
+            pkgs.git
+            config.nix.package
+          ];
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            Restart = "on-failure";
+            RestartSec = 60;
+            User = "hermes";
+            Group = "hermes";
+          };
+          script = ''
+            set -euo pipefail
+            if [ ! -d ${cosmosClone}/.git ]; then
+              git -c credential.helper=${forgejoCredentials} clone https://git.gatica.one/twins/Cosmos.git ${cosmosClone}
+            fi
+            cd ${cosmosClone}
+            git config credential.helper ${forgejoCredentials}
+            git config user.name Hermes
+            git config user.email ${forgejoAccount}@git.gatica.one
+            git config commit.gpgsign false
+            git config tag.gpgsign false
+            nix develop --command true || echo "The dev shell didn't load, so the Git hooks aren't installed" >&2
+          '';
         };
 
         # Hermes' Forgejo account and its token (forgejoToken), made with Forgejo's own admin commands once Forgejo has
@@ -557,6 +667,18 @@ in
         environmentFiles = [ config.sops.templates."hermes.env".path ];
 
         extraPackages = [
+          # The code profile's tools for the Cosmos repo: Git, and the language servers whose diagnostics Hermes
+          # adds to each edit (nixd for Nix, rust-analyzer with the Rust toolchain for agent-tools/, ty for the
+          # Python plugins, shellcheck for scripts).
+          pkgs.git
+          pkgs.nixd
+          pkgs.rust-analyzer
+          pkgs.cargo
+          pkgs.rustc
+          pkgs.rustfmt
+          pkgs.clippy
+          pkgs.ty
+          pkgs.shellcheck
           # Converts audio for voice messages.
           pkgs.ffmpeg-headless
           # The Claude plugin sends every request through the official CLI, which holds the login. Log in once as
@@ -692,6 +814,11 @@ in
               # UI design, on the strongest model, with the design skills and the browser to look at its work.
               design_model = "opus";
               designs_dir = designsDir;
+              # Planning a change to Cosmos before it's made. The repo is public, so Claude may read it.
+              plan_model = "opus";
+              # Changes to Cosmos, made by a subagent running as the code profile, in its clone.
+              code_profile = codeProfile;
+              repo = cosmosClone;
             };
           };
 

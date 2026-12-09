@@ -1,4 +1,4 @@
-"""Sends research and UI design subagents to Claude and keeps every other subagent local.
+"""Sends research, design and planning subagents to Claude, coding to the code profile, and keeps every other subagent local.
 
 Hermes' default delegation strategy gives every subagent the same model. This one adds a
 `route` choice to each delegate_task task:
@@ -7,16 +7,23 @@ Hermes' default delegation strategy gives every subagent the same model. This on
   research       Claude's everyday research model
   deep-research  Claude's strongest model, only when the owner asks for a deep dive
   design         Claude's strongest model, for designing a user interface (with the design skills)
+  plan           Claude's strongest model, for planning a change to the Cosmos repo before it is made
+  code           a subagent running as the code profile, which changes the Cosmos repo in its own clone
+                 and opens a pull request
 
 Settings, under delegation.backends.research-routing:
-  model:       the Claude model alias for research (default "sonnet")
-  deep_model:  the Claude model alias for deep research (default "opus")
+  model:        the Claude model alias for research (default "sonnet")
+  deep_model:   the Claude model alias for deep research (default "opus")
   design_model: the Claude model alias for UI design (default "opus")
-  designs_dir: where design subagents keep their mock-ups and screenshots
-  provider:    the Claude provider's ID (default the subscription plugin's)
+  designs_dir:  where design subagents keep their mock-ups and screenshots
+  plan_model:   the Claude model alias for planning; without it there is no plan route
+  code_profile: the Hermes profile coding subagents run as; without it there is no code route
+                (the code profile itself leaves it unset, so it never hands work to itself)
+  repo:         the code profile's clone of Cosmos, for the guidance
+  provider:     the Claude provider's ID (default the subscription plugin's)
 """
 
-from agent.delegation_provider import DelegationProvider
+from agent.delegation_provider import DelegationProvider, DelegationRouteError
 
 CLAUDE_PROVIDER = "claude-subscription-directsdk-experimental"
 TIERS = {
@@ -24,21 +31,26 @@ TIERS = {
     "research": ("model", "sonnet", "Claude research"),
     "deep-research": ("deep_model", "opus", "Claude deep research"),
     "design": ("design_model", "opus", "Claude design"),
+    "plan": ("plan_model", None, "Claude planning"),
 }
 
-ROUTE_PARAMETER = {
-    "type": "string",
-    "enum": ["local", *TIERS],
-    "description": (
-        "Which model runs this subagent. 'research' is for research only: gathering and "
-        "comparing information from many web sources, checking claims, or writing a sourced "
-        "report. 'deep-research' uses a stronger, costlier model and is only for when the user "
-        "explicitly asks for a deep dive or an in-depth, thorough investigation. 'design' is for designing "
-        "or redesigning a user interface (an app, page, dashboard, panel or desktop element): it returns "
-        "rendered mock-ups and a spec, not finished code. Everything else, "
-        "including coding, file work, system tasks and images, uses 'local'. Defaults to 'local'."
-    ),
-}
+ROUTE_DESCRIPTION = (
+    "Which model runs this subagent. 'research' is for research only: gathering and "
+    "comparing information from many web sources, checking claims, or writing a sourced "
+    "report. 'deep-research' uses a stronger, costlier model and is only for when the user "
+    "explicitly asks for a deep dive or an in-depth, thorough investigation. 'design' is for designing "
+    "or redesigning a user interface (an app, page, dashboard, panel or desktop element): it returns "
+    "rendered mock-ups and a spec, not finished code."
+)
+PLAN_DESCRIPTION = (
+    " 'plan' is for planning a change to the homelab's configuration (the Cosmos repo) that is more than a "
+    "small edit: it reads the repo and returns a plan, and changes nothing."
+)
+CODE_DESCRIPTION = (
+    " 'code' is for changing the homelab's configuration or code (the Cosmos repo): it makes the change on a "
+    "branch and opens a pull request."
+)
+LOCAL_DESCRIPTION = " Everything else, including file work, system tasks and images, uses 'local'. Defaults to 'local'."
 
 GUIDANCE = (
     "Set route='research' on a task only when it is research, and route='deep-research' only "
@@ -70,6 +82,25 @@ DESIGN_GUIDANCE = (
     "private content apply as for research."
 )
 
+PLAN_GUIDANCE = (
+    " Set route='plan' before a change to the Cosmos repo that touches more than one or two files, adds a "
+    "service, or where the right approach isn't obvious. Give it the request in the user's words, what you "
+    "already found, and the repo's path ({repo}); tell it to read AGENTS.md there first, to change nothing, and "
+    "to return a plan: the files to change and how, how to check the change, and what the owner has to do by "
+    "hand. The repo is public, so the plan route may read it, but never send it secrets, the owner's notes or "
+    "memories. If it fails, for example at a usage limit, plan the change yourself."
+)
+
+CODE_GUIDANCE = (
+    " Set route='code' when the user asks for a change to the homelab's configuration or code: a new service, "
+    "a setting, an update, or a fix whose cause is in the config. The subagent works in its own clone of the "
+    "Cosmos repo ({repo}), makes the change on a branch and opens a pull request "
+    "on git.gatica.one; it never deploys, and it can't read or add secrets. Put everything it needs in the task: "
+    "the user's request in their words, what you found while diagnosing (logs, metrics, the cause), and the plan "
+    "if a plan subagent made one. Tell it to read AGENTS.md in the repo before anything else (it says how to work "
+    "there), and to return the pull request's link, which hosts it affects, and what the owner must do by hand. Pass all of that on to the user: they review and merge the pull request, then deploy."
+)
+
 
 class ResearchRoutingProvider(DelegationProvider):
     @property
@@ -82,22 +113,54 @@ class ResearchRoutingProvider(DelegationProvider):
 
     @property
     def summary(self) -> str:
-        return "Research and UI design subagents run on Claude, deep dives and design on its strongest model; every other subagent stays local."
+        return (
+            "Research, UI design and planning subagents run on Claude, coding subagents as the code profile; "
+            "every other subagent stays local."
+        )
+
+    def _routes(self, config):
+        settings = self.settings(config)
+        routes = ["local", "research", "deep-research", "design"]
+        if settings.get("plan_model"):
+            routes.append("plan")
+        if settings.get("code_profile"):
+            routes.append("code")
+        return routes
 
     def task_parameters(self, config):
-        return {"route": ROUTE_PARAMETER}
+        routes = self._routes(config)
+        description = ROUTE_DESCRIPTION
+        if "plan" in routes:
+            description += PLAN_DESCRIPTION
+        if "code" in routes:
+            description += CODE_DESCRIPTION
+        description += LOCAL_DESCRIPTION
+        return {"route": {"type": "string", "enum": routes, "description": description}}
 
     def description(self, config):
-        designs = str(self.settings(config).get("designs_dir") or "~/designs")
-        return GUIDANCE + DESIGN_GUIDANCE.format(dir=designs)
+        settings = self.settings(config)
+        routes = self._routes(config)
+        designs = str(settings.get("designs_dir") or "~/designs")
+        repo = str(settings.get("repo") or "the code profile's clone")
+        text = GUIDANCE + DESIGN_GUIDANCE.format(dir=designs)
+        if "plan" in routes:
+            text += PLAN_GUIDANCE.format(repo=repo)
+        if "code" in routes:
+            text += CODE_GUIDANCE.format(repo=repo)
+        return text
 
     def route_task(self, task, config):
-        tier = TIERS.get(task.get("route"))
+        route = task.get("route") or "local"
+        settings = self.settings(config)
+        if route not in self._routes(config):
+            raise DelegationRouteError(f"There is no '{route}' route here; use one of {self._routes(config)}.")
+        if route == "code":
+            return {"profile": str(settings["code_profile"]), "label": "Cosmos coding"}
+        tier = TIERS.get(route)
         if tier is None:
             # The same route Hermes' default strategy takes.
             return {k: v for k, v in config.items() if k != "service_tier"}
         setting, default_model, label = tier
-        settings = self.settings(config)
         return {
             "provider": str(settings.get("provider") or CLAUDE_PROVIDER),
             "model": str(settings.get(setting) or default_model),
