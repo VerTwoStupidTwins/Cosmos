@@ -460,8 +460,10 @@ in
         # The code profile (codeSettings), refreshed on every boot and switch: its config merged like the default's,
         # and the default's .env, SOUL.md and plugins copied over, since Hermes reads them per profile and the
         # plugins' links into the Nix store would otherwise go stale. Writing config.yaml is what makes the folder
-        # a profile, the first time.
-        install -d -o hermes -g hermes -m 2770 ${codeHome}
+        # a profile, the first time. Its home is kept out of the group's reach like the default's (2750): Hermes counts
+        # a group-writable home as unsafe and won't relay Desktop's or the dashboard's chats to its gateway.
+        install -d -o hermes -g hermes -m 2750 ${codeHome}
+        chmod 2750 ${codeHome}
         ${configMerge} ${pkgs.writeText "code-config.json" (builtins.toJSON codeSettings)} ${codeHome}/config.yaml
         chown hermes:hermes ${codeHome}/config.yaml
         chmod 0660 ${codeHome}/config.yaml
