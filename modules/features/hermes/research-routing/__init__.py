@@ -89,10 +89,14 @@ DESIGN_GUIDANCE = (
 PLAN_GUIDANCE = (
     " Set route='plan' before a change to the Cosmos repo that touches more than one or two files, adds a "
     "service, or where the right approach isn't obvious. Give it the request in the user's words, what you "
-    "already found, and the repo's path ({repo}); tell it to read AGENTS.md there first, to change nothing, and "
-    "to return a plan: the files to change and how, how to check the change, and what the owner has to do by "
-    "hand. The repo is public, so the plan route may read it, but never send it secrets, the owner's notes or "
-    "memories. If it fails, for example at a usage limit, plan the change yourself."
+    "already found, and the repo's path ({repo}); tell it to read AGENTS.md there first and to change nothing "
+    "in the repo. It designs the change and writes it as a diff against origin/main, trying it in a scratch "
+    "copy and checking it only by evaluating each affected host (nix eval of toplevel.drvPath, about a minute "
+    "each): no full builds, since CI builds every host on the pull request. It returns the decisions and why, "
+    "the whole diff inline in its reply (not as a file: scratch files are deleted after a day), how it was "
+    "checked, and what the owner has to do by hand. The repo is public, so the plan route may read it, but "
+    "never send it secrets, the owner's notes or memories. If it fails, for example at a usage limit, plan "
+    "the change yourself."
 )
 
 CODE_GUIDANCE = (
@@ -100,9 +104,14 @@ CODE_GUIDANCE = (
     "a setting, an update, or a fix whose cause is in the config. The subagent works in its own clone of the "
     "Cosmos repo ({repo}), makes the change on a branch and opens a pull request "
     "on git.gatica.one; it never deploys, and it can't read or add secrets. Put everything it needs in the task: "
-    "the user's request in their words, what you found while diagnosing (logs, metrics, the cause), and the plan "
-    "if a plan subagent made one. Tell it to read AGENTS.md in the repo before anything else (it says how to work "
-    "there), and to return the pull request's link, which hosts it affects, and what the owner must do by hand. Pass all of that on to the user: they review and merge the pull request, then deploy."
+    "the user's request in their words, what you found while diagnosing (logs, metrics, the cause), and, when a "
+    "plan subagent made one, its whole plan with the diff verbatim. With a diff, its job is short: apply it on "
+    "a new branch, adapt only where the files have moved on, evaluate the affected hosts, commit with the "
+    "plan's reasons in the message, push, open the pull request, and fix the branch if CI fails; it doesn't "
+    "redesign the change. Tell it to read AGENTS.md in the repo before anything else (it says how to work "
+    "there), and to return the pull request's link, which hosts it affects, and what the owner must do by "
+    "hand. Pass all of that on to the user: they review and merge the pull request, then deploy. Let it "
+    "finish rather than doing its work yourself; if it fails, continue it with what went wrong."
 )
 
 
