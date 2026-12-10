@@ -109,6 +109,44 @@ in
             }
             external_labels = { host = "${config.networking.hostName}" }
           }
+
+          // Nix's OpenTelemetry traces (modules/base/determinate.nix), from the daemon and the CLI, to Tempo on
+          // ${collector}. On loopback only, and on 4319 since lugh's Tempo holds 4318 there. Nix doesn't name the host
+          // it ran on, so each trace gets host.name here. Every trace is kept (no sampling).
+          otelcol.receiver.otlp "nix" {
+            http {
+              endpoint = "127.0.0.1:4319"
+            }
+
+            output {
+              traces = [otelcol.processor.transform.host.input]
+            }
+          }
+
+          otelcol.processor.transform "host" {
+            error_mode = "ignore"
+
+            trace_statements {
+              context    = "resource"
+              statements = [`set(attributes["host.name"], "${config.networking.hostName}")`]
+            }
+
+            output {
+              traces = [otelcol.processor.batch.nix.input]
+            }
+          }
+
+          otelcol.processor.batch "nix" {
+            output {
+              traces = [otelcol.exporter.otlphttp.lugh.input]
+            }
+          }
+
+          otelcol.exporter.otlphttp "lugh" {
+            client {
+              endpoint = "http://${collector}:4318"
+            }
+          }
         '';
 
         # eBPF profiling needs root: loading BPF programs, perf events, and reading every process's memory maps.

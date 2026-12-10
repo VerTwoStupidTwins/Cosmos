@@ -225,8 +225,9 @@ in
         ports = [
           "3100"
           "4040"
+          "4318"
         ];
-        why = "Alloy pushes journals to Loki and CPU profiles to Pyroscope on lugh (observed.nix)";
+        why = "Alloy pushes journals to Loki, CPU profiles to Pyroscope and Nix's traces to Tempo on lugh (observed.nix)";
       };
       CosmosModels = {
         from = [ "CosmosInfra" ];

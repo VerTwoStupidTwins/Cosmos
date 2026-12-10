@@ -207,6 +207,16 @@ in
               hash = "sha256-5Y3cXcU11MkB+U2pZIvD49Wue2946Y4YW86LKJlhzqM=";
             };
           }
+          # Determinate's Nix dashboard (commands, cache hits, failures, build time), TraceQL on the Tempo data source
+          # (uid tempo). From github.com/DeterminateSystems/determinate-nix-opentelemetry-grafana-example,
+          # config/grafana/provisioning/dashboards/nix.json, at main of 2026-12-03.
+          {
+            name = "determinate-nix.json";
+            path = pkgs.fetchurl {
+              url = "https://raw.githubusercontent.com/DeterminateSystems/determinate-nix-opentelemetry-grafana-example/d6bad2dd6ae2965157e79c6fd19e29e0a97e9f2e/config/grafana/provisioning/dashboards/nix.json";
+              hash = "sha256-4sQAr8RSUGLId6j2diUtKS9aCIPN8UxPukIpJhoKpvs=";
+            };
+          }
           {
             name = "nvidia-gpu.json";
             path = pkgs.fetchurl {
@@ -414,7 +424,7 @@ in
       };
 
       # Traces: each turn of an agent as one tree of model calls, tools, approvals and subagents (Hermes, hermes.nix),
-      # pushed over OTLP/HTTP on loopback. Grafana shows them (Explore → Tempo). Single binary on the local disk, kept 30
+      # pushed over OTLP/HTTP on loopback, and every host's Nix commands, builds and substitutions, through its Alloy. Grafana shows them (Explore → Tempo). Single binary on the local disk, kept 30
       # days; no usage reports to Grafana Labs.
       services.tempo = {
         enable = true;
@@ -433,7 +443,9 @@ in
             distributor = {
               # The default 2 KB would cut prompts and replies mid-way.
               max_attribute_bytes = 131072;
-              receivers.otlp.protocols.http.endpoint = "127.0.0.1:${toString ports.tempoOtlp}";
+              # Every address: Hermes posts on loopback, every watched host's Alloy over NetBird (Nix's traces,
+              # observed.nix). The firewall opens it on nb-wt0 only, as for Loki and Pyroscope.
+              receivers.otlp.protocols.http.endpoint = "0.0.0.0:${toString ports.tempoOtlp}";
             };
             storage.trace = {
               backend = "local";
@@ -454,6 +466,7 @@ in
       networking.firewall.interfaces."nb-wt0".allowedTCPPorts = [
         ports.loki
         ports.pyroscope
+        ports.tempoOtlp
       ];
 
       sops.secrets = {
