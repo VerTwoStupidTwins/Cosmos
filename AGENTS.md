@@ -87,9 +87,11 @@ asks it to. A commit on main pushes itself to Forgejo (a post-commit hook).
 - Messages: a subject in the form `Area: what changes`, in plain words, sentence case, no full stop, for example
   `nabu: Qwen4 35B as main, Defiant Fable 9B as helper and vision`. Then a body, wrapped at about 80 characters, that
   says why: what was measured or tried, and what the owner still has to do.
-- Authorship: Hermes commits as itself (its own name and address), so its commits carry no `Co-Authored-By:` line.
-  An agent committing in the owner's name ends the body with a `Co-Authored-By:` line naming itself and the model it
-  really runs on. Never copy one from another commit.
+- Authorship: Hermes commits as itself (its own name and address). When a plan subagent wrote the change (its diff),
+  Hermes ends the body with a `Co-Authored-By:` line naming the model that plan says it ran on; when it didn't, the
+  commit carries none. An agent committing in the owner's name ends the body with a `Co-Authored-By:` line naming
+  itself and the model it really runs on. Never copy one from another commit: the lines are the record of which
+  model did which work.
 - Before each commit, check what is staged (`git diff --cached --name-only`): an earlier `git add` may have left
   something there. Commit one at a time rather than chaining several commits in one command, and after any signing
   error, run `git log -1` before retrying: the commit may have gone through.

@@ -94,7 +94,8 @@ PLAN_GUIDANCE = (
     "copy and checking it only by evaluating each affected host (nix eval of toplevel.drvPath, about a minute "
     "each): no full builds, since CI builds every host on the pull request. It returns the decisions and why, "
     "the whole diff inline in its reply (not as a file: scratch files are deleted after a day), how it was "
-    "checked, and what the owner has to do by hand. The repo is public, so the plan route may read it, but "
+    "checked, what the owner has to do by hand, and a last line naming the model it runs on, for the commit's "
+    "Co-Authored-By line. The repo is public, so the plan route may read it, but "
     "never send it secrets, the owner's notes or memories. If it fails, for example at a usage limit, plan "
     "the change yourself."
 )
