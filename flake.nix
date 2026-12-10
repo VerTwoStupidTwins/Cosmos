@@ -68,6 +68,14 @@
       url = "github:AlvaroParker/helium-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Determinate Nix and its daemon, determinate-nixd (modules/base/determinate.nix): Determinate's validated Nix
+    # build replaces the nixpkgs one on every host. The determinate flake's own nix input keeps the lock it was built
+    # with, so the determinate-nix package comes from Determinate's cache instead of a source build; following our
+    # nixpkgs only moves the module's own code, which is cheap.
+    determinate = {
+      url = "https://flakehub.com/f/DeterminateSystems/determinate/3";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs = inputs: inputs.flake-parts.lib.mkFlake { inherit inputs; } (inputs.import-tree ./modules);
