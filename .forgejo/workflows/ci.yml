@@ -1,8 +1,13 @@
 # .forgejo/workflows/ci.yml
 # Runs on lugh's runner, straight on the host (modules/features/forgejo.nix): builds use lugh's Nix store, so whatever
 # is built here is in the binary cache by the time a host rebuilds.
+#
+# Pushes run it only on main; other branches (Hermes' agent/*, the weekly update) are checked by their pull request.
+# Running both made every pull request build twice, the second run queued behind the first on the one runner, and
+# its checks (the ones main's protection requires) waited for both.
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
