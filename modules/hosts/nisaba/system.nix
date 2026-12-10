@@ -11,6 +11,7 @@ in
     imports = [
       nixos.systemd-boot
       nixos.server
+      nixos.watchdog
       nixos.cache-pull
       # Deployed from the desktops (rebuild-nisaba, deploy.nix), built on lugh.
       nixos.build-target

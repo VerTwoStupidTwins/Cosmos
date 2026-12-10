@@ -12,6 +12,7 @@ in
     imports = [
       nixos.systemd-boot
       nixos.server
+      nixos.watchdog
       nixos.builder
       nixos.binary-cache
       nixos.dns
