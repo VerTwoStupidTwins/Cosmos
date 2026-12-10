@@ -469,6 +469,9 @@ in
         chmod 0660 ${codeHome}/config.yaml
         install -o hermes -g hermes -m 0600 ${hermesHome}/.env ${codeHome}/.env
         install -o hermes -g hermes -m 0640 ${hermesHome}/SOUL.md ${codeHome}/SOUL.md
+        # The tracing plugin's config (without it the code profile's turns never reached Tempo) and the homelab map.
+        install -o hermes -g hermes -m 0640 ${hermesHome}/hermes_otel.yaml ${codeHome}/hermes_otel.yaml
+        install -o hermes -g hermes -m 0640 ${hermesHome}/homelab-map.md ${codeHome}/homelab-map.md
         rm -rf ${codeHome}/plugins
         cp -a ${hermesHome}/plugins ${codeHome}/plugins
         rm -f ${codeHome}/plugins/obsidian
@@ -801,6 +804,11 @@ in
             context_length = 131072;
             supports_vision = false;
           };
+
+          # Main thinks at its deepest level. Its Qwen4 template takes only low, high and xhigh, and rejected the medium
+          # Hermes sends by default (a 400 on each conversation's first turn, then a retry without it). Set for main
+          # only, so the Claude routes and lugh's coder keep their own defaults.
+          agent.reasoning_overrides.main = "xhigh";
 
           # Subagents run on main too, so no model swap. Research and UI design go to Claude instead (research-routing).
           delegation = {

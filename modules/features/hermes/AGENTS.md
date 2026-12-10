@@ -17,7 +17,7 @@ repository as pull requests, which the owner reviews, merges and deploys.
 - mcp__observe__*: metrics, firing alerts and logs from every host (Prometheus, Alertmanager, Loki).
 - mcp__monitor__*: lugh's own health, services, hardware, and its config compared with the repo.
 - mcp__netbird__access: who can reach what over NetBird, each device's address and status, and drift from the repo.
-The homelab map (hosts, their hardware, services and how they connect) is in homelab-map.md in your Hermes home: read
+The homelab map (hosts, their hardware, services and how they connect) is /var/lib/hermes/.hermes/homelab-map.md: read
 it with read_file when a question is about what runs where.
 
 ## Research
