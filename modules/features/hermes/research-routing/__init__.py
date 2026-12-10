@@ -34,6 +34,10 @@ TIERS = {
     "plan": ("plan_model", None, "Claude planning"),
 }
 
+# Routes whose subagent needs the whole brief in the task's context, and the shortest context accepted for them.
+BRIEFED_ROUTES = ("plan", "code")
+MIN_BRIEF = 300
+
 ROUTE_DESCRIPTION = (
     "Which model runs this subagent. 'research' is for research only: gathering and "
     "comparing information from many web sources, checking claims, or writing a sourced "
@@ -154,6 +158,14 @@ class ResearchRoutingProvider(DelegationProvider):
         settings = self.settings(config)
         if route not in self._routes(config):
             raise DelegationRouteError(f"There is no '{route}' route here; use one of {self._routes(config)}.")
+        # A plan or code subagent starts with nothing but its task. Sent with a goal alone (it happened: the plan a
+        # plan subagent had made was left out), it starts the work over from scratch, so such a task is refused.
+        if route in BRIEFED_ROUTES and len(str(task.get("context") or "")) < MIN_BRIEF:
+            raise DelegationRouteError(
+                f"A '{route}' task needs a full brief in its context (at least {MIN_BRIEF} characters): the user's "
+                "request in their words, what you found, the repo path, and for 'code' the plan if one was made. "
+                "Send it again with that context."
+            )
         if route == "code":
             return {"profile": str(settings["code_profile"]), "label": "Cosmos coding"}
         tier = TIERS.get(route)
