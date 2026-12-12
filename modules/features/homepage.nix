@@ -281,12 +281,22 @@ in
         (stat "determinate-nix" "Nix commands" "On every host, last 24 hours" 17)
         (stat "determinate-nix" "Cache hit rate" "Store paths downloaded, not built" 2)
         (stat "determinate-nix" "Time spent building" "Builder time, last 24 hours" 3)
+        # Added to the dashboard by observability.nix: 0 on a good day, red from 1.
+        (stat "determinate-nix" "Failed builds" "Last 24 hours" 50)
       ];
       buildGraphs = [
         (graph "determinate-nix" "Where store paths came from" "Downloaded from a cache, or built here" 4)
-        (graph "determinate-nix" "Failed builds" "Per package, last 24 hours" 7)
         (graph "determinate-nix" "Build time by package" "The ten that took longest, last 24 hours" 10)
-        (graph "determinate-nix" "Recent failures" "Each with the first line of its error" 8)
+      ];
+      # The failures themselves, in a short strip across the page: a line each when there are some, little room when
+      # there are none (the per-package failure graph it replaces was a large empty frame on a good day).
+      buildFailures = [
+        (lib.recursiveUpdate
+          (graph "determinate-nix" "Recent failures" "Each with the first line of its error" 8)
+          {
+            "Recent failures".widget.classes = "h-40";
+          }
+        )
       ];
 
       # Pinned on Home: the sites opened most, as icons (bookmarks), by site name. Their cards stay on their tabs.
@@ -417,8 +427,9 @@ in
           groups = [
             (row "Health" 2)
             (row "Network" 3)
-            (row "Builds" 3)
+            (row "Builds" 4)
             (row "Build activity" 2)
+            (lib.recursiveUpdate (row "Build failures" 1) { layout.header = false; })
             (row "Trends" 2)
             (row "Tools" 4)
             (row "Infrastructure" 4)
@@ -573,6 +584,7 @@ in
               ];
               Builds = buildStats;
               "Build activity" = buildGraphs;
+              "Build failures" = buildFailures;
               Network = [
                 routerCard
                 internet

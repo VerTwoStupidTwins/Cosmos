@@ -219,6 +219,7 @@ in
             path =
               pkgs.runCommand "determinate-nix.json"
                 {
+                  nativeBuildInputs = [ pkgs.jq ];
                   src = pkgs.fetchurl {
                     url = "https://raw.githubusercontent.com/DeterminateSystems/determinate-nix-opentelemetry-grafana-example/d6bad2dd6ae2965157e79c6fd19e29e0a97e9f2e/config/grafana/provisioning/dashboards/nix.json";
                     hash = "sha256-4sQAr8RSUGLId6j2diUtKS9aCIPN8UxPukIpJhoKpvs=";
@@ -229,6 +230,28 @@ in
                     --replace-fail '(name = \"SubstitutionGoal\" && span.nix.build.status = \"Substituted\")' \
                       '(name = \"Substitute\" && status != error)' \
                     --replace-fail '".*SubstitutionGoal.*"' '".*Substitute.*"'
+                  # For the homepage's Builds row (homepage.nix): the cache hit rate in plain text, since lugh builds
+                  # every host's own configuration and a low rate (4% on 2026-12-12) is normal here, not an alarm; and
+                  # failed builds as one number (a copy of panel 3's stat), 0 on a good day and red from 1, instead of
+                  # two empty frames.
+                  jq '
+                    (.panels[] | select(.id == 2) | .fieldConfig.defaults.color) = { mode: "fixed", fixedColor: "text" }
+                    | .panels += [
+                        (.panels[] | select(.id == 3)
+                          | .id = 50
+                          | .title = "Failed builds"
+                          | .gridPos = { x: 0, y: 99, w: 6, h: 4 }
+                          | .targets[0].query = "{ name = \"Build\" && status = error } | count_over_time()"
+                          | .fieldConfig.defaults.unit = "none"
+                          | .fieldConfig.defaults.noValue = "0"
+                          | .fieldConfig.defaults.color = { mode: "thresholds" }
+                          | .fieldConfig.defaults.thresholds = {
+                              mode: "absolute",
+                              steps: [ { color: "text", value: null }, { color: "#ec2c5b", value: 1 } ]
+                            })
+                      ]
+                  ' $out > patched.json
+                  mv patched.json $out
                 '';
           }
           {
