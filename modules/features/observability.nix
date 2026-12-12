@@ -514,6 +514,11 @@ in
           # admins. It signs in on its own; the local admin above is the way in when Pocket ID is down, at
           # /login?disableAutoLogin=true.
           auth.oauth_allow_insecure_email_lookup = true;
+          # The sign-in token is renewed daily, not every 10 minutes. The homepage's framed panels load together; when
+          # the token was due they all renewed it at once, one won, and the rest lost their panel and showed Grafana's
+          # home page instead (seen 2026-12-12 on the AI tab). A frame can still land on a renewal once a day; a reload
+          # fixes it. Grafana answers only on NetBird, behind Pocket ID.
+          auth.token_rotation_interval_minutes = 1440;
           "auth.generic_oauth" = {
             enabled = true;
             name = "Pocket ID";
