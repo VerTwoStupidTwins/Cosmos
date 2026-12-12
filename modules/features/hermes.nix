@@ -320,6 +320,22 @@ in
         # 2026-12-12, which Wolf stopped mid-task whenever a game streamed. Planning stays on Claude; it never hands
         # work to itself.
         agent.reasoning_overrides.main = "low";
+        # Its own name for nabu, for two request settings only coding gets. On 2026-12-12 a homepage change ran 80
+        # minutes: past about 65K of context main began thinking in circles (40,571 tokens in one 587 s step) until
+        # Hermes' repetition guard cut it, 10 minutes into a loop. The cap ends any one step after 8,192 tokens
+        # (about 2 minutes on main); a longer answer carries on in the next request, where the guard checks it. The
+        # presence penalty completes the Qwen sampling preset main already runs with (temperature 1.0, top-p 0.95,
+        # top-k 20), which pairs it with 1.5 against endless repetition; llama.cpp applies it over the last 64
+        # tokens only, so code copied from earlier in the context isn't penalised.
+        providers.nabu-code = {
+          base_url = models;
+          api_key = modelKey;
+          extra_body = {
+            max_tokens = 8192;
+            presence_penalty = 1.5;
+          };
+        };
+        model.provider = "nabu-code";
         delegation = {
           reasoning_effort = "none";
           backends.research-routing.code_profile = null;
