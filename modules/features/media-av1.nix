@@ -23,16 +23,17 @@ let
   # An encode must also come out at most this share of the original's size, or it isn't worth the second generation.
   maxRatio = "0.90";
   uid = 2703;
-  # When it runs: every day except the evening's viewing hours (03:00-07:00 until 2026-12-08, too slow: ~15 files a night).
-  start = "01:00";
-  stop = "17:00";
-  hours = 16;
+  # When it runs: around the clock since 2026-12-12, while Sonarr Anime fills a ~1,700-episode backlog (01:00-17:00
+  # before, 03:00-07:00 until 2026-12-08). Each run has this many hours, then stops between files or mid-encode; the
+  # hourly timer starts the next, which also picks up what was imported meanwhile. The card shares the evening with
+  # Jellyfin's transcodes.
+  hours = 24;
 in
 {
-  # The library re-encoded to AV1 on nisaba's B50, outside the evening: every player in the house decodes AV1, so the files
-  # shrink by about half and still play directly at half the bitrate. One file at a time from ${start}, stopping itself at
-  # ${stop} for the evening's viewing; an interrupted file is simply done again the next day. The card also transcodes for
-  # Jellyfin, which it shares with this job during the day.
+  # The library re-encoded to AV1 on nisaba's B50: every player in the house decodes AV1, so the files shrink by about half
+  # and still play directly at half the bitrate. One file at a time, in runs of at most ${toString hours} hours started
+  # hourly (a run still going keeps the next from starting); an interrupted file is simply done again by the next run.
+  # The card also transcodes for Jellyfin, which it shares with this job.
   #
   # Each file: skipped if it's AV1 already, changed in the last hour (still being imported) or handled before. Otherwise
   # encoded on the card (video only; audio, subtitles and the rest copied), then kept only if it's as long as the
@@ -42,7 +43,7 @@ in
   # fails at every quality, comes out too big or the wrong length is noted and left alone.
   #
   # The journal has a line per file (journalctl -u media-av1); Prometheus has the totals (av1_*). By hand:
-  # systemctl start media-av1 runs it now, until ${stop} (four hours, started in the evening).
+  # systemctl start media-av1 runs it now, rather than at the next hour.
   flake.modules.nixos.media-av1 =
     { pkgs, ... }:
     let
@@ -64,10 +65,9 @@ in
           metrics=${state}/metrics
           gpu=/dev/dri/renderD128
           libs=(${toString libraries})
-          # Stops by itself at ${stop} (or four hours on, started by hand in the evening), between files or by cutting
-          # the encode short: a clean exit, not a failed unit.
-          deadline=$(date -d ${stop} +%s)
-          [ "$deadline" -gt "$(date +%s)" ] || deadline=$(( $(date +%s) + 4 * 3600 ))
+          # Stops by itself ${toString hours} hours on, between files or by cutting the encode short: a clean exit, not a
+          # failed unit.
+          deadline=$(( $(date +%s) + ${toString hours} * 3600 ))
           left() { echo $(( deadline - $(date +%s) )); }
           mkdir -p "$work" "$metrics"
           rm -f "$work"/*
@@ -159,7 +159,7 @@ in
             find "${media}/library/$lib" -type f \( -iname '*.mkv' -o -iname '*.mp4' \) -mmin +60 -print0 | sort -z |
             while IFS= read -r -d "" f; do
               [ -z "''${handled[$(stat -c '%n|%s|%Y' "$f")]:-}" ] || continue
-              if [ "$(left)" -le 60 ]; then echo "Out of time for tonight"; exit 0; fi
+              if [ "$(left)" -le 60 ]; then echo "Out of time for this run"; exit 0; fi
               codec=$(probe stream=codec_name "$f" || true)
               case "$codec" in
                 av1) note "$f" av1 0 "already AV1"; continue ;;
@@ -175,7 +175,7 @@ in
               for q in ${toString qualities}; do
                 if ! enc "$q"; then
                   rm -f "$out"
-                  if [ "$(left)" -le 60 ]; then echo "Out of time for tonight"; exit 0; fi
+                  if [ "$(left)" -le 60 ]; then echo "Out of time for this run"; exit 0; fi
                   result=failed detail="encode failed at $q"; break
                 fi
                 after=$(stat -c %s "$out")
@@ -184,9 +184,9 @@ in
                 if [ "''${gap#-}" -gt 2 ]; then detail="length differs by ''${gap}s at $q"; break; fi
                 if awk -v r="$ratio" 'BEGIN { exit !(r > ${maxRatio}) }'; then detail="only down to $ratio at $q"; break; fi
 
-                if [ "$(left)" -le 60 ]; then rm -f "$out"; echo "Out of time for tonight"; exit 0; fi
+                if [ "$(left)" -le 60 ]; then rm -f "$out"; echo "Out of time for this run"; exit 0; fi
                 read -r vmaf p5 low <<< "$(score)"
-                if [ "$(left)" -le 0 ]; then rm -f "$out"; echo "Out of time for tonight"; exit 0; fi
+                if [ "$(left)" -le 0 ]; then rm -f "$out"; echo "Out of time for this run"; exit 0; fi
                 : "''${vmaf:=0}" "''${p5:=0}" "''${low:=0}"
                 if awk -v v="$vmaf" -v p="$p5" 'BEGIN { exit !(v >= ${toString minVmaf} && p >= ${toString minP5}) }'; then
                   result=encoded
@@ -236,7 +236,7 @@ in
           StateDirectory = "media-av1";
           StateDirectoryMode = "0755";
           ExecStart = "${encode}/bin/media-av1";
-          # It stops itself at ${stop}; this is only the backstop. The original is only touched once an encode has passed.
+          # It stops itself after ${toString hours} hours; this is only the backstop. The original is only touched once an encode has passed.
           RuntimeMaxSec = "${toString hours}h 15min";
           # Behind everything else for the CPU and disks (the VMAF check is on the CPU).
           Nice = 15;
@@ -245,7 +245,7 @@ in
       };
       systemd.timers.media-av1 = {
         wantedBy = [ "timers.target" ];
-        timerConfig.OnCalendar = "*-*-* ${start}:00";
+        timerConfig.OnCalendar = "hourly";
       };
 
       services.prometheus.exporters.node.extraFlags = [
@@ -256,7 +256,7 @@ in
 
       topology.self.services.media-av1 = {
         name = "AV1 encoding";
-        info = "The library re-encoded to AV1 on the B50, ${start} to ${stop}";
+        info = "The library re-encoded to AV1 on the B50, around the clock";
       };
     };
 }
