@@ -664,15 +664,18 @@ in
                   ];
                 }
               ];
-              sonarr = port: key: definition: profile: {
+              sonarr = port: key: definition: profile: profileExtra: {
                 base_url = "http://127.0.0.1:${toString port}";
                 api_key._secret = config.sops.secrets.${key}.path;
                 quality_definition.type = definition;
                 quality_profiles = [
-                  {
-                    trash_id = profile;
-                    reset_unmatched_scores.enabled = true;
-                  }
+                  (
+                    {
+                      trash_id = profile;
+                      reset_unmatched_scores.enabled = true;
+                    }
+                    // profileExtra
+                  )
                 ];
                 custom_formats = av1 "15a05bc7c1a36e2b57fd628f8977e2fc" profile;
                 media_naming = {
@@ -709,11 +712,15 @@ in
             {
               sonarr = {
                 # WEB-1080p
-                tv = sonarr ports.sonarr "sonarr-api-key" "series" "72dae194fc92bf828f32cde7744e51a1";
-                # [Anime] Remux-1080p
+                tv = sonarr ports.sonarr "sonarr-api-key" "series" "72dae194fc92bf828f32cde7744e51a1" { };
+                # [Anime] Remux-1080p, but with a minimum score of 0 instead of TRaSH's 100. At 100 only groups on
+                # TRaSH's tier lists qualify, and older series (Gundam, Code Geass, Initial D, Naruto) are mostly
+                # released by others, which score 0: ~1,300 episodes found nothing on search (December 2026). Low
+                # quality groups and dub-only releases still score -10000, tiered releases still win when both exist,
+                # and the cutoff (10000) keeps upgrading to them.
                 tv-anime =
-                  sonarr ports.sonarr-anime "sonarr-anime-api-key" "anime"
-                    "20e0fc959f1f1704bed501f23bdae76f";
+                  sonarr ports.sonarr-anime "sonarr-anime-api-key" "anime" "20e0fc959f1f1704bed501f23bdae76f"
+                    { min_format_score = 0; };
               };
               radarr = {
                 # HD Bluray + WEB
