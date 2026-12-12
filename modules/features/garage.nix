@@ -40,6 +40,11 @@
           group = "Home & auto";
           icon = "lubelogger.png";
           description = "Car maintenance and fuel";
+          # Vehicles, service records and the next reminder, read locally: its own sign-in is off (above).
+          widget = {
+            type = "lubelogger";
+            url = "http://127.0.0.1:${toString port}";
+          };
         };
       };
 

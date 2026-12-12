@@ -355,6 +355,12 @@ in
         group = "Home & auto";
         icon = "frigate.png";
         description = "Cameras and what they've seen";
+        # Cameras, uptime and the latest events, from the same nginx lugh proxies (its API has no sign-in).
+        widget = {
+          type = "frigate";
+          url = "http://${kuebiko}:80";
+          enableRecentEvents = true;
+        };
       };
     };
   };

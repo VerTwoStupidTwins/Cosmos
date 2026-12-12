@@ -60,8 +60,19 @@
           group = "Everyday";
           icon = "miniflux.png";
           description = "News and blogs";
+          # Unread and read on its card, through the Gazette's read key (gazette.nix), which only ever reads.
+          widget = {
+            type = "miniflux";
+            url = "http://127.0.0.1:${toString port}";
+            key = "{{HOMEPAGE_VAR_MINIFLUX_KEY}}";
+          };
         };
       };
+      sops.templates."homepage-miniflux.env".content =
+        "HOMEPAGE_VAR_MINIFLUX_KEY=${config.sops.placeholder.gazette-miniflux-token}\n";
+      services.homepage-dashboard.environmentFiles = [
+        config.sops.templates."homepage-miniflux.env".path
+      ];
 
       monitor = {
         units = [ "miniflux" ];
