@@ -236,6 +236,7 @@ in
                   # two empty frames.
                   jq '
                     (.panels[] | select(.id == 2) | .fieldConfig.defaults.color) = { mode: "fixed", fixedColor: "text" }
+                    | (.panels[] | select(.id == 2) | .options.colorMode) = "none"
                     | .panels += [
                         (.panels[] | select(.id == 3)
                           | .id = 50

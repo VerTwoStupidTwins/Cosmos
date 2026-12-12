@@ -103,6 +103,12 @@ li.service[id^="tag-"] .service-description {
   flex-basis: 100%;
 }
 
+/* Homelab's problem lists (homepage.nix, ids problem-*): hidden while empty, which Homepage's list shows as a lone
+   "No items found". */
+li[id^="problem-"]:has(.service-container div > .font-thin:only-child) {
+  display: none;
+}
+
 /* Home's alert strip (homepage.nix, id home-alerts): the alerts card as one line, its name on the left and the list
  * beside it. With nothing firing, the list's empty state ("No items found", a lone text line) reads as a calm "All
  * quiet"; with alerts, the strip turns amber. The amber is a state colour, kept outside the wallpaper's palette so a
