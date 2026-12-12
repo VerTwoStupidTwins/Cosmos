@@ -44,13 +44,13 @@ in
           siteMonitor = "https://${name}.gatica.one${site.healthPath}";
         }
         # A tagged card gets an id, for the short name and pill drawn over it (homepage.css, tagCSS below).
-        // lib.optionalAttrs (site.homepage.tag != null) { id = name; };
+        // lib.optionalAttrs (site.homepage.tag != null) { id = "tag-${name}"; };
       };
       tagged = lib.filterAttrs (_: site: site.homepage.tag != null) sites;
       tagCSS = lib.concatStrings (
         lib.mapAttrsToList (name: site: ''
-          #${name} .service-name::before { content: "${lib.removeSuffix " ${lib.toSentenceCase site.homepage.tag}" site.homepage.name}"; }
-          #${name} .service-name::after { content: "${site.homepage.tag}"; }
+          #tag-${name} .service-name::before { content: "${lib.removeSuffix " ${lib.toSentenceCase site.homepage.tag}" site.homepage.name}"; }
+          #tag-${name} .service-name::after { content: "${site.homepage.tag}"; }
         '') tagged
       );
       siteGroup =
@@ -361,6 +361,8 @@ in
           inherit columns;
         };
       };
+      # A group without its heading, for the alert strip.
+      bare = name: lib.recursiveUpdate (row name 1) { layout.header = false; };
       side = name: {
         inherit name;
         layout.iconsOnly = true;
@@ -370,9 +372,9 @@ in
         {
           name = "Home";
           groups = [
-            # First, under the tabs, so anything firing is seen; alone and full width, so a long list doesn't stretch
-            # the host cards.
-            (row "Alerts" 1)
+            # First, under the tabs: one quiet line when nothing fires, amber with the alerts when something does
+            # (homepage.css, #home-alerts).
+            (bare "Alerts")
             (row "Systems" 3)
             (side "Pinned")
           ];
@@ -398,25 +400,19 @@ in
             (row "Home & auto" 3)
           ];
         }
-        {
-          name = "Monitoring";
-          groups = [
-            (row "Trends" 2)
-            (row "Network" 3)
-            (row "Tools" 4)
-          ];
-        }
+        # Everything about how the lab is doing, in one place: what's wrong now, the network, what Nix built, and the
+        # tools and services that run the lab (Monitoring and Infrastructure were tabs of their own until 2026-12-12).
         {
           name = "Homelab";
           groups = [
             (row "Health" 2)
+            (row "Network" 3)
             (row "Builds" 3)
             (row "Build activity" 2)
+            (row "Trends" 2)
+            (row "Tools" 4)
+            (row "Infrastructure" 4)
           ];
-        }
-        {
-          name = "Infrastructure";
-          groups = [ (row "Infrastructure" 3) ];
         }
         {
           name = "Links";
@@ -494,7 +490,14 @@ in
             sited = lib.mergeAttrsList (lib.concatMap siteGroup groups);
             all = sited // {
               Systems = map hostCard hosts;
-              Alerts = [ alerts ];
+              # The same list as Homelab's, as a strip; its id is what homepage.css styles.
+              Alerts = [
+                {
+                  Alerts = alerts."Firing alerts" // {
+                    id = "home-alerts";
+                  };
+                }
+              ];
               Hermes = (sited.Hermes or [ ]) ++ hermesGraphs;
               Models = modelGraphs;
               Health = [

@@ -74,21 +74,21 @@ body,
   margin-top: 0.1rem;
 }
 
-/* A card with a tag (web.sites.<name>.homepage.tag, and an id here): its short name and the tag as a small pill,
+/* A card with a tag (web.sites.<name>.homepage.tag, and an id tag-<name>): its short name and the tag as a small pill,
  * drawn from content homepage.nix writes for that id. Its own text, the full name, stays as the card's key and is
  * hidden by a zero font size; the description sets its own size, so it stays. */
-li.service[id] .service-name {
+li.service[id^="tag-"] .service-name {
   font-size: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   column-gap: 0.4rem;
 }
-li.service[id] .service-name::before {
+li.service[id^="tag-"] .service-name::before {
   font-size: 0.95rem;
   line-height: 1.4rem;
 }
-li.service[id] .service-name::after {
+li.service[id^="tag-"] .service-name::after {
   order: 1;
   font-size: 0.66rem;
   font-weight: 500;
@@ -98,9 +98,51 @@ li.service[id] .service-name::after {
   background: rgb(var(--hp-accent) / 0.18);
   color: rgb(var(--hp-ink) / 0.85);
 }
-li.service[id] .service-description {
+li.service[id^="tag-"] .service-description {
   order: 2;
   flex-basis: 100%;
+}
+
+/* Home's alert strip (homepage.nix, id home-alerts): the alerts card as one line, its name on the left and the list
+ * beside it. With nothing firing, the list's empty state ("No items found", a lone text line) reads as a calm "All
+ * quiet"; with alerts, the strip turns amber. The amber is a state colour, kept outside the wallpaper's palette so a
+ * warning never looks like a theme. */
+#home-alerts > .service-card {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.25rem !important;
+}
+#home-alerts .service-title {
+  flex: 0 0 auto;
+}
+#home-alerts .service-description {
+  display: none;
+}
+#home-alerts .service-card > .service-container {
+  flex: 1;
+  margin-top: 0;
+}
+#home-alerts .service-container .rounded-sm {
+  background: transparent !important;
+}
+#home-alerts .service-container div > .font-thin:only-child {
+  font-size: 0;
+}
+#home-alerts .service-container div > .font-thin:only-child::after {
+  content: "All quiet · nothing firing";
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: rgb(var(--hp-ink) / 0.6);
+}
+#home-alerts:not(:has(.service-container div > .font-thin:only-child)) > .service-card {
+  border-color: rgb(242 194 101 / 0.85) !important;
+  background: rgb(242 194 101 / 0.16) !important;
+  box-shadow: inset 4px 0 0 rgb(242 194 101) !important;
+}
+#home-alerts:not(:has(.service-container div > .font-thin:only-child)) .service-name,
+#home-alerts:not(:has(.service-container div > .font-thin:only-child)) .service-container {
+  color: rgb(242 194 101);
 }
 
 /* The stat tiles (CPU, memory, ...): the number first, the label small and quiet under it. */
