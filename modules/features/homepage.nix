@@ -210,6 +210,77 @@ in
         (graph "models" "Generation speed while writing" "Speed while writing, not counting idle time" 4)
       ];
 
+      # A graph with a single number (a Grafana stat panel), in a shorter frame.
+      stat =
+        dashboard: name: description: panelId:
+        lib.recursiveUpdate (graph dashboard name description panelId) { ${name}.widget.classes = "h-32"; };
+
+      # The Homelab tab. Health: what's wrong right now, everywhere, from Prometheus and Alertmanager. Builds: what Nix
+      # has been doing on every host, from Determinate Nix's traces in Tempo, as Determinate's own dashboard shows them
+      # (determinate.nix, observability.nix).
+      count = {
+        type = "number";
+        options.maximumFractionDigits = 0;
+      };
+      promList = query: "${prometheus}/api/v1/query?query=${lib.escapeURL query}";
+      health = {
+        "Right now" = {
+          icon = "mdi-heart-pulse";
+          href = "https://alertmanager.gatica.one";
+          description = "Every host and site";
+          widget = {
+            type = "prometheusmetric";
+            url = prometheus;
+            refreshInterval = 30000;
+            metrics = [
+              (metric "Alerts" ''count(ALERTS{alertstate="firing"}) or vector(0)'' count)
+              (metric "Failed units" ''count(node_systemd_unit_state{state="failed"} == 1) or vector(0)'' count)
+              (metric "Sites down" "count(probe_success == 0) or vector(0)" count)
+              (metric "Scrapes down" "count(up == 0) or vector(0)" count)
+            ];
+          };
+        };
+      };
+      # Lists from Prometheus's own answer (its data.result), one line a series; an empty list is good news.
+      problems = name: icon: description: query: itemName: itemLabel: {
+        ${name} = {
+          inherit icon description;
+          href = "https://grafana.gatica.one/explore";
+          widget = {
+            type = "customapi";
+            url = promList query;
+            refreshInterval = 60000;
+            display = "dynamic-list";
+            mappings = {
+              items = "data.result";
+              name = itemName;
+              label = itemLabel;
+            };
+          };
+        };
+      };
+      failedUnits =
+        problems "Failed services" "mdi-cog-off-outline" "systemd units that failed, on any host"
+          ''node_systemd_unit_state{state="failed"} == 1''
+          "metric.name"
+          "metric.host";
+      sitesDown =
+        problems "Not answering" "mdi-lan-disconnect" "Sites and hosts the probes can't reach"
+          "probe_success == 0"
+          "metric.instance"
+          "metric.job";
+      buildStats = [
+        (stat "determinate-nix" "Nix commands" "On every host, last 24 hours" 17)
+        (stat "determinate-nix" "Cache hit rate" "Store paths downloaded, not built" 2)
+        (stat "determinate-nix" "Time spent building" "Builder time, last 24 hours" 3)
+      ];
+      buildGraphs = [
+        (graph "determinate-nix" "Where store paths came from" "Downloaded from a cache, or built here" 4)
+        (graph "determinate-nix" "Failed builds" "Per package, last 24 hours" 7)
+        (graph "determinate-nix" "Build time by package" "The ten that took longest, last 24 hours" 10)
+        (graph "determinate-nix" "Recent failures" "Each with the first line of its error" 8)
+      ];
+
       # Pinned on Home: the sites opened most, as icons (bookmarks), by site name. Their cards stay on their tabs.
       pinned = [
         "hermes"
@@ -336,6 +407,14 @@ in
           ];
         }
         {
+          name = "Homelab";
+          groups = [
+            (row "Health" 2)
+            (row "Builds" 3)
+            (row "Build activity" 2)
+          ];
+        }
+        {
           name = "Infrastructure";
           groups = [ (row "Infrastructure" 3) ];
         }
@@ -418,6 +497,14 @@ in
               Alerts = [ alerts ];
               Hermes = (sited.Hermes or [ ]) ++ hermesGraphs;
               Models = modelGraphs;
+              Health = [
+                health
+                alerts
+                failedUnits
+                sitesDown
+              ];
+              Builds = buildStats;
+              "Build activity" = buildGraphs;
               Network = [
                 routerCard
                 internet
