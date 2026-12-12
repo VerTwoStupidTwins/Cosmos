@@ -44,7 +44,8 @@ in
           siteMonitor = "https://${name}.gatica.one${site.healthPath}";
         }
         # A tagged card gets an id, for the short name and pill drawn over it (homepage.css, tagCSS below).
-        // lib.optionalAttrs (site.homepage.tag != null) { id = "tag-${name}"; };
+        // lib.optionalAttrs (site.homepage.tag != null) { id = "tag-${name}"; }
+        // lib.optionalAttrs (site.homepage.widget != null) { inherit (site.homepage) widget; };
       };
       tagged = lib.filterAttrs (_: site: site.homepage.tag != null) sites;
       tagCSS = lib.concatStrings (

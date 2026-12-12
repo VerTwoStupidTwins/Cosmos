@@ -879,7 +879,12 @@ in
   # lugh's side: each page as <app>.gatica.one, proxied to nisaba over NetBird. Private (the owner's devices); the
   # download apps behind Pocket ID, Jellyfin and Seerr with their own accounts, as their apps sign in themselves.
   flake.modules.nixos.media-sites =
-    { lib, pkgs, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     let
       # The Jellyfin dashboard: streams and the B50 from media-metrics (node job, host nisaba), bandwidth and CPU from
       # node_exporter, requests and memory from Jellyfin's own /metrics.
@@ -1033,6 +1038,62 @@ in
           shared = false;
         }
         // extra;
+      # Live numbers on the media cards (Homepage widgets), fetched by lugh's Homepage straight from nisaba over
+      # NetBird. The keys are copies of nisaba's in lugh.yaml, so a key changed in an app has to be changed there too.
+      keyed = app: type: fields: {
+        inherit type fields;
+        url = "http://${nisaba}:${toString ports.${app}}";
+        key = "{{HOMEPAGE_VAR_${lib.toUpper (lib.replaceStrings [ "-" ] [ "_" ] app)}_KEY}}";
+      };
+      widgets = {
+        sonarr = keyed "sonarr" "sonarr" [
+          "wanted"
+          "queued"
+          "series"
+        ];
+        sonarr-anime = keyed "sonarr-anime" "sonarr" [
+          "wanted"
+          "queued"
+          "series"
+        ];
+        radarr = keyed "radarr" "radarr" [
+          "missing"
+          "queued"
+          "movies"
+        ];
+        radarr-anime = keyed "radarr-anime" "radarr" [
+          "missing"
+          "queued"
+          "movies"
+        ];
+        # Bookshelf is a Readarr fork and answers Readarr's API.
+        bookshelf = keyed "bookshelf" "readarr" [
+          "wanted"
+          "queued"
+          "books"
+        ];
+        prowlarr = keyed "prowlarr" "prowlarr" [
+          "numberOfGrabs"
+          "numberOfQueries"
+          "numberOfFailGrabs"
+        ];
+        sabnzbd = keyed "sabnzbd" "sabnzbd" [
+          "rate"
+          "queue"
+          "timeleft"
+        ];
+        jellyfin =
+          keyed "jellyfin" "jellyfin" [
+            "movies"
+            "series"
+            "episodes"
+          ]
+          // {
+            # What's playing now, under the counts; the counts need enableBlocks.
+            enableBlocks = true;
+            enableNowPlaying = true;
+          };
+      };
       download = app: name: description: healthPath: {
         name = app;
         value = site app {
@@ -1045,6 +1106,7 @@ in
           homepage = {
             inherit name description;
             group = "Downloads";
+            widget = widgets.${app} or null;
             # The anime pair show as their parent's name with a small "anime" pill (homepage.nix).
             tag = if lib.hasSuffix "-anime" app then "anime" else null;
             # Bookshelf is a Readarr fork, with no icon of its own in the set; the anime pair look like their parents.
@@ -1080,6 +1142,16 @@ in
         }
       ];
 
+      sops.secrets = lib.genAttrs (map (app: "${app}-api-key") (builtins.attrNames widgets)) (_: {
+        sopsFile = ../../secrets/lugh.yaml;
+      });
+      sops.templates."homepage-media.env".content = lib.concatMapStrings (app: ''
+        HOMEPAGE_VAR_${lib.toUpper (lib.replaceStrings [ "-" ] [ "_" ] app)}_KEY=${
+          config.sops.placeholder."${app}-api-key"
+        }
+      '') (builtins.attrNames widgets);
+      services.homepage-dashboard.environmentFiles = [ config.sops.templates."homepage-media.env".path ];
+
       web.sites = {
         jellyfin = site "jellyfin" {
           healthPath = "/health";
@@ -1095,6 +1167,7 @@ in
             group = "Library";
             icon = "jellyfin.png";
             description = "Movies, TV and anime";
+            widget = widgets.jellyfin;
           };
         };
         # Its own accounts, as e-reader apps sign in with per-user keys (media.nix, Kavita).

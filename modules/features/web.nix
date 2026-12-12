@@ -53,6 +53,14 @@ in
                             "Infrastructure"
                           ];
                         };
+                        widget = lib.mkOption {
+                          type = lib.types.nullOr (lib.types.attrsOf lib.types.anything);
+                          default = null;
+                          description = ''
+                            A Homepage widget for the card (its type, url, key and fields), for live numbers from the
+                            app. Keys go in as {{HOMEPAGE_VAR_...}}, set by an environment file from sops.
+                          '';
+                        };
                         tag = lib.mkOption {
                           type = lib.types.nullOr lib.types.str;
                           default = null;
