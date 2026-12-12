@@ -165,7 +165,7 @@ in
             interfaceGroups = [ [ "lan" ] ];
             interfaces.lan = {
               network = "home";
-              addresses = [ "10.77.10.20" ];
+              addresses = [ "10.77.10.40" ];
               physicalConnections = [ (mkConnection "router" "lan") ];
             };
           };
