@@ -64,6 +64,7 @@ in
         "downloads/usenet/complete/tv"
         "downloads/usenet/complete/movies"
         "downloads/usenet/complete/anime"
+        "downloads/usenet/complete/anime-movies"
         "downloads/usenet/complete/books"
         "downloads/usenet/complete/adult"
         "library"
@@ -234,7 +235,8 @@ in
       mediaGid = 2700;
       # Wires the apps together through their APIs at every start, adding only what's missing (by name or path), so
       # changes made in the web pages stay: NZBgeek in Prowlarr, Prowlarr's link to each app, SABnzbd as each app's
-      # download client with its category, and each app's root folder.
+      # download client with its category, and each app's root folder. The category alone is also corrected on a
+      # client that exists: two apps sharing one each see the other's downloads as their own, and block them.
       mediaSetup = {
         description = "Wire the media apps together";
         wantedBy = [ "multi-user.target" ];
@@ -298,6 +300,17 @@ in
                     | .fields |= map(if (.name | test("^(tv|movie|music|book)Category$")) then .value = $cat else . end)' \
                 | api "$port" "$k" POST "/api/$v/downloadclient" --data-binary @- >/dev/null
               echo "$k: SABnzbd added"
+            else
+              current=$(api "$port" "$k" GET "/api/$v/downloadclient" \
+                | jq 'first(.[] | select(.name == "SABnzbd"))')
+              if echo "$current" | jq -e --arg cat "$category" \
+                'any(.fields[]; (.name | test("^(tv|movie|music|book)Category$")) and .value != $cat)' >/dev/null; then
+                echo "$current" \
+                  | jq --arg cat "$category" \
+                    '.fields |= map(if (.name | test("^(tv|movie|music|book)Category$")) then .value = $cat else . end)' \
+                  | api "$port" "$k" PUT "/api/$v/downloadclient/$(echo "$current" | jq .id)" --data-binary @- >/dev/null
+                echo "$k: SABnzbd category set to $category"
+              fi
             fi
             if ! api "$port" "$k" GET "/api/$v/rootfolder" | jq -e --arg p "$root" 'any(.[]; .path == $p)' >/dev/null; then
               if [ "$v" = v1 ]; then
@@ -317,7 +330,8 @@ in
           app ${toString ports.sonarr} sonarr v3 tv ${media}/library/tv
           app ${toString ports.sonarr-anime} sonarr-anime v3 anime ${media}/library/anime-tv
           app ${toString ports.radarr} radarr v3 movies ${media}/library/movies
-          app ${toString ports.radarr-anime} radarr-anime v3 anime ${media}/library/anime-movies
+          # Its own category: sharing Sonarr Anime's, each blocked the other's downloads.
+          app ${toString ports.radarr-anime} radarr-anime v3 anime-movies ${media}/library/anime-movies
           app ${toString ports.whisparr} whisparr v3 adult ${media}/library/adult
           app ${toString ports.bookshelf} bookshelf v1 books ${media}/library/books
 
@@ -579,7 +593,7 @@ in
               # Unset, the module writes "None", which SABnzbd reads as a date: "expiring in 0 days".
               expire_date = "";
             };
-            categories = lib.genAttrs [ "tv" "movies" "anime" "books" "adult" ] (name: {
+            categories = lib.genAttrs [ "tv" "movies" "anime" "anime-movies" "books" "adult" ] (name: {
               inherit name;
               dir = name;
             });
