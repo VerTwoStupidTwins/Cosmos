@@ -262,6 +262,11 @@ in
       researchRoutingPlugin = pkgs.runCommand "research-routing" { } ''
         cp -r ${./hermes/research-routing} $out
       '';
+      # Ours: design_review, Gemini 4 Neon's critique of UI screenshots, through the official Antigravity CLI and the
+      # owner's Google AI Pro plan, which no Hermes provider can use. Gemini did the desktop's look better than Claude.
+      designReviewPlugin = pkgs.runCommand "design-review" { } ''
+        cp -r ${./hermes/design-review} $out
+      '';
 
       hermesHome = "${cfg.stateDir}/.hermes";
       skillsDir = "${hermesHome}/skills";
@@ -657,6 +662,11 @@ in
           VOICE_TOOLS_OPENAI_KEY = modelKey;
           COSMOS_MEMORY_URL = memoryUrl;
           CLAUDE_SUBSCRIPTION_DIRECTSDK_COMMAND = lib.getExe pkgs.claude-code;
+          # Signed in once as the hermes user, in a terminal (it prints a Google link and reads the code back):
+          # sudo -u hermes -H agy -p hello. The login stays in /var/lib/hermes/.gemini.
+          COSMOS_AGY_COMMAND = lib.getExe pkgs.antigravity-cli;
+          # High rather than xhigh: about a minute a review, and it found everything planted in a test panel.
+          COSMOS_DESIGN_REVIEW_MODEL = "gemini-4-neon-high";
         };
 
         # The memory provider (hermes/memory-plugin): recall for every message, every exchange stored, memory_* tools.
@@ -665,6 +675,7 @@ in
           vccPlugin
           planModePlugin
           researchRoutingPlugin
+          designReviewPlugin
           otelPlugin
         ];
         # The OpenTelemetry SDK and OTLP/HTTP exporter, for hermes_otel.
@@ -689,6 +700,8 @@ in
           # The Claude plugin sends every request through the official CLI, which holds the login. Log in once as
           # the hermes user: sudo -u hermes -H claude auth login
           pkgs.claude-code
+          # The design reviewer's CLI, here so the hermes user can sign it in.
+          pkgs.antigravity-cli
         ];
 
         # Our tools, each a Rust MCP server over stdio. Hermes names their tools mcp__<server>__<tool>.
@@ -842,6 +855,7 @@ in
             "plan-mode"
             "obsidian"
             "design-skills"
+            "design-review"
             "hermes_otel"
           ];
 

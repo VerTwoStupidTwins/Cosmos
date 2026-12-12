@@ -1,0 +1,6 @@
+name: design-review
+version: 1.0.0
+description: "Design review on Gemini: screenshots of a user interface go to Gemini 4 Neon through the official Antigravity CLI (agy), signed in with the owner's subscription, and come back as a critique with what to change."
+author: twins
+provides_tools:
+  - design_review
