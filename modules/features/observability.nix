@@ -210,12 +210,26 @@ in
           # Determinate's Nix dashboard (commands, cache hits, failures, build time), TraceQL on the Tempo data source
           # (uid tempo). From github.com/DeterminateSystems/determinate-nix-opentelemetry-grafana-example,
           # config/grafana/provisioning/dashboards/nix.json, at main of 2026-12-03.
+          # Its two cache panels count a download as a SubstitutionGoal span with nix.build.status = Substituted, which
+          # our Determinate Nix (3.x, Nix 2.35) never sets, so they showed no downloads and a 0% hit rate. A download is
+          # a Substitute span here (one per path copied from a cache, with its nix.substituter); seen 2026-12-12, 26 of
+          # them beside 805 builds in a day. The query and the series' rename change to match.
           {
             name = "determinate-nix.json";
-            path = pkgs.fetchurl {
-              url = "https://raw.githubusercontent.com/DeterminateSystems/determinate-nix-opentelemetry-grafana-example/d6bad2dd6ae2965157e79c6fd19e29e0a97e9f2e/config/grafana/provisioning/dashboards/nix.json";
-              hash = "sha256-4sQAr8RSUGLId6j2diUtKS9aCIPN8UxPukIpJhoKpvs=";
-            };
+            path =
+              pkgs.runCommand "determinate-nix.json"
+                {
+                  src = pkgs.fetchurl {
+                    url = "https://raw.githubusercontent.com/DeterminateSystems/determinate-nix-opentelemetry-grafana-example/d6bad2dd6ae2965157e79c6fd19e29e0a97e9f2e/config/grafana/provisioning/dashboards/nix.json";
+                    hash = "sha256-4sQAr8RSUGLId6j2diUtKS9aCIPN8UxPukIpJhoKpvs=";
+                  };
+                }
+                ''
+                  substitute $src $out \
+                    --replace-fail '(name = \"SubstitutionGoal\" && span.nix.build.status = \"Substituted\")' \
+                      '(name = \"Substitute\" && status != error)' \
+                    --replace-fail '".*SubstitutionGoal.*"' '".*Substitute.*"'
+                '';
           }
           {
             name = "nvidia-gpu.json";
