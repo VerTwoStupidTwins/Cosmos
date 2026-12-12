@@ -276,6 +276,21 @@ in
         ];
       };
 
+      # Hermes' smart approvals ask a chat model for one word (APPROVE, DENY or ESCALATE); the decision model answers
+      # only /v1/systemone. This adapter (approval-adapter.py, from 85ce960 on lugh) takes Hermes' chat request, asks
+      # the decision model and replies with its choice; approving needs half the probability, and anything it can't
+      # read or answer escalates. Without it, from 2026-11-26 to 2026-12-12, every check got a 501, retried for about
+      # 3 s and fell back to main. Retested 2026-12-12 with Hermes' current wording: 8 of 8 harmful commands denied,
+      # 7 of 8 everyday ones approved, each in well under a second.
+      llm.models.approval = {
+        command = lib.concatStringsSep " " [
+          "${pkgs.python3.interpreter} -I ${./approval-adapter.py}"
+          "--port \${PORT}"
+          "--decision-url http://127.0.0.1:${toString config.llm.port}/upstream/decision"
+        ];
+        checkEndpoint = "/health";
+      };
+
       # Every memory and wiki search embeds. Its projector embeds pictures into the same space as text.
       llm.models.embedding = {
         backend = "cuda";

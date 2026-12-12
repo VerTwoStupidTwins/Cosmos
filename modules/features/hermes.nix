@@ -861,7 +861,8 @@ in
             "hermes_otel"
           ];
 
-          # The decision model approves clearly safe commands. Anything it denies or is unsure about asks the owner.
+          # The decision model approves clearly safe commands, so work can run without the owner (in a background
+          # delegation, an unapproved command is blocked rather than asked). Anything it denies or is unsure about asks.
           approvals.mode = "smart";
 
           # Untrusted servers ask before every tool not marked read-only; our read tools carry that mark.
@@ -888,7 +889,9 @@ in
             background_review = onNabu "helper" 300;
             curator = onNabu "helper" 600;
             vision = onNabu "vision" 120;
-            approval = onNabu "decision" 30;
+            # The decision model, through its adapter on nabu (approval-adapter.py): Hermes asks over chat, d1-2B answers
+            # through /v1/systemone. Asked as "decision", every check got a 501 and fell back to main.
+            approval = onNabu "approval" 30;
           };
 
           web.backend = "tavily";
