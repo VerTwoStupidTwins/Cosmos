@@ -184,7 +184,7 @@ in
           nodes.lugh.interfaces = {
             enp4s0 = {
               network = "home";
-              addresses = [ "10.77.10.225" ];
+              addresses = [ "10.77.10.22" ];
               physicalConnections = [ (mkConnection "router" "lan") ];
             };
             nb-wt0 = {
@@ -196,7 +196,7 @@ in
           nodes.nabu.interfaces = {
             enp179s0f1 = {
               network = "home";
-              addresses = [ "10.77.10.138" ];
+              addresses = [ "10.77.10.20" ];
               physicalConnections = [ (mkConnection "router" "lan") ];
             };
             nb-wt0 = {
@@ -209,7 +209,7 @@ in
             wlp1s0 = {
               network = "home";
               type = "wifi";
-              addresses = [ "10.77.10.189 (Wi-Fi)" ];
+              addresses = [ "10.77.10.24 (Wi-Fi)" ];
               physicalConnections = [ (mkConnection "router" "lan") ];
             };
             nb-wt0 = {
@@ -221,7 +221,7 @@ in
           nodes.brigid.interfaces = {
             eno1 = {
               network = "home";
-              addresses = [ "10.77.10.208" ];
+              addresses = [ "10.77.10.21" ];
               physicalConnections = [ (mkConnection "router" "lan") ];
             };
             nb-wt0 = {
@@ -233,7 +233,7 @@ in
           nodes.kuebiko.interfaces = {
             enp2s0 = {
               network = "home";
-              addresses = [ "10.77.10.213" ];
+              addresses = [ "10.77.10.25" ];
               physicalConnections = [ (mkConnection "router" "lan") ];
             };
             nb-wt0 = {
@@ -245,7 +245,7 @@ in
           nodes.nisaba.interfaces = {
             enp8s0 = {
               network = "home";
-              addresses = [ "10.77.10.110" ];
+              addresses = [ "10.77.10.23" ];
               physicalConnections = [ (mkConnection "router" "lan") ];
             };
             nb-wt0 = {
