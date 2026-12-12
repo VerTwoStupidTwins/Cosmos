@@ -205,10 +205,11 @@ in
         (graph "hermes" "Tokens per minute" "Read and written, by model" 36)
         (graph "hermes" "Time to first token" "How long a streamed reply takes to start" 11)
       ];
-      # Which models llama-swap has loaded on nabu, over the day: what's on each card, and when one swapped out.
-      loadedModels = [
-        (lib.recursiveUpdate (graph "models" "Loaded models" "On nabu, last 24 hours" 1) {
-          "Loaded models".widget.classes = "h-44";
+      # Which models did the day's work on nabu, in tokens. (Its loaded-models timeline was tried first: every model
+      # stays loaded, so it was a wall of green.)
+      modelWork = [
+        (lib.recursiveUpdate (graph "models" "Work by model" "Tokens on nabu, last 24 hours" 6) {
+          "Work by model".widget.classes = "h-44";
         })
       ];
       modelGraphs = [
@@ -515,37 +516,53 @@ in
                     _: service:
                     service
                     // {
-                      widget = {
-                        type = "prometheusmetric";
-                        url = prometheus;
-                        refreshInterval = 60000;
-                        metrics = [
-                          (metric "Turns"
-                            ''sum(increase(gen_ai_agent_token_usage_count{gen_ai_token_type="output"}[24h])) or vector(0)''
-                            count
-                          )
-                          (metric "Tokens"
-                            "sum(increase(hermes_token_usage_total{token_type=~\"input|output\"}[24h])) or vector(0)"
-                            {
-                              type = "number";
-                              options = {
-                                notation = "compact";
-                                maximumFractionDigits = 1;
-                              };
-                            }
-                          )
-                          (metric "Approvals" "sum(increase(hermes_approval_count_total[24h])) or vector(0)" count)
-                          (metric "Errors"
-                            ''(sum(increase(hermes_api_error_count_total[24h])) or vector(0)) + (sum(increase(gen_ai_execute_tool_duration_seconds_count{error_type!=""}[24h])) or vector(0))''
-                            count
-                          )
-                        ];
-                      };
+                      # Six tiles in two rows of three, larger than a host's (homepage.css), to fill a card as tall as the graphs.
+                      id = "hermes-day";
+                      # Homepage shows four metrics a widget at most, so two widgets of three, one row each.
+                      widgets =
+                        map
+                          (metrics: {
+                            type = "prometheusmetric";
+                            url = prometheus;
+                            refreshInterval = 60000;
+                            inherit metrics;
+                          })
+                          [
+                            [
+                              (metric "Turns"
+                                ''sum(increase(gen_ai_agent_token_usage_count{gen_ai_token_type="output"}[24h])) or vector(0)''
+                                count
+                              )
+                              (metric "Tokens"
+                                "sum(increase(hermes_token_usage_total{token_type=~\"input|output\"}[24h])) or vector(0)"
+                                {
+                                  type = "number";
+                                  options = {
+                                    notation = "compact";
+                                    maximumFractionDigits = 1;
+                                  };
+                                }
+                              )
+                              (metric "Model calls" "sum(increase(hermes_model_usage_total[24h])) or vector(0)" count)
+                            ]
+                            [
+                              (metric "Approvals" "sum(increase(hermes_approval_count_total[24h])) or vector(0)" count)
+                              (metric "Errors"
+                                ''(sum(increase(hermes_api_error_count_total[24h])) or vector(0)) + (sum(increase(gen_ai_execute_tool_duration_seconds_count{error_type!=""}[24h])) or vector(0))''
+                                count
+                              )
+                              (metric "Busy" "(sum(increase(hermes_active_time_seconds_total[24h])) or vector(0)) / 3600" {
+                                type = "number";
+                                options.maximumFractionDigits = 1;
+                                suffix = " h";
+                              })
+                            ]
+                          ];
                     }
                   ) entry
                 ) (sited.Hermes or [ ])
                 ++ hermesGraphs;
-              Models = loadedModels;
+              Models = modelWork;
               Speed = modelGraphs;
               Health = [
                 health

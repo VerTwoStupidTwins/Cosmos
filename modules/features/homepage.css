@@ -145,6 +145,18 @@ li.service[id^="tag-"] .service-description {
   color: rgb(242 194 101);
 }
 
+/* Hermes' day on the AI tab (homepage.nix, id hermes-day): two rows of three tiles, larger than a host's. */
+#hermes-day .service-block {
+  padding: 0.9rem 0.25rem !important;
+}
+/* Each widget's row is pushed to the card's foot; the second follows the first instead of splitting the space. */
+#hermes-day .service-card > .service-container ~ .service-container {
+  margin-top: 0;
+}
+#hermes-day .service-block-value {
+  font-size: 1.35rem !important;
+}
+
 /* The stat tiles (CPU, memory, ...): the number first, the label small and quiet under it. */
 .service-block {
   background: rgb(var(--hp-ink) / 0.045) !important;
