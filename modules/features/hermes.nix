@@ -313,13 +313,15 @@ in
               enabled = false;
             });
         plugins.enabled = lib.remove "obsidian" cfg.settings.plugins.enabled;
-        # Its own subagents, for bounded pieces of a change, run on lugh's coding model (Ornith on the B580, two at
-        # once; stopped while Wolf streams), next to the clone. Planning stays on Claude; it never hands work to
-        # itself.
+        # It runs on main like the everyday profile, but thinks briefly: with a plan from Claude its job is mostly
+        # applying a diff, and a small fix without one still gets some reasoning. Thinking is chosen per request, so it
+        # shares the loaded main with chats thinking at xhigh. Its own subagents, for bounded pieces of a change, don't
+        # think at all (main answered in 4 tokens without, 57 with). They had a coding model on lugh's B580 until
+        # 2026-12-12, which Wolf stopped mid-task whenever a game streamed. Planning stays on Claude; it never hands
+        # work to itself.
+        agent.reasoning_overrides.main = "low";
         delegation = {
-          model = "coder";
-          base_url = "http://127.0.0.1:8080/v1";
-          api_key = modelKey;
+          reasoning_effort = "none";
           backends.research-routing.code_profile = null;
         };
       };
@@ -818,9 +820,9 @@ in
             supports_vision = false;
           };
 
-          # Main thinks at its deepest level. Its Qwen4 template takes only low, high and xhigh, and rejected the medium
-          # Hermes sends by default (a 400 on each conversation's first turn, then a retry without it). Set for main
-          # only, so the Claude routes and lugh's coder keep their own defaults.
+          # Main thinks at its deepest level. Its Qwen4 template takes only off (Hermes' none), low, high and xhigh,
+          # and rejected the medium Hermes sends by default (a 400 on each conversation's first turn, then a retry
+          # without it). Set for main only, so the Claude routes keep their own defaults; the code profile sets its own.
           agent.reasoning_overrides.main = "xhigh";
 
           # Subagents run on main too, so no model swap. Research and UI design go to Claude instead (research-routing).
