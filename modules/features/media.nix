@@ -1089,7 +1089,9 @@ in
             "episodes"
           ]
           // {
-            # What's playing now, under the counts; the counts need enableBlocks.
+            # What's playing now, under the counts; the counts need enableBlocks. Version 2 calls Jellyfin's current
+            # paths with the key in a header: the default /emby/ paths answer 404 here, and put the key in the log.
+            version = 2;
             enableBlocks = true;
             enableNowPlaying = true;
           };
