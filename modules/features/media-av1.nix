@@ -115,18 +115,30 @@ in
           # off either way scores 37 to 76), every second frame scored, all the frames pooled. The whole file is encoded
           # with the same settings, so samples judge it fairly at a fraction of the decoding. A clip that can't be
           # scored makes the whole score 0.
+          #
+          # Frames are paired by count, not timestamp: about one in eight of an encode's timestamps comes out 1 ms off
+          # the original's, and pairing by timestamp then set an encoded frame against the original's previous one,
+          # every few frames, in some clips and not others. Doom (2005) scored 53.6 (5th percentile 2.1) in one clip
+          # that way and 94.6 paired by count; six Blu-ray films were kept for it. Each clip starts halfway between two
+          # frames, so a 1 ms difference can't change which frame comes first in either file.
           score() {
-            local length clip i
+            local length clip i rate
             local -a starts
             length=$(duration "$f" || echo 0)
+            rate=$(probe stream=r_frame_rate "$f" || echo 24/1)
             if [ "$length" -lt 240 ]; then starts=(0); clip=$length; else
               starts=(); for i in 0 1 2 3 4 5; do starts+=( $(( length * (2 * i + 1) / 12 - 10 )) ); done; clip=20
             fi
+            for i in "''${!starts[@]}"; do
+              starts[i]=$(awk -v s="''${starts[$i]}" -v r="$rate" \
+                'BEGIN { split(r, q, "/"); fps = q[1] / (q[2] ? q[2] : 1); if (!(fps > 0)) fps = 24
+                         printf "%.4f", (int(s * fps) + 0.5) / fps }')
+            done
             rm -f "$work"/vmaf-*.json
             for i in "''${!starts[@]}"; do
               timeout "$(left)" ffmpeg -nostdin -hide_banner -loglevel error \
                 -ss "''${starts[$i]}" -t "$clip" -i "$out" -ss "''${starts[$i]}" -t "$clip" -i "$f" -lavfi \
-                "[0:v:0]setpts=PTS-STARTPTS,format=yuv420p[d];[1:v:0]setpts=PTS-STARTPTS,format=yuv420p[r];[d][r]libvmaf=n_subsample=2:n_threads=4:log_fmt=json:log_path=$work/vmaf-$i.json" \
+                "[0:v:0]settb=AVTB,setpts=N,format=yuv420p[d];[1:v:0]settb=AVTB,setpts=N,format=yuv420p[r];[d][r]libvmaf=n_subsample=2:n_threads=4:log_fmt=json:log_path=$work/vmaf-$i.json" \
                 -f null - || return 0
             done
             jq -rs --argjson n "''${#starts[@]}" '
