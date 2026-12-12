@@ -161,7 +161,8 @@ in
       };
       CosmosReaders = {
         members = [ "boox" ];
-        description = "the owner's reading devices (the Boox e-reader): a few sites on lugh, nothing else";
+        # No policy since Kavita went (2026-12-12): kept for the next book server, which lists "boox" in its peers.
+        description = "the owner's reading devices (the Boox e-reader): no access while nothing serves books";
       };
       CosmosDesktop = {
         members = [
@@ -280,7 +281,6 @@ in
         to = [ "CosmosNas" ];
         protocol = "tcp";
         ports = [
-          "5000"
           "5055"
           "6767"
           "6768"
@@ -295,14 +295,7 @@ in
           "8111"
           "9696"
         ];
-        why = "lugh's nginx serves nisaba's media apps as <app>.gatica.one (media.nix): Jellyfin, Seerr, SABnzbd, Sonarr and Radarr (and their anime pair), Prowlarr, Bazarr (and its anime twin), Bookshelf, Shoko, Kavita, Whisparr";
-      };
-      CosmosReaderSites = {
-        from = [ "CosmosReaders" ];
-        to = [ "CosmosInfra" ];
-        protocol = "tcp";
-        ports = [ "443" ];
-        why = "the reading devices reach lugh's sites, but nginx only lets them into those that list them (web.sites.<name>.peers): books.gatica.one (Kavita, media.nix)";
+        why = "lugh's nginx serves nisaba's media apps as <app>.gatica.one (media.nix): Jellyfin, Seerr, SABnzbd, Sonarr and Radarr (and their anime pair), Prowlarr, Bazarr (and its anime twin), Bookshelf, Shoko, Whisparr";
       };
       CosmosNasDirect = {
         from = [ "CosmosAdmin" ];
