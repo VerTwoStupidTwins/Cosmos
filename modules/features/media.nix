@@ -1060,7 +1060,8 @@ in
         }
         // extra;
       # Live numbers on the media cards (Homepage widgets), fetched by lugh's Homepage straight from nisaba over
-      # NetBird. The keys are copies of nisaba's in lugh.yaml, so a key changed in an app has to be changed there too.
+      # NetBird. The keys are in lugh.yaml (copies of nisaba's where nisaba has one), so a key changed in an app has to be
+      # changed there too.
       keyed = app: type: fields: {
         inherit type fields;
         url = "http://${nisaba}:${toString ports.${app}}";
@@ -1093,6 +1094,48 @@ in
           "queued"
           "books"
         ];
+        # Whisparr v3 is built on Radarr and answers Radarr's API.
+        whisparr = keyed "whisparr" "radarr" [
+          "missing"
+          "queued"
+          "movies"
+        ];
+        bazarr = keyed "bazarr" "bazarr" [
+          "missingEpisodes"
+          "missingMovies"
+        ];
+        bazarr-anime = keyed "bazarr-anime" "bazarr" [
+          "missingEpisodes"
+          "missingMovies"
+        ];
+        seerr = keyed "seerr" "seerr" [
+          "pending"
+          "processing"
+          "completed"
+        ];
+        # Homepage has no Shoko widget: its dashboard stats, unrecognised files (ones to link by hand) among them.
+        shoko = {
+          type = "customapi";
+          url = "http://${nisaba}:${toString ports.shoko}/api/v3/Dashboard/Stats";
+          headers.apikey = "{{HOMEPAGE_VAR_SHOKO_KEY}}";
+          mappings = [
+            {
+              field = "FileCount";
+              label = "Files";
+              format = "number";
+            }
+            {
+              field = "SeriesCount";
+              label = "Series";
+              format = "number";
+            }
+            {
+              field = "UnrecognizedFiles";
+              label = "Unrecognised";
+              format = "number";
+            }
+          ];
+        };
         prowlarr = keyed "prowlarr" "prowlarr" [
           "numberOfGrabs"
           "numberOfQueries"
@@ -1214,6 +1257,7 @@ in
             group = "Library";
             icon = "jellyseerr.png";
             description = "Request movies and shows";
+            widget = widgets.seerr;
           };
         };
       }
