@@ -424,6 +424,17 @@
                 }
               ];
             }
+
+            # Simpler cuts for the homepage's AI tab (homepage.nix), which frames panels by id. Tokens per minute above
+            # splits every model by token type, ten lines at a glance; this is one line a model. Cached tokens are
+            # already in input, so only input and output count.
+            (row 35 "On the homepage" 87)
+            (panel 36 "Tokens per minute, by model" "timeseries" (pos 0 88 24 8) [
+              {
+                expr = ''sum by (model) (rate(hermes_token_usage_total{token_type=~"input|output"}[$__rate_interval])) * 60'';
+                legendFormat = "{{model}}";
+              }
+            ] { fieldConfig.defaults.unit = "short"; })
           ];
         }
       );
