@@ -37,7 +37,7 @@
         '';
         homepage = {
           name = "LubeLogger";
-          group = "Apps";
+          group = "Home & auto";
           icon = "lubelogger.png";
           description = "Car maintenance and fuel";
         };

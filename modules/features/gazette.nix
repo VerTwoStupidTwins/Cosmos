@@ -160,7 +160,7 @@
         healthPath = "/healthz";
         homepage = {
           name = "Gazette";
-          group = "Apps";
+          group = "Everyday";
           icon = "mdi-newspaper-variant-outline";
           description = "The town crier's daily paper";
         };

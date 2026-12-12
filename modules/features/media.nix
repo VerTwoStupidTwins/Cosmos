@@ -1044,7 +1044,9 @@ in
           websockets = true;
           homepage = {
             inherit name description;
-            group = "Media";
+            group = "Downloads";
+            # The anime pair show as their parent's name with a small "anime" pill (homepage.nix).
+            tag = if lib.hasSuffix "-anime" app then "anime" else null;
             # Bookshelf is a Readarr fork, with no icon of its own in the set; the anime pair look like their parents.
             icon =
               {
@@ -1090,7 +1092,7 @@ in
           '';
           homepage = {
             name = "Jellyfin";
-            group = "Media";
+            group = "Library";
             icon = "jellyfin.png";
             description = "Movies, TV and anime";
           };
@@ -1103,7 +1105,7 @@ in
           websockets = true;
           homepage = {
             name = "Kavita";
-            group = "Media";
+            group = "Library";
             icon = "kavita.png";
             description = "Books";
           };
@@ -1113,7 +1115,7 @@ in
           healthPath = "/api/v1/status";
           homepage = {
             name = "Seerr";
-            group = "Media";
+            group = "Library";
             icon = "jellyseerr.png";
             description = "Request movies and shows";
           };

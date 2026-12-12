@@ -42,7 +42,7 @@
         websockets = true;
         homepage = {
           name = "ntfy";
-          group = "Monitoring";
+          group = "Tools";
           icon = "ntfy.png";
           description = "Alerts to the phone";
         };

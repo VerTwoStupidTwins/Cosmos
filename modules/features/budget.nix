@@ -57,7 +57,7 @@
         '';
         homepage = {
           name = "Actual Budget";
-          group = "Apps";
+          group = "Home & auto";
           icon = "actual-budget.png";
           description = "Budget";
         };

@@ -57,7 +57,7 @@
         healthPath = "/healthcheck";
         homepage = {
           name = "Miniflux";
-          group = "Apps";
+          group = "Everyday";
           icon = "miniflux.png";
           description = "News and blogs";
         };

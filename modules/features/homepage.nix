@@ -3,10 +3,14 @@
 let
   # Every host lugh watches, for a card each (CPU, memory, root disk, uptime from Prometheus).
   hosts = builtins.attrNames config.hosts;
+  # The sites' subsections (web.sites.<name>.homepage.group), each on a tab below.
   groups = [
-    "Apps"
-    "Media"
-    "Monitoring"
+    "Hermes"
+    "Everyday"
+    "Home & auto"
+    "Library"
+    "Downloads"
+    "Tools"
     "Infrastructure"
   ];
 in
@@ -32,13 +36,23 @@ in
       };
 
       sites = lib.filterAttrs (_: site: site.homepage != null) config.web.sites;
+      hrefOf = name: site: "https://${name}.gatica.one${site.homepage.path}";
       card = name: site: {
         ${site.homepage.name} = {
-          href = "https://${name}.gatica.one${site.homepage.path}";
+          href = hrefOf name site;
           inherit (site.homepage) icon description;
           siteMonitor = "https://${name}.gatica.one${site.healthPath}";
-        };
+        }
+        # A tagged card gets an id, for the short name and pill drawn over it (homepage.css, tagCSS below).
+        // lib.optionalAttrs (site.homepage.tag != null) { id = name; };
       };
+      tagged = lib.filterAttrs (_: site: site.homepage.tag != null) sites;
+      tagCSS = lib.concatStrings (
+        lib.mapAttrsToList (name: site: ''
+          #${name} .service-name::before { content: "${lib.removeSuffix " ${lib.toSentenceCase site.homepage.tag}" site.homepage.name}"; }
+          #${name} .service-name::after { content: "${site.homepage.tag}"; }
+        '') tagged
+      );
       siteGroup =
         group:
         let
@@ -166,25 +180,55 @@ in
         };
       };
 
-      # Graphs: panels of Grafana's Internet dashboard (internet.nix), framed. Grafana allows embedding
+      # Graphs: panels of provisioned Grafana dashboards, by uid and panel id, framed. Grafana allows embedding
       # (observability.nix), and its sign-in cookie comes along because home. and grafana. are the same site.
-      graph = name: description: panelId: {
+      graph = dashboard: name: description: panelId: {
         ${name} = {
           icon = "grafana.png";
-          href = "https://grafana.gatica.one/d/internet?viewPanel=panel-${toString panelId}";
+          href = "https://grafana.gatica.one/d/${dashboard}?viewPanel=panel-${toString panelId}";
           inherit description;
           widget = {
             type = "iframe";
-            name = "internet-${toString panelId}";
-            src = "https://grafana.gatica.one/d-solo/internet/internet?orgId=1&panelId=${toString panelId}&from=now-24h&to=now&theme=dark&refresh=5m";
+            name = "${dashboard}-${toString panelId}";
+            src = "https://grafana.gatica.one/d-solo/${dashboard}/${dashboard}?orgId=1&panelId=${toString panelId}&from=now-24h&to=now&theme=dark&refresh=5m";
             loadingStrategy = "lazy";
           };
         };
       };
+      # The Internet dashboard (internet.nix).
       trends = [
-        (graph "Speed" "Speed tests, last 24 hours" 4)
-        (graph "Latency" "Median ping, last 24 hours" 2)
+        (graph "internet" "Speed" "Speed tests, last 24 hours" 4)
+        (graph "internet" "Latency" "Median ping, last 24 hours" 2)
       ];
+      # The AI tab: Hermes' dashboard (hermes-dashboard.nix) beside its card, and the models' (model-metrics.nix).
+      hermesGraphs = [
+        (graph "hermes" "Tokens per minute" "Read and written, every model together" 8)
+        (graph "hermes" "Time to first token" "How long a streamed reply takes to start" 11)
+      ];
+      modelGraphs = [
+        (graph "models" "Tokens written per second" "llama.cpp on nabu, last 24 hours" 2)
+        (graph "models" "Generation speed while writing" "Speed while writing, not counting idle time" 4)
+      ];
+
+      # Pinned on Home: the sites opened most, as icons (bookmarks), by site name. Their cards stay on their tabs.
+      pinned = [
+        "hermes"
+        "jellyfin"
+        "grafana"
+        "git"
+        "rss"
+        "frigate"
+        "seerr"
+        "garage"
+      ];
+      pin = name: {
+        ${sites.${name}.homepage.name} = [
+          {
+            inherit (sites.${name}.homepage) icon;
+            href = hrefOf name sites.${name};
+          }
+        ];
+      };
 
       # The home router's own admin page. The link is a LAN address, so it only opens from a device on the home
       # network. lugh's pings to it (internet.nix) give the numbers, so the card shows whether the router is answering.
@@ -250,29 +294,57 @@ in
         inherit name;
         layout.iconsOnly = true;
       };
+      # Each tab is a use case (the Direction D design, 2026-12-12): Home is the daily glance, the rest by what they're for.
       tabs = [
         {
           name = "Home";
           groups = [
-            (row "Systems" (builtins.length hosts))
-            # Alone, full width, so a long list doesn't stretch the host cards.
+            # First, under the tabs, so anything firing is seen; alone and full width, so a long list doesn't stretch
+            # the host cards.
             (row "Alerts" 1)
-            (row "Apps" 3)
-            (side "Cosmos")
-            (side "Nix")
+            (row "Systems" 3)
+            (side "Pinned")
+          ];
+        }
+        {
+          name = "AI";
+          groups = [
+            (row "Hermes" 3)
+            (row "Models" 2)
+          ];
+        }
+        {
+          name = "Media";
+          groups = [
+            (row "Library" 3)
+            (row "Downloads" 3)
+          ];
+        }
+        {
+          name = "Life";
+          groups = [
+            (row "Everyday" 3)
+            (row "Home & auto" 3)
           ];
         }
         {
           name = "Monitoring";
           groups = [
             (row "Trends" 2)
-            (row "Network" 4)
-            (row "Monitoring" 4)
+            (row "Network" 3)
+            (row "Tools" 4)
           ];
         }
         {
           name = "Infrastructure";
-          groups = [ (row "Infrastructure" 4) ];
+          groups = [ (row "Infrastructure" 3) ];
+        }
+        {
+          name = "Links";
+          groups = [
+            (side "Cosmos")
+            (side "Nix")
+          ];
         }
       ];
       tabGroups = lib.concatMap (tab: map (group: group.name) tab.groups) tabs;
@@ -343,10 +415,9 @@ in
             sited = lib.mergeAttrsList (lib.concatMap siteGroup groups);
             all = sited // {
               Systems = map hostCard hosts;
-              # Anything firing, under the hosts.
               Alerts = [ alerts ];
-              # Media joins the apps on Home: one row, not two half-empty ones.
-              Apps = (sited.Apps or [ ]) ++ (sited.Media or [ ]);
+              Hermes = (sited.Hermes or [ ]) ++ hermesGraphs;
+              Models = modelGraphs;
               Network = [
                 routerCard
                 internet
@@ -357,6 +428,7 @@ in
           in
           lib.concatMap (name: lib.optional (all ? ${name}) { ${name} = all.${name}; }) tabGroups;
         bookmarks = [
+          { Pinned = map pin pinned; }
           {
             Cosmos = [
               {
@@ -465,6 +537,7 @@ in
           }}
 
           ${builtins.readFile ./homepage.css}
+          ${tagCSS}
         '';
         # The Gazette's headline above the tabs (gazette.nix).
         customJS = builtins.readFile ./homepage.js;

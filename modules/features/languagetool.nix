@@ -88,7 +88,7 @@
         # It has no page of its own, so the card is mostly its up/down dot; it links to the language list.
         homepage = {
           name = "LanguageTool";
-          group = "Apps";
+          group = "Everyday";
           icon = "si-languagetool";
           description = "Grammar checking for Obsidian and the browser";
           path = "/v2/languages";

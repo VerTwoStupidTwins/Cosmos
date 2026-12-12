@@ -585,7 +585,7 @@ in
         websockets = true;
         homepage = {
           name = "Grafana";
-          group = "Monitoring";
+          group = "Tools";
           icon = "grafana.png";
           description = "Dashboards: hosts, GPUs, DNS, logs";
         };
@@ -598,7 +598,7 @@ in
         sso = true;
         homepage = {
           name = "Prometheus";
-          group = "Monitoring";
+          group = "Tools";
           icon = "prometheus.png";
           description = "Metrics, targets and alert rules";
         };
@@ -609,7 +609,7 @@ in
         sso = true;
         homepage = {
           name = "Alertmanager";
-          group = "Monitoring";
+          group = "Tools";
           icon = "alertmanager.png";
           description = "Firing alerts and silences";
         };

@@ -352,7 +352,7 @@ in
       '';
       homepage = {
         name = "Frigate";
-        group = "Apps";
+        group = "Home & auto";
         icon = "frigate.png";
         description = "Cameras and what they've seen";
       };

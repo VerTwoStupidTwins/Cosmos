@@ -40,13 +40,27 @@ in
                     lib.types.submodule {
                       options = {
                         name = lib.mkOption { type = lib.types.str; };
+                        # The subsection it sits in; homepage.nix puts each on its tab (Life, AI, Media, Monitoring,
+                        # Infrastructure).
                         group = lib.mkOption {
                           type = lib.types.enum [
-                            "Apps"
-                            "Media"
-                            "Monitoring"
+                            "Everyday"
+                            "Home & auto"
+                            "Hermes"
+                            "Library"
+                            "Downloads"
+                            "Tools"
                             "Infrastructure"
                           ];
+                        };
+                        tag = lib.mkOption {
+                          type = lib.types.nullOr lib.types.str;
+                          default = null;
+                          description = ''
+                            A small lowercase pill after the name, which then shows without that word: "Sonarr Anime"
+                            with tag "anime" reads Sonarr [anime]. The full name stays the card's key, so its status
+                            check stays its own.
+                          '';
                         };
                         icon = lib.mkOption {
                           type = lib.types.str;

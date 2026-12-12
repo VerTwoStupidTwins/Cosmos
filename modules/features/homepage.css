@@ -74,6 +74,35 @@ body,
   margin-top: 0.1rem;
 }
 
+/* A card with a tag (web.sites.<name>.homepage.tag, and an id here): its short name and the tag as a small pill,
+ * drawn from content homepage.nix writes for that id. Its own text, the full name, stays as the card's key and is
+ * hidden by a zero font size; the description sets its own size, so it stays. */
+li.service[id] .service-name {
+  font-size: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.4rem;
+}
+li.service[id] .service-name::before {
+  font-size: 0.95rem;
+  line-height: 1.4rem;
+}
+li.service[id] .service-name::after {
+  order: 1;
+  font-size: 0.66rem;
+  font-weight: 500;
+  line-height: 1;
+  padding: 0.18rem 0.5rem;
+  border-radius: 999px;
+  background: rgb(var(--hp-accent) / 0.18);
+  color: rgb(var(--hp-ink) / 0.85);
+}
+li.service[id] .service-description {
+  order: 2;
+  flex-basis: 100%;
+}
+
 /* The stat tiles (CPU, memory, ...): the number first, the label small and quiet under it. */
 .service-block {
   background: rgb(var(--hp-ink) / 0.045) !important;

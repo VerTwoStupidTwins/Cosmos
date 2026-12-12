@@ -250,7 +250,7 @@
         healthPath = "/api/healthz";
         homepage = {
           name = "Forgejo";
-          group = "Apps";
+          group = "Home & auto";
           icon = "forgejo.png";
           description = "Cosmos and its CI";
         };

@@ -412,7 +412,7 @@ in
         '';
         homepage = {
           name = "Hermes";
-          group = "Apps";
+          group = "Hermes";
           icon = "mdi-robot-happy-outline";
           description = "The agent: chats, memory, skills, schedules";
         };

@@ -45,7 +45,7 @@
         '';
         homepage = {
           name = "Foundry VTT";
-          group = "Apps";
+          group = "Home & auto";
           icon = "foundry-vtt.png";
           description = "Tabletop games";
         };

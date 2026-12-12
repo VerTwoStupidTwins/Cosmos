@@ -59,7 +59,7 @@
         '';
         homepage = {
           name = "Homebox";
-          group = "Apps";
+          group = "Home & auto";
           icon = "homebox.png";
           description = "What's where";
         };
