@@ -295,6 +295,21 @@ in
         "seerr"
         "garage"
       ];
+      # An outside link: name, icon, address and what it's for.
+      link =
+        fields:
+        let
+          at = builtins.elemAt fields;
+        in
+        {
+          ${at 0} = [
+            {
+              icon = at 1;
+              href = at 2;
+              description = at 3;
+            }
+          ];
+        };
       pin = name: {
         ${sites.${name}.homepage.name} = [
           {
@@ -424,8 +439,19 @@ in
         {
           name = "Links";
           groups = [
-            (side "Cosmos")
-            (side "Nix")
+            (row "Every site" 5)
+            {
+              name = "Cosmos";
+              layout = { };
+            }
+            {
+              name = "Nix";
+              layout = { };
+            }
+            {
+              name = "Media";
+              layout = { };
+            }
           ];
         }
       ];
@@ -586,68 +612,148 @@ in
           lib.concatMap (name: lib.optional (all ? ${name}) { ${name} = all.${name}; }) tabGroups;
         bookmarks = [
           { Pinned = map pin pinned; }
+          # Every site with a card, A to Z, wherever its card lives: one place to find any of them.
           {
-            Cosmos = [
-              {
-                "Cosmos repo" = [
+            "Every site" =
+              map
+                (
+                  name:
+                  let
+                    inherit (sites.${name}) homepage;
+                  in
                   {
-                    icon = "si-github";
-                    href = "https://github.com/VerTwoStupidTwins/Cosmos";
+                    ${homepage.name} = [
+                      {
+                        inherit (homepage) icon description;
+                        href = hrefOf name sites.${name};
+                      }
+                    ];
                   }
-                ];
-              }
-              {
-                NetBird = [
-                  {
-                    icon = "netbird.png";
-                    href = "https://app.netbird.io";
-                  }
-                ];
-              }
-              {
-                Spaceship = [
-                  {
-                    icon = "mdi-dns";
-                    href = "https://www.spaceship.com/application/advanced-dns-application/manage/gatica.one";
-                  }
-                ];
-              }
+                )
+                (
+                  lib.sort (a: b: lib.toLower sites.${a}.homepage.name < lib.toLower sites.${b}.homepage.name) (
+                    lib.attrNames (lib.filterAttrs (_: site: site.homepage != null) sites)
+                  )
+                );
+          }
+          {
+            Cosmos = map link [
+              [
+                "Cosmos repo"
+                "forgejo.png"
+                "https://git.gatica.one/twins/Cosmos"
+                "On Forgejo, where main lives"
+              ]
+              [
+                "CI runs"
+                "mdi-play-circle-outline"
+                "https://git.gatica.one/twins/Cosmos/actions"
+                "Every host built on each push"
+              ]
+              [
+                "Pull requests"
+                "mdi-source-pull"
+                "https://git.gatica.one/twins/Cosmos/pulls"
+                "Hermes' branches, waiting to merge"
+              ]
+              [
+                "GitHub mirror"
+                "si-github"
+                "https://github.com/VerTwoStupidTwins/Cosmos"
+                "Pushed from Forgejo"
+              ]
+              [
+                "NetBird"
+                "netbird.png"
+                "https://app.netbird.io"
+                "Peers, groups and policies"
+              ]
+              [
+                "Spaceship"
+                "mdi-dns"
+                "https://www.spaceship.com/application/advanced-dns-application/manage/gatica.one"
+                "gatica.one's DNS"
+              ]
             ];
           }
           {
-            Nix = [
-              {
-                Packages = [
-                  {
-                    icon = "nixos.png";
-                    href = "https://search.nixos.org/packages?channel=unstable";
-                  }
-                ];
-              }
-              {
-                Options = [
-                  {
-                    icon = "nixos.png";
-                    href = "https://search.nixos.org/options?channel=unstable";
-                  }
-                ];
-              }
-              {
-                "Home Manager" = [
-                  {
-                    icon = "mdi-home-outline";
-                    href = "https://home-manager-options.extranix.com";
-                  }
-                ];
-              }
-              {
-                Noogle = [
-                  {
-                    icon = "mdi-function-variant";
-                    href = "https://noogle.dev";
-                  }
-                ];
-              }
+            Nix = map link [
+              [
+                "Packages"
+                "nixos.png"
+                "https://search.nixos.org/packages?channel=unstable"
+                "search.nixos.org, unstable"
+              ]
+              [
+                "Options"
+                "nixos.png"
+                "https://search.nixos.org/options?channel=unstable"
+                "NixOS options, unstable"
+              ]
+              [
+                "Home Manager"
+                "mdi-home-outline"
+                "https://home-manager-options.extranix.com"
+                "Its options"
+              ]
+              [
+                "Noogle"
+                "mdi-function-variant"
+                "https://noogle.dev"
+                "Nix and lib functions"
+              ]
+              [
+                "NixOS Wiki"
+                "mdi-book-open-variant"
+                "https://wiki.nixos.org"
+                "How-tos and hardware notes"
+              ]
+              [
+                "nix.dev"
+                "mdi-school-outline"
+                "https://nix.dev"
+                "Tutorials and the Nix manual"
+              ]
+              [
+                "PR tracker"
+                "mdi-source-merge"
+                "https://nixpk.gs/pr-tracker.html"
+                "Which channels a nixpkgs PR has reached"
+              ]
+              [
+                "Determinate"
+                "mdi-snowflake"
+                "https://docs.determinate.systems"
+                "Determinate Nix's docs"
+              ]
+            ];
+          }
+          {
+            Media = map link [
+              [
+                "TRaSH Guides"
+                "mdi-book-cog-outline"
+                "https://trash-guides.info"
+                "Quality profiles Recyclarr follows"
+              ]
+              [
+                "AniDB"
+                "mdi-database-outline"
+                "https://anidb.net"
+                "Where Shoko matches anime"
+              ]
+              [
+                "NZBgeek"
+                "mdi-magnify"
+                "https://nzbgeek.info"
+                "The indexer"
+              ]
+              [
+                "Newshosting"
+                "mdi-server-network"
+                "https://www.newshosting.com"
+                "The Usenet provider"
+              ]
             ];
           }
         ];
