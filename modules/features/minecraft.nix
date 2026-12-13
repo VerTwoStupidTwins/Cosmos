@@ -277,8 +277,13 @@
         console
       ];
 
-      # Over NetBird only: players and the owner's devices.
-      networking.firewall.interfaces."nb-wt0".allowedTCPPorts = [ port ];
+      # Over NetBird only: players and the owner's devices. Plus Podman's bridge, for the game played on lugh itself
+      # through Wolf: its Prism Launcher container reaches mc.gatica.one (lugh's NetBird address) from podman0, so
+      # without this the firewall drops the join before the server sees it.
+      networking.firewall.interfaces = {
+        "nb-wt0".allowedTCPPorts = [ port ];
+        podman0.allowedTCPPorts = [ port ];
+      };
 
       systemd.tmpfiles.settings.minecraft = {
         ${backups}.d = {
