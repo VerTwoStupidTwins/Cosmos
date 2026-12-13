@@ -21,6 +21,7 @@ in
       nixos.forgejo
       nixos.foundry
       nixos.wolf
+      nixos.romm
       nixos.notes
       nixos.cache-push
       # Its own cache too: a build nh's cleanup collected comes back as a download, not a rebuild.
@@ -50,12 +51,14 @@ in
 
     # To nisaba nightly: every service's state, minus what's big and can be had again (metrics, logs, the binary
     # cache, container images, LanguageTool's n-grams) and Nextcloud's leftovers (it moved to the NAS). Minecraft goes
-    # as its nightly archive, not the live world. PostgreSQL goes as a dump (backup.nix).
+    # as its nightly archive, not the live world. PostgreSQL goes as a dump (backup.nix). RomM's ROMs go too: big, but
+    # gathered by hand, and they change little from night to night.
     backup = {
       paths = [
         "/var/lib"
         "/home"
         "/games/minecraft-backups/latest.tar.zst"
+        "/games/romm"
       ];
       exclude = [
         "/var/lib/prometheus2"
@@ -71,6 +74,7 @@ in
         "/var/lib/machines"
         "/var/lib/portables"
         "/var/lib/systemd/coredump"
+        "/games/romm/cache"
       ];
     };
 
