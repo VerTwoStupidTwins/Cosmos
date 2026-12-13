@@ -1,0 +1,70 @@
+--- a/src/blender_mcp/server.py
++++ b/src/blender_mcp/server.py
+@@ -637,6 +637,28 @@
+     return blender_scripts.parse_result(result["result"])
+ 
+ 
++# Blender may run on another machine than this server, so images it renders are
++# written to its own /tmp and read back over the connection, not from this
++# machine's disk.
++def _blender_temp_path(prefix: str) -> str:
++    return f"/tmp/{prefix}_{os.getpid()}_{time.monotonic_ns()}.png"
++
++
++def _fetch_from_blender(path: str) -> bytes:
++    """Read a file Blender wrote, through Blender, and remove it there."""
++    code = (
++        "import base64, os\n"
++        f"_p = {path!r}\n"
++        "with open(_p, 'rb') as _f:\n"
++        "    print(base64.b64encode(_f.read()).decode(), end='')\n"
++        "os.remove(_p)\n"
++    )
++    result = get_blender_connection().send_command("execute_code", {"code": code}, read_only=True)
++    if not isinstance(result, dict) or not result.get("result"):
++        raise Exception("Blender didn't return the image file")
++    return base64.b64decode(result["result"])
++
++
+ def _format_scene_summary(data: dict, fields) -> str:
+     h = data["header"]
+     counts = ", ".join(f"{n} {kind}" for kind, n in sorted(h["object_counts"].items())) or "empty"
+@@ -745,7 +767,7 @@
+     file and scene it shows.
+     """
+     blender = get_blender_connection()
+-    temp_path = os.path.join(tempfile.gettempdir(), f"blender_screenshot_{os.getpid()}.png")
++    temp_path = _blender_temp_path("blender_screenshot")
+ 
+     result = blender.send_command("get_viewport_screenshot", {
+         "max_size": max_size,
+@@ -756,12 +778,7 @@
+     if "error" in result:
+         raise Exception(result["error"])
+ 
+-    if not os.path.exists(temp_path):
+-        raise Exception("Screenshot file was not created")
+-
+-    with open(temp_path, 'rb') as f:
+-        image_bytes = f.read()
+-    os.remove(temp_path)
++    image_bytes = _fetch_from_blender(temp_path)
+     return image_bytes, result
+ 
+ 
+@@ -1674,13 +1691,11 @@
+ 
+ 
+ def _look_via_script(args: dict) -> CallToolResult:
+-    path = os.path.join(tempfile.gettempdir(), f"blender_look_{os.getpid()}.png")
++    path = _blender_temp_path("blender_look")
+     info = _run_script(blender_scripts.LOOK, {**args, "filepath": path})
+     if info.get("error"):
+         raise _LookRefused(info["error"])
+-    with open(path, "rb") as f:
+-        png = f.read()
+-    os.remove(path)
++    png = _fetch_from_blender(path)
+     return CallToolResult(content=[_png_content(png), TextContent(type="text", text=_look_caption(info))])
+ 
+ 

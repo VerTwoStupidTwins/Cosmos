@@ -64,6 +64,11 @@ let
         version = "2.5.2";
         pyproject = true;
         src = blenderSrc;
+        # The server reads the images Blender renders (look, viewport screenshots) from its own disk, at a path on
+        # its own machine: with Hermes on lugh and Blender on brigid, the file is written on brigid and never found.
+        # Patched to have Blender write to its own /tmp (which its sandbox has) and send the bytes back over the
+        # connection.
+        patches = [ ./cad/blender-mcp-remote-files.patch ];
         build-system = [ python.setuptools ];
         dependencies = [
           mcp1
