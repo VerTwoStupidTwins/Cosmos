@@ -88,6 +88,10 @@ in
       hostCard = host: {
         ${host} = {
           icon = if builtins.pathExists (iconOf host) then "/host-icons/${host}.svg" else "nixos.png";
+          # A click opens kitty with SSH to the host, on the desktops (modules/desktop/host-ssh.nix handles the link);
+          # in this tab, as there's no page to open.
+          href = "cosmos-ssh://${host}";
+          target = "_self";
           description = roles.${host} or "";
           widget = {
             type = "prometheusmetric";
