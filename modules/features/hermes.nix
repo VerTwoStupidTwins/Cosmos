@@ -308,6 +308,8 @@ in
               "figures"
               "campaign_figures"
               "art"
+              "blender"
+              "freecad"
             ]
             (_: {
               enabled = false;

@@ -22,6 +22,8 @@ in
       nixos.hermes-desktop
       nixos.observed
       nixos.backup
+      # Blender and FreeCAD for Hermes to model with, sandboxed (cad.nix).
+      nixos.cad
     ];
 
     # To nisaba nightly: home, minus what's downloaded again (Flatpak apps, Steam) and the trash. At the default 05:30,
