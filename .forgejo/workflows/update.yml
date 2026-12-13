@@ -1,7 +1,8 @@
 # .forgejo/workflows/update.yml
 # Every Sunday at midnight (Pacific): update flake.lock, build every host, and open a pull request listing what
 # changes on each, with a summary to the phone (ntfy). Sunday is for reviewing and merging. Also runnable by hand
-# from the Actions tab. The script is .forgejo/scripts/flake-update.sh.
+# from the Actions tab. The script is .forgejo/scripts/flake-update.sh; each phase is a step here, so the run's page
+# shows where it is and how long each part took.
 on:
   schedule:
     - cron: "CRON_TZ=America/Los_Angeles 0 0 * * 0"
@@ -15,5 +16,23 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
-      - name: Update, build and report
-        run: bash .forgejo/scripts/flake-update.sh
+      - name: Check credentials
+        run: bash .forgejo/scripts/flake-update.sh check
+      - name: Build the current lock
+        run: bash .forgejo/scripts/flake-update.sh build-before
+      - name: Update the inputs
+        id: inputs
+        run: bash .forgejo/scripts/flake-update.sh update
+      # Skipped when no input moved.
+      - name: Build the updated lock
+        if: steps.inputs.outputs.moved == 'true'
+        run: bash .forgejo/scripts/flake-update.sh build-after
+      - name: Compare and open the pull request
+        if: steps.inputs.outputs.moved == 'true'
+        run: bash .forgejo/scripts/flake-update.sh report
+      - name: Report the failure
+        if: failure()
+        run: bash .forgejo/scripts/flake-update.sh failed
+      - name: Summary
+        if: always()
+        run: bash .forgejo/scripts/flake-update.sh summary
