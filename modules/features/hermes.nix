@@ -287,6 +287,37 @@ in
       # figure tools, which coding has no use for. Its skills, sessions and state are its own, kept by Hermes.
       codeProfile = "code";
       codeHome = "${hermesHome}/profiles/${codeProfile}";
+
+      # Run as hermes through sudo (see hermes-history below), so it takes only fixed choices: a profile and SQL on
+      # stdin, or a log name and a line count.
+      hermesHistory = pkgs.writeShellScript "hermes-history-as-hermes" ''
+        set -euo pipefail
+        usage() {
+          echo "usage: hermes-history sql [default|${codeProfile}] < query.sql" >&2
+          echo "       hermes-history logs agent|gateway|errors|gui [lines]" >&2
+          exit 2
+        }
+        case "''${1:-}" in
+          sql)
+            case "''${2:-default}" in
+              default) db=${hermesHome}/state.db ;;
+              ${codeProfile}) db=${codeHome}/state.db ;;
+              *) usage ;;
+            esac
+            exec ${lib.getExe pkgs.sqlite} -readonly -safe "$db"
+            ;;
+          logs)
+            case "''${2:-}" in
+              agent | gateway | errors | gui) ;;
+              *) usage ;;
+            esac
+            lines=''${3:-200}
+            [[ $lines =~ ^[0-9]+$ ]] || usage
+            exec ${pkgs.coreutils}/bin/tail -n "$lines" ${hermesHome}/logs/"$2".log
+            ;;
+          *) usage ;;
+        esac
+      '';
       cosmosClone = "${cfg.workingDirectory}/Cosmos";
       codeSettings = lib.recursiveUpdate cfg.settings {
         # Its terminal starts in the clone, which also makes the clone a trusted workspace, so rust-analyzer and the
@@ -455,6 +486,29 @@ in
       users.users.hermes.extraGroups = [
         "notes"
         "systemd-journal"
+      ];
+
+      # Reading Hermes' chats and logs, to review its work. The home is the group's to read (2750, below), but Hermes
+      # sets it back to 0700 whenever it saves a credential or Desktop's lease (secure_parent_dir), so on 2026-12-13
+      # a review lost access mid-afternoon. This reads as hermes instead, without a password and without loosening
+      # Hermes' own lock: SQL from stdin against a profile's state.db, read-only and in sqlite3's safe mode (no
+      # .shell, .system, ATTACH or writes), or the tail of one of its logs.
+      environment.systemPackages = [
+        (pkgs.writeShellScriptBin "hermes-history" ''
+          exec /run/wrappers/bin/sudo -u hermes ${hermesHistory} "$@"
+        '')
+      ];
+      security.sudo.extraRules = [
+        {
+          users = [ "twins" ];
+          runAs = "hermes";
+          commands = [
+            {
+              command = toString hermesHistory;
+              options = [ "NOPASSWD" ];
+            }
+          ];
+        }
       ];
 
       # With twins in the group, Hermes counts a group-writable home as unsafe and refuses to reach its gateway, which
