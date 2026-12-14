@@ -771,6 +771,29 @@ in
           pkgs.shellcheck
           # Converts audio for voice messages.
           pkgs.ffmpeg-headless
+          # PDF pages to images (pdftoppm) and text (pdftotext), and image crops and resizes, so drawings in specs
+          # reach the vision model. Without them Hermes spent most of an hour on 2026-12-14 pip-installing PyMuPDF
+          # into a temporary venv to read one figure.
+          pkgs.poppler-utils
+          pkgs.imagemagick
+          # Commands its terminal reached for and didn't find (state.db, up to 2026-12-14): python3, curl, jq,
+          # file, which, strings, xxd, and nix to evaluate a change to the Cosmos repo before opening a pull request.
+          # Its code tool has its own Python; this one is for scripts run from the terminal.
+          pkgs.python3
+          pkgs.curl
+          pkgs.jq
+          pkgs.file
+          pkgs.which
+          pkgs.binutils
+          pkgs.tinyxxd
+          pkgs.nix
+          # Searching, archives and diffs, which coreutils, findutils, grep and sed alone don't cover.
+          pkgs.ripgrep
+          pkgs.gawk
+          pkgs.diffutils
+          pkgs.gnutar
+          pkgs.gzip
+          pkgs.unzip
           # The Claude plugin sends every request through the official CLI, which holds the login. Log in once as
           # the hermes user: sudo -u hermes -H claude auth login
           pkgs.claude-code
