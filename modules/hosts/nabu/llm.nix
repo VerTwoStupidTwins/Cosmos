@@ -128,8 +128,12 @@ in
             "--cache-ram 32768"
             # The model's own template.
             "--jinja"
-            # The model's sampling (from its GGUF).
-            "--temp 1.0 --top-p 0.95 --top-k 20 --min-p 0"
+            # The model's sampling (from its GGUF), with the presence penalty the Qwen preset pairs it with against
+            # endless repetition. Without it, everyday chats at xhigh looped too: on 2026-12-13 a Blender task thought
+            # in circles for 11 minutes, on its first step, until Hermes' guard cut it. llama.cpp applies the penalty
+            # over the last 64 tokens only, so text quoted from earlier in the context isn't penalised. A request
+            # that sends its own value (Hermes' code profile) still wins.
+            "--temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 --presence-penalty 1.5"
           ];
         # Pictures take the card while they're drawn (image, below); main's file is in the page cache, so it's back
         # about 4 s after the next request.
