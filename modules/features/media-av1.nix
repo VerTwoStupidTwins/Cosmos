@@ -3,10 +3,12 @@ let
   media = "/tank/media";
   # What it re-encodes, under /tank/media/library, in this order: each run walks them from the start, so TV that arrived
   # since the last run goes before the movies carry on. TV passed on the TV first (300 episodes, 41% of the size);
-  # movies are all 1080p SDR, so there's no HDR metadata to lose.
+  # movies are all 1080p SDR, so there's no HDR metadata to lose. Adult came once those two were done (2026-12-14): 117
+  # 8-bit SDR h264 files, 284 GB. Anime waits for a step that re-links re-encoded files in Shoko, which matches by hash.
   libraries = [
     "tv"
     "movies"
+    "adult"
   ];
   # av1_qsv's quality (lower is better and bigger), tried in turn: a file whose encode falls short on VMAF is encoded
   # again a step lower. On a 9 Mb/s Blade Runner 2099 episode 26/22/19 came out at 0.17/0.41/0.75 of the size and
