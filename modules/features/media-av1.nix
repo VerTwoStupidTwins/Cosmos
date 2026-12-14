@@ -100,16 +100,17 @@ in
           probe() { ffprobe -v error -select_streams v:0 -show_entries "$1" -of csv=p=0 "$2" | head -1; }
           duration() { ffprobe -v error -show_entries format=duration -of csv=p=0 "$1" | cut -d. -f1; }
           # enc <quality>: $f to $out, decoded on the card where it can; otherwise in software and handed to it (10-bit
-          # stays 10-bit).
+          # stays 10-bit). Data tracks are left behind: MP4 has no tag for RTP hint or QuickTime timecode tracks, so
+          # copying them failed the whole encode (two adult scenes, 2026-12-14), and no player reads them.
           enc() {
             timeout "$(left)" ffmpeg -nostdin -hide_banner -loglevel error -y \
               -init_hw_device "qsv=hw:$gpu" -hwaccel qsv -hwaccel_output_format qsv -i "$f" \
-              -map 0 -c copy -c:v:0 av1_qsv -preset slower -global_quality "$1" "$out" && return 0
+              -map 0 -map -0:d -c copy -c:v:0 av1_qsv -preset slower -global_quality "$1" "$out" && return 0
             [ "$(left)" -gt 60 ] || return 1
             case "$(probe stream=pix_fmt "$f")" in *10*) fmt=p010le ;; *) fmt=nv12 ;; esac
             timeout "$(left)" ffmpeg -nostdin -hide_banner -loglevel error -y \
               -init_hw_device "qsv=hw:$gpu" -filter_hw_device hw -i "$f" \
-              -map 0 -c copy -vf "format=$fmt,hwupload=extra_hw_frames=64" \
+              -map 0 -map -0:d -c copy -vf "format=$fmt,hwupload=extra_hw_frames=64" \
               -c:v:0 av1_qsv -preset slower -global_quality "$1" "$out"
           }
           # score: VMAF of $out against $f on samples, as "mean 5th-percentile lowest-clip". Six 20-second clips spread
