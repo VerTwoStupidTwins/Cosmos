@@ -63,12 +63,13 @@ in
     # spiking above that; these keep them near 690 W. Inference is mostly limited by memory bandwidth, so the
     # P100s lose little at 200 W.
     # By PCI address, which moves when a card is added or moved (the B50 leaving renumbered the others, 2026-12-03; the
-    # P100s moved to x16 slots behind the second PLX switch, on risers, 2026-12-07).
+    # P100s moved to x16 slots behind the second PLX switch, on risers, 2026-12-07; the 7900 XT moved to an x16 slot
+    # behind the first, 2026-12-15).
     gpu.nvidia.powerLimits = {
       "0000:67:00.0" = 200; # P100, of 125-250 W
       "0000:68:00.0" = 200; # P100
     };
-    gpu.amd.powerLimits."0000:1b:00.0" = 231; # RX 7900 XT, its minimum (stock 257 W)
+    gpu.amd.powerLimits."0000:1c:00.0" = 231; # RX 7900 XT, its minimum (stock 257 W)
 
     # The board's fan headers and temperatures, from its Nuvoton NCT6796D, which nothing loads on its own.
     boot.kernelModules = [ "nct6775" ];
