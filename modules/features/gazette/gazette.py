@@ -209,8 +209,9 @@ def gather(start, end):
         "hottest_c": round(one(prom(f"max(max_over_time(nvidia_smi_temperature_gpu[{w}]))", end), 0)),
     }
 
-    written = by(prom(f"sum by (model) (increase(llamacpp:tokens_predicted_total[{w}]))", end), "model")
-    read = by(prom(f"sum by (model) (increase(llamacpp:prompt_tokens_total[{w}]))", end), "model")
+    # llama.cpp's counters, or Radiance's (main) in vLLM's naming; read is only what wasn't resumed from a cache.
+    written = by(prom(f"sum by (model) (increase(llamacpp:tokens_predicted_total[{w}])) or sum by (model) (increase(vllm:generation_tokens_total[{w}]))", end), "model")
+    read = by(prom(f"sum by (model) (increase(llamacpp:prompt_tokens_total[{w}])) or sum by (model) (increase(radiance:prefill_tokens_total[{w}]))", end), "model")
     stats["tokens"] = {
         "written": {m: int(v) for m, v in written.items() if v >= 1},
         "read": {m: int(v) for m, v in read.items() if v >= 1},

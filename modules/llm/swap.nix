@@ -248,9 +248,15 @@ in
           wantedBy = [ "multi-user.target" ];
           after = [ "llama-swap.service" ];
           serviceConfig = {
-            ExecStart = "${pkgs.python3.interpreter} ${./metrics.py} --listen ${
-              if cfg.openOnMesh then "0.0.0.0" else "127.0.0.1"
-            }:${toString cfg.metricsPort} --swap http://127.0.0.1:${toString cfg.port}";
+            ExecStart = lib.concatStringsSep " " (
+              [
+                "${pkgs.python3.interpreter} ${./metrics.py}"
+                "--listen ${if cfg.openOnMesh then "0.0.0.0" else "127.0.0.1"}:${toString cfg.metricsPort}"
+                "--swap http://127.0.0.1:${toString cfg.port}"
+              ]
+              # Peers' models aren't in llama-swap's list of loaded models; it asks each peer itself.
+              ++ lib.mapAttrsToList (_: peer: "--peer ${peer.proxy}") cfg.peers
+            );
             DynamicUser = true;
             Restart = "on-failure";
             ProtectSystem = "strict";

@@ -336,7 +336,7 @@
                 }
               ]
               {
-                description = "Which models llama-swap had loaded. A turn that starts while its model is unloaded waits for it to load (main shares the 7900 XT with the image model).";
+                description = "Which models llama-swap had loaded, Radiance's main included. A turn that starts while its model is unloaded waits for it to load; main stays loaded, but takes about 75 s to come back after a restart of Radiance.";
                 options = {
                   showValue = "never";
                   mergeValues = true;
@@ -346,7 +346,7 @@
             (panel 33 "Waiting for the model" "timeseries" (pos 0 68 12 8)
               [
                 {
-                  expr = "sum by (model) (llamacpp:requests_deferred)";
+                  expr = "sum by (model) (llamacpp:requests_deferred) or sum by (model) (vllm:num_requests_waiting)";
                   legendFormat = "{{model}} requests waiting";
                 }
                 {
@@ -382,12 +382,12 @@
             (panel 34 "Hermes' share of each model's work" "bargauge" (pos 12 68 12 8)
               [
                 {
-                  expr = ''clamp_max(sum by (model) (increase(hermes_token_usage_total{token_type="output"}[$__range])) / sum by (model) (increase(llamacpp:tokens_predicted_total[$__range])), 1)'';
+                  expr = ''clamp_max(sum by (model) (increase(hermes_token_usage_total{token_type="output"}[$__range])) / (sum by (model) (increase(llamacpp:tokens_predicted_total[$__range])) or sum by (model) (increase(vllm:generation_tokens_total[$__range]))), 1)'';
                   legendFormat = "{{model}} written";
                   instant = true;
                 }
                 {
-                  expr = ''clamp_max((sum by (model) (increase(hermes_token_usage_total{token_type="input"}[$__range])) - (sum by (model) (increase(hermes_token_usage_total{token_type="cacheRead"}[$__range])) or sum by (model) (increase(hermes_token_usage_total{token_type="input"}[$__range])) * 0)) / sum by (model) (increase(llamacpp:prompt_tokens_total[$__range])), 1)'';
+                  expr = ''clamp_max((sum by (model) (increase(hermes_token_usage_total{token_type="input"}[$__range])) - (sum by (model) (increase(hermes_token_usage_total{token_type="cacheRead"}[$__range])) or sum by (model) (increase(hermes_token_usage_total{token_type="input"}[$__range])) * 0)) / (sum by (model) (increase(llamacpp:prompt_tokens_total[$__range])) or sum by (model) (increase(radiance:prefill_tokens_total[$__range]))), 1)'';
                   legendFormat = "{{model}} read";
                   instant = true;
                 }

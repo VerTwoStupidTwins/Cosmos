@@ -2,9 +2,14 @@
 
 On each scrape it asks llama-swap which models are loaded (/running), reads /metrics straight from each loaded
 llama-server (at the local address llama-swap gave it, so an unloaded model stays unloaded), adds a model label, and
-adds llamaswap_model_loaded for every loaded model, llama.cpp or not. Started by modules/llm/swap.nix:
+adds llamaswap_model_loaded for every loaded model, llama.cpp or not.
 
-  metrics.py --listen 0.0.0.0:9152 --swap http://127.0.0.1:8080
+Models in llama-swap's peers (servers it passes requests to without starting them, such as Radiance) aren't in
+/running: for each --peer it asks the server's /health which models it holds (Radiance answers {"models": {"main":
+"resident"}}), counts those as loaded, and passes on the server's /metrics with model set from its model_name label
+(vLLM's naming, which Radiance uses: vllm:generation_tokens_total and the like). Started by modules/llm/swap.nix:
+
+  metrics.py --listen 0.0.0.0:9152 --swap http://127.0.0.1:8080 [--peer http://127.0.0.1:8092 ...]
 """
 
 import argparse
@@ -37,35 +42,77 @@ def labelled(text, model):
     return out
 
 
-def collect(swap):
+MODEL_NAME = re.compile(r'model_name="([^"]*)"')
+
+
+def peer_labelled(text):
+    """A peer's Prometheus text with model="…" added from each sample's own model_name="…"; samples without one pass
+    through unchanged."""
+    out = []
+    for line in text.splitlines():
+        if not line or line.startswith("#"):
+            out.append(line)
+            continue
+        match = LINE.match(line)
+        if not match:
+            continue
+        name, labels, rest = match.groups()
+        model = MODEL_NAME.search(labels or "")
+        if not model:
+            out.append(line)
+            continue
+        out.append(f'{name}{{{labels[1:-1]},model="{model.group(1)}"}}{rest}')
+    return out
+
+
+def collect(swap, peers=()):
     running = json.loads(fetch(f"{swap}/running"))["running"]
-    lines = ["# HELP llamaswap_model_loaded A model llama-swap has loaded and ready (1).", "# TYPE llamaswap_model_loaded gauge"]
+    # Each metric's lines together, as the text format wants: the loaded gauge first, then every server's own.
+    loaded = ["# HELP llamaswap_model_loaded A model llama-swap has loaded and ready (1).", "# TYPE llamaswap_model_loaded gauge"]
+    lines = []
     seen = set()
-    for model in running:
-        name = model["model"]
-        if model.get("state") != "ready":
-            continue
-        lines.append(f'llamaswap_model_loaded{{model="{name}"}} 1')
-        if "llama-server" not in model.get("cmd", ""):
-            continue
-        try:
-            text = fetch(f"{model['proxy']}/metrics")
-        except Exception:
-            continue  # started without --metrics, or busy loading
-        for line in labelled(text, name):
+
+    def add(metric_lines):
+        for line in metric_lines:
             # One HELP/TYPE per metric across all the models.
             if line.startswith("#"):
                 if line in seen:
                     continue
                 seen.add(line)
             lines.append(line)
-    return "\n".join(lines) + "\n"
+
+    for model in running:
+        name = model["model"]
+        if model.get("state") != "ready":
+            continue
+        loaded.append(f'llamaswap_model_loaded{{model="{name}"}} 1')
+        if "llama-server" not in model.get("cmd", ""):
+            continue
+        try:
+            text = fetch(f"{model['proxy']}/metrics")
+        except Exception:
+            continue  # started without --metrics, or busy loading
+        add(labelled(text, name))
+    for peer in peers:
+        try:
+            held = json.loads(fetch(f"{peer}/health")).get("models", {})
+        except Exception:
+            continue  # stopped, or still starting
+        for name, state in sorted(held.items()):
+            if state == "resident":
+                loaded.append(f'llamaswap_model_loaded{{model="{name}"}} 1')
+        try:
+            add(peer_labelled(fetch(f"{peer}/metrics")))
+        except Exception:
+            continue
+    return "\n".join(loaded + lines) + "\n"
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--listen", default="127.0.0.1:9152")
     parser.add_argument("--swap", default="http://127.0.0.1:8080")
+    parser.add_argument("--peer", action="append", default=[], help="a llama-swap peer's base URL (repeatable)")
     args = parser.parse_args()
     host, port = args.listen.rsplit(":", 1)
 
@@ -75,7 +122,7 @@ def main():
                 self.send_error(404)
                 return
             try:
-                body, status = collect(args.swap).encode(), 200
+                body, status = collect(args.swap, args.peer).encode(), 200
             except Exception as error:
                 body, status = f"# llama-swap unreachable: {error}\n".encode(), 503
             self.send_response(status)
