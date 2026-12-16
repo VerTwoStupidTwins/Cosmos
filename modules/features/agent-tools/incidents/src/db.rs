@@ -45,8 +45,13 @@ pub async fn connect(dsn: &str) -> Result<Client> {
     Ok(client)
 }
 
-/// Bring the schema up to date, and let `reader` (Grafana) read it, when that role exists.
-pub async fn migrate(client: &mut Client, reader: Option<&str>) -> Result<()> {
+/// Bring the schema up to date; let `reader` (Grafana) read it, and `writer` (the hosts tool, which records the
+/// commands it runs) add steps to open incidents, each when that role exists.
+pub async fn migrate(
+    client: &mut Client,
+    reader: Option<&str>,
+    writer: Option<&str>,
+) -> Result<()> {
     client
         .batch_execute("CREATE TABLE IF NOT EXISTS schema_version (version integer PRIMARY KEY)")
         .await?;
@@ -64,17 +69,27 @@ pub async fn migrate(client: &mut Client, reader: Option<&str>) -> Result<()> {
             .await?;
         tx.commit().await?;
     }
-    if let Some(role) = reader {
+    let grants = [
+        (
+            reader,
+            "GRANT USAGE ON SCHEMA public TO {role}; GRANT SELECT ON incidents, steps TO {role};",
+        ),
+        (
+            writer,
+            "GRANT USAGE ON SCHEMA public TO {role}; GRANT SELECT, UPDATE (updated_at) ON incidents TO {role}; \
+             GRANT INSERT ON steps TO {role}; GRANT USAGE ON SEQUENCE steps_id_seq TO {role};",
+        ),
+    ];
+    for (role, sql) in grants {
+        let Some(role) = role else { continue };
         let exists = client
             .query_opt("SELECT 1 FROM pg_roles WHERE rolname = $1", &[&role])
             .await?
             .is_some();
         if exists {
-            let role = role.replace('"', "\"\"");
+            let quoted = format!("\"{}\"", role.replace('"', "\"\""));
             client
-                .batch_execute(&format!(
-                    "GRANT USAGE ON SCHEMA public TO \"{role}\"; GRANT SELECT ON incidents, steps TO \"{role}\";"
-                ))
+                .batch_execute(&sql.replace("{role}", &quoted))
                 .await?;
         }
     }
