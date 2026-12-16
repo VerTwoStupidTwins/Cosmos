@@ -22,6 +22,17 @@ in
       options.observed.nvidia = lib.mkEnableOption "the NVIDIA GPU exporter, for hosts with NVIDIA cards";
 
       config = {
+        # nginx's access log, one JSON object a request, to the journal and so through Alloy to Loki (identifier
+        # nginx_access), where nothing read the file it wrote before (2026-12-16). The path without its query string,
+        # which can carry sign-in codes and tokens. Replaces that file, which nothing rotated or read.
+        services.nginx.commonHttpConfig = ''
+          log_format cosmos_json escape=json '{"site":"$server_name","method":"$request_method","path":"$uri",'
+            '"status":$status,"bytes":$body_bytes_sent,"seconds":$request_time,'
+            '"upstream_status":"$upstream_status","upstream_seconds":"$upstream_response_time",'
+            '"client":"$remote_addr","agent":"$http_user_agent"}';
+          access_log syslog:server=unix:/dev/log,tag=nginx_access,severity=info,nohostname cosmos_json;
+        '';
+
         services.prometheus.exporters = {
           node = {
             enable = true;
