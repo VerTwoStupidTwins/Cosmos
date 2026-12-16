@@ -402,6 +402,7 @@ in
             http_listen_port = ports.loki;
             grpc_listen_port = 9096;
           };
+          frontend.address = "127.0.0.1";
           common = {
             path_prefix = config.services.loki.dataDir;
             storage.filesystem = {
@@ -409,6 +410,10 @@ in
               rules_directory = "${config.services.loki.dataDir}/rules";
             };
             replication_factor = 1;
+            # Every component on loopback. Left to itself, the query frontend advertises the LAN address it found at
+            # start, and its querier dials that: after lugh moved from .6 to .22, every log query hung until Grafana
+            # gave up with a 502 (2026-12-16), while ingestion went on.
+            instance_addr = "127.0.0.1";
             ring = {
               instance_addr = "127.0.0.1";
               kvstore.store = "inmemory";
