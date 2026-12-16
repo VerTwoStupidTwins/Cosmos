@@ -1,0 +1,23 @@
+[package]
+name = "incidents"
+version = "0.1.0"
+edition = "2024"
+description = "The homelab agent's incident log in PostgreSQL, as an MCP server over stdio"
+publish = false
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+clap = { version = "4", features = ["derive"] }
+# The memory service on localhost, for closed incidents: no TLS stack.
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+# The JSON Schema derive comes from rmcp's re-export, so its version always matches.
+rmcp = { version = "3.10", features = ["server", "transport-io", "macros"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+# Over the local socket (peer authentication): no TLS either.
+tokio-postgres = { version = "0.7", features = ["with-chrono-0_4", "with-serde_json-1"] }
+
+[profile.release]
+lto = "thin"

@@ -14,6 +14,7 @@ The homelab's infrastructure server, named for the Irish god of many skills.
   network on demand (PXE, [`netboot.nix`](../../features/netboot.nix))
 - **Core services:** Blocky DNS, Pocket ID (single sign-on), Forgejo (this repo's origin), the homepage
 - **Hermes:** the homelab's agent, with its memory on Qdrant and tools for the notes vaults
+- **The Pi agent** (being built, [pi-agent.nix](../../features/pi-agent.nix)): the homelab agent meant to replace Hermes, under the name Hermes once it does. So far its `pi` user and its incident log, the `incidents` database in PostgreSQL, which Grafana reads
 - **Apps:** Actual (budget), Miniflux (RSS), LanguageTool, Homebox, LubeLogger
 - **Play:** Wolf game streaming on the B580, Foundry VTT, modded Minecraft, all over NetBird
 

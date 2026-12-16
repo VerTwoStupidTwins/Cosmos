@@ -30,6 +30,7 @@ in
       nixos.web
       nixos.ntfy
       nixos.hermes
+      nixos.pi-agent
       nixos.memory-store
       nixos.media-sites
       nixos.frigate-site
