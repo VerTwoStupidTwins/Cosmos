@@ -297,6 +297,13 @@ in
         ];
         why = "lugh's nginx serves nisaba's media apps as <app>.gatica.one (media.nix): Jellyfin, Seerr, SABnzbd, Sonarr and Radarr (and their anime pair), Prowlarr, Bazarr (and its anime twin), Bookshelf, Shoko, Whisparr";
       };
+      CosmosAgentSSH = {
+        from = [ "CosmosInfra" ];
+        to = [ "CosmosWatched" ];
+        protocol = "tcp";
+        ports = [ "22" ];
+        why = "the homelab agent's hosts tool on lugh logs into each host's pi-diag account for checks and approved fixes (base/pi-remote.nix); that account takes only lugh's NetBird address and one key";
+      };
       CosmosNasDirect = {
         from = [ "CosmosAdmin" ];
         to = [ "SharedNas" ];
