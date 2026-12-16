@@ -1,14 +1,13 @@
 # nabu's models, served through llama-swap on port 8080. Measurements: /models/benchmarks/RESULTS.md on nabu.
 #
-# Clients ask for a role: main on the RX 7900 XT for chats, subagents and long work alike, swapping with
-# image when a picture is asked for; helper, which names chats and reads pictures (also called vision), on one P100;
-# transcription and speech, Hermes' voice, on the other, with decision, embedding and reranker beside them.
+# Clients ask for a role: main on the RX 7900 XT for chats, subagents and long work alike, in Radiance (a llama-swap
+# peer); helper, which names chats and reads pictures (also called vision), on one P100; transcription and speech,
+# Hermes' voice, on the other, with decision, embedding and reranker beside them.
 { config, ... }:
 let
   nixos = config.flake.modules.nixos;
 
   helpers = "/models/helpers";
-  imageModels = "/models/image/qwen-image-2.1";
 
   # Decision, embedding and reranker share the first P100 with transcription and speech: 6.4 GB more, 13.7 GB of its 16
   # in use. They were on the Arc Pro B50 until it went to nisaba (2026-12-03): decision and embedding are as fast here,
@@ -82,62 +81,69 @@ in
       };
     in
     {
-      imports = [ nixos.llm-swap ];
+      imports = [
+        nixos.llm-swap
+        nixos.radiance
+      ];
 
       # Hermes on lugh thinks with these models (modules/features/hermes.nix).
       llm.openOnMesh = true;
 
-      # Qwen4 35B-A3B, abliterated: IsValorum's VAL-APEX NanoPlus V3 quant (2026-12-06). It replaced Ornith 1.5 35B-A3B:
-      # the first model here to solve all 12 agent tasks (Ornith 10), in ~590 s against ~510, with no malformed tool
-      # calls; 18 of 18 tool calls with 5 and with 55 tools, the whole long-session test, and 16 of 16 facts in both
-      # compaction runs (Ornith 15 and 13). It reads about 2,070 tokens a second and writes 93-112 with MTP (Ornith
-      # 2,300 and 125-170). SC117's GSQ-RCO IQ3_XXS also solved 12, but slower and in 196K.
-      # Qwen4 needs llama.cpp b12971 or later (its `qwen4` pre-tokenizer). Its chat template takes reasoning_effort
-      # only as off, low, high or xhigh: a number or "medium" fails the request. Hermes sends none, so it thinks at
-      # the template's default.
-      llm.models.main = {
-        backend = "rocm";
-        aliases = [ "qwen4-35b" ];
-        args =
-          let
-            dir = "/models/qwen4-35b-nanoplus";
-          in
-          [
-            "-m ${dir}/Qwen4-35B-A3B-VAL-APEX-NanoPlus-V3-Abliterated-00001-of-00002.gguf"
-            # Qwen4's per-layer n-gram embeddings (20B parameters) stay in RAM, never on the card: SC117's IQ4_NL
-            # table (11.5 GB) read as well and as fast as ISTA's Q8_0 (21.8 GB).
-            "--ple ${dir}/Qwen4-35B-A3B-ngram-IQ4_NL.gguf"
-            "-ot per_layer_token_embd=CPU"
-            "-dev ROCm0"
-            "-ngl 99"
-            "-fa on"
-            # The full native context of the tests, shared by two slots, so a background job needn't wait for a chat.
-            # 19.1 GB of the card's 20 after a 21K prompt. (With its vision projector too it took all 20.)
-            "-c 262144"
-            "-np 2"
-            "--kv-unified"
-            "-ctk q8_0 -ctv q8_0"
-            # Qwen4's MTP layer, shipped as its own file, drafts two tokens at a time (~70% accepted).
-            "-md ${dir}/mtp-Qwen4-35B-A3B-Q4_0.gguf"
-            "--spec-type draft-mtp"
-            "--spec-draft-n-max 2"
-            "-ngld 99"
-            "-ctkd q8_0 -ctvd q8_0"
-            # Its recurrent layers resume a prompt only from a saved state, so other prompts are kept in RAM to resume
-            # from rather than reading them again.
-            "--cache-ram 32768"
-            # The model's own template.
-            "--jinja"
-            # The model's sampling (from its GGUF), with the presence penalty the Qwen preset pairs it with against
-            # endless repetition. Without it, everyday chats at xhigh looped too: on 2026-12-13 a Blender task thought
-            # in circles for 11 minutes, on its first step, until Hermes' guard cut it. llama.cpp applies the penalty
-            # over the last 64 tokens only, so text quoted from earlier in the context isn't penalised. A request
-            # that sends its own value (Hermes' code profile) still wins.
-            "--temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 --presence-penalty 1.5"
-          ];
-        # Pictures take the card while they're drawn (image, below); main's file is in the page cache, so it's back
-        # about 4 s after the next request.
-        card = "7900xt";
+      # main: Qwen4 35B-A3B, OpenUncensored's rank-2 ablation as davetha's Radiance IQ4R-V4 container (GPTQ-fitted 4-bit
+      # experts, MTP head and vision kept), in Radiance on the 7900 XT (2026-12-15). It replaced IsValorum's NanoPlus V3
+      # on llama.cpp: about 5,300 tokens a second read against 2,070 (the same at 147K), 163-181 written against 93-112,
+      # and 287 a second together over eight requests at once; the agent tasks in 143 s against ~590 (10 of 12 against
+      # 12, the misses the hardest task, which most models fail), tools 18 of 18 with 5 and 55, the long-session test,
+      # no refusals, and every picture test better than the helper's. Strata 0.2.32 was tried the same day: its best
+      # read 3,400 and wrote up to 150.
+      # Tuned the same day (RESULTS.md, "Radiance tuning"); each setting below is the best of what was tried:
+      radiance = {
+        enable = true;
+        settings = {
+          # A little more of the card for experts; it cost nothing measurable.
+          memory.gpu-headroom-mib = 256;
+          models.main = {
+            model = "/models/qwen4-35b-radiance-unc/qwen4-35b-a3b-uncensored-iq4r-v4.rad";
+            aliases = [ "qwen4-35b" ];
+            tp = 1;
+            kv-cache-dtype = "i8";
+            # Any request can reach the model's full 262K; the cache is shared, about one full-length conversation.
+            # At this length the context, not the number of sequences, decides how much of the experts fits the card
+            # (48%), so eight at once cost a single request nothing measurable.
+            max-model-len = 262144;
+            max-num-seqs = 8;
+            # Its MTP head drafts two tokens: +55% writing over none; three, or an adaptive window, were no faster.
+            num-speculative-tokens = 2;
+            # davetha's config had checkpoint-slots 0, which turns off the snapshots of the 30 recurrent layers that
+            # resuming a prompt needs, so every turn read the whole conversation again. Left at auto, with 8 GiB of RAM
+            # for cached prompts, a repeated 21K prompt reads 501 new tokens.
+            prefix-cache-mib = 8192;
+            # Experts that miss the card wait in 8 GiB of pinned RAM: without it 2.9 GiB of them would be read from the
+            # disk, and the model didn't fit the 20 GB card at all.
+            host-pool-mib = 8192;
+            # The vision encoder in RAM: pictures read the same and as fast as with it on the card, and its 850 MiB of
+            # VRAM stay with the experts.
+            vision-tower-placement = "ram";
+            # The model's sampling, with the presence penalty the Qwen preset pairs it with against endless
+            # repetition: without it, on llama.cpp, a Blender task at xhigh thought in circles for 11 minutes on its
+            # first step (2026-12-13). Radiance, like llama.cpp, applies it over the last 64 tokens only, so text quoted
+            # from earlier in the context isn't penalised. A request that sets its own value (the code profile) wins.
+            temp = 1.0;
+            top-p = 0.95;
+            top-k = 20;
+            min-p = 0;
+            presence-penalty = 1.5;
+          };
+        };
+      };
+      llm.peers.radiance = {
+        proxy = "http://127.0.0.1:${toString config.radiance.port}";
+        models = [
+          "main"
+          "qwen4-35b"
+        ];
+        # Long answers stream for many minutes; Radiance takes a minute or more to load after a restart.
+        timeouts.responseHeader = 600;
       };
 
       # Qwen3.5 9B "The Defiant Fable" (DavidAU: Heretic-uncensored, then trained further; the plusIQ TOOLS build with
@@ -206,44 +212,6 @@ in
         inherit (config.llama.backends.cuda) env units;
         # The adapter listens only once the voices are registered.
         checkEndpoint = "/v1/models";
-      };
-
-      # Qwen-Image 2.1 (Q8, leejet) with Qwen3-VL-8B Q4_K_M as its text encoder (plus its vision part, for editing a
-      # reference picture) and its own VAE, on the 7900 XT in main's place. It draws the Foundry art: tokens, item
-      # icons and scenes, painterly or anime. Chosen over FLUX.3 Image Klein (2026-11-26, nabu RESULTS.md): 12-14 s a
-      # 1024x1024 picture against 19 s, and edits from a reference that keep a character or an item set the same, in
-      # 17 s. Peak 19.7 GB of 20 while editing. On a P100, Pascal's fp16 overflowed Klein to blank pictures.
-      # LightX2V's 4-step LoRA is applied at runtime and must come with each request, by full path, in the prompt's
-      # <sd_cpp_extra_args>{"lora":[…]}</sd_cpp_extra_args>: sd-server ignores LoRA tags in prompts, and merged into a
-      # Q8 file a LoRA's delta is lost to rounding. Without it the model wants about 40 steps with CFG.
-      llm.models.image = {
-        command = lib.concatStringsSep " " [
-          (lib.getExe' (pkgs.stable-diffusion-cpp.override {
-            rocmSupport = true;
-            inherit (config.gpu.amd) rocmPackages;
-            rocmGpuTargets = config.gpu.amd.targets;
-          }) "sd-server")
-          "--listen-port \${PORT}"
-          "--diffusion-model ${imageModels}/qwen_image_2.1-Q8_0.gguf"
-          "--llm ${imageModels}/Qwen3VL-8B-Instruct-Q4_K_M.gguf"
-          "--llm_vision ${imageModels}/mmproj-Qwen3VL-8B-Instruct-F16.gguf"
-          "--vae ${imageModels}/vae/qwen_image_2.1_vae_bf16.safetensors"
-          "--lora-model-dir ${imageModels}/loras"
-          "--lora-apply-mode at_runtime"
-          # The 4-step LoRA's settings.
-          "--steps 4"
-          "--cfg-scale 1"
-          "--sampling-method euler"
-          "-W 1024 -H 1024"
-          # Otherwise every request uses seed 42, and the same prompt always gives the same image.
-          "--seed -1"
-        ];
-        inherit (config.llama.backends.rocm) env units;
-        card = "7900xt";
-        # Loaded only when a picture is asked for, so main keeps the card the rest of the time.
-        preload = false;
-        # sd-server answers at once and loads its models with the first request, which takes a few seconds longer.
-        checkEndpoint = "/";
       };
 
       # Whisper large-v3 (f16) through whisper.cpp's CUDA build on the free P100 (2026-11-26): 1 word wrong in 166 across

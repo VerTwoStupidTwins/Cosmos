@@ -88,6 +88,19 @@ in
           '';
         };
 
+        peers = lib.mkOption {
+          type = lib.types.attrsOf (lib.types.attrsOf lib.types.anything);
+          default = { };
+          example = lib.literalExpression ''
+            { radiance = { proxy = "http://127.0.0.1:8092"; models = [ "main" ]; }; }
+          '';
+          description = ''
+            Servers llama-swap passes requests to without starting them (llama-swap's `peers`): each with its `proxy`
+            URL and the `models` it answers for. Clients ask for those models by name as for any other, so a role such
+            as main can live in another engine (modules/features/radiance.nix).
+          '';
+        };
+
         models = lib.mkOption {
           default = { };
           description = "The models llama-swap serves, by the name clients ask for.";
@@ -304,7 +317,8 @@ in
             };
 
             hooks.on_startup.preload = lib.attrNames (lib.filterAttrs (_: model: model.preload) cfg.models);
-          };
+          }
+          // lib.optionalAttrs (cfg.peers != { }) { inherit (cfg) peers; };
         };
 
         networking.firewall.interfaces."nb-wt0".allowedTCPPorts = lib.mkIf cfg.openOnMesh [

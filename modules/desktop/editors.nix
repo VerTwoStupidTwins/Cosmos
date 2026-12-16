@@ -169,7 +169,7 @@
                   {
                     name = "main";
                     display_name = "nabu main";
-                    # Its 256k context is shared by two slots.
+                    # Radiance shares one 262K cache among every request (modules/hosts/nabu/llm.nix).
                     max_tokens = 131072;
                   }
                   {
