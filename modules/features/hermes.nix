@@ -83,16 +83,9 @@ in
         meta.mainProgram = "netbird";
       };
 
-      # The art tool (agent-tools/art): pictures from nabu's image model, kept in Hermes' state.
-      art = pkgs.rustPlatform.buildRustPackage {
-        pname = "art";
-        version = "0.1.0";
-        src = ./agent-tools/art;
-        cargoLock.lockFile = ./agent-tools/art/Cargo.lock;
-        meta.mainProgram = "art";
-      };
-      # The figures tool (agent-tools/figures): diagrams Hermes draws as SVG, images from the web and art-tool
-      # pictures, saved into a vault's _attachments/Figures for notes to embed. Add only, like the inbox tools.
+      # The figures tool (agent-tools/figures): diagrams Hermes draws as SVG, images from the web and pictures the owner
+      # sent, saved into a vault's _attachments/Figures for notes to embed. Add only, like the inbox tools. --art-dir is
+      # where the art tool kept the pictures nabu's image model drew until 2026-12-15, still there to keep by name.
       figures = pkgs.rustPlatform.buildRustPackage {
         pname = "figures";
         version = "0.1.0";
@@ -144,10 +137,6 @@ in
           "UNIX-CONNECT:${vaultSocket name}"
         ];
       };
-      # Qwen-Image 2.1's 4-step LoRA, by its path on nabu (modules/hosts/nabu/llm.nix): sd-server needs it with each
-      # request.
-      imageLora = "/models/image/qwen-image-2.1/loras/lightx2v-4step.safetensors";
-
       # Plugins from Hermes' plugin catalog, at the commits it lists.
       # Nous Research's official provider for Claude through the owner's subscription, via the Claude Code CLI.
       claudePlugin = pkgs.runCommand "claude-subscription-directsdk" { } ''
@@ -283,7 +272,7 @@ in
       # The code profile: a second Hermes profile, served by the same gateway (Hermes multiplexes every profile in
       # profiles/), that changes the Cosmos repo in its own clone and opens pull requests (the repo's AGENTS.md says
       # how). The everyday profile hands it work through the code route (research-routing), and Desktop can open it
-      # directly. It shares memory (our provider), the Claude login and the MCP servers, but not the vault, art and
+      # directly. It shares memory (our provider), the Claude login and the MCP servers, but not the vault and
       # figure tools, which coding has no use for. Its skills, sessions and state are its own, kept by Hermes.
       codeProfile = "code";
       codeHome = "${hermesHome}/profiles/${codeProfile}";
@@ -338,7 +327,6 @@ in
               "campaign_inbox"
               "figures"
               "campaign_figures"
-              "art"
               "blender"
               "freecad"
             ]
@@ -883,17 +871,6 @@ in
         # subagents inherit these, so a report can carry its own diagrams and images.
         mcpServers.figures = vaultClient "figures";
         mcpServers.campaign_figures = vaultClient "campaign_figures";
-        mcpServers.art = {
-          command = lib.getExe art;
-          args = [
-            "--models"
-            models
-            "--lora"
-            "${imageLora}:1"
-            "--dir"
-            "${cfg.stateDir}/art"
-          ];
-        };
 
         # Who Hermes is here: identity and voice only, as Hermes' docs ask. How to work (tools, vaults, research) is
         # AGENTS.md in its working directory, which Hermes loads into every chat as project context. The repo owns both;
@@ -904,8 +881,9 @@ in
         documents."AGENTS.md" = ./hermes/AGENTS.md;
 
         settings = {
-          # main: Qwen4 35B on the 7900 XT, thinking at its template's default. 262K context shared by two slots, so
-          # 131K a conversation. It doesn't read images here; the vision role (the helper) does.
+          # main: Qwen4 35B in Radiance on the 7900 XT (modules/hosts/nabu/llm.nix). A request may reach 262K, but the
+          # cache behind all of them holds about one conversation that long, so a conversation compacts at 131K. It
+          # doesn't read images here; the vision role (the helper) does.
           model = {
             provider = "custom";
             base_url = models;

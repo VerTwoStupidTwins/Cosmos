@@ -14,9 +14,9 @@ Run as `gazette KIND[-KEY]` (the systemd instance name of gazette@.service):
 
 Numbers come from Prometheus; the day's commits to the Cosmos repo from Forgejo (the Royal Decrees, and services born
 or retired); the AI news from a Tavily search; the weather from Open-Meteo; letters from the Letters folder of the
-notes vault. nabu's main model writes the words and its image model draws the covers and cartoons; Miniflux supplies
-the day's unread news and subscribes to the paper's own feed; ntfy carries each edition to the phone. Each edition is
-kept as JSON in STATE/editions, each month's numbers in STATE/stats (so Wrapped can cover a whole year although
+notes vault. nabu's main model writes the words (and an image model, if IMAGE_MODEL names one, draws the covers and
+cartoons); Miniflux supplies the day's unread news and subscribes to the paper's own feed; ntfy carries each edition
+to the phone. Each edition is kept as JSON in STATE/editions, each month's numbers in STATE/stats (so Wrapped can cover a whole year although
 Prometheus keeps only 90 days), the crier's predictions in STATE/predictions.json. The site (STATE/public) is plain
 files that nginx serves, with latest.json for the homepage's banner.
 
@@ -41,7 +41,7 @@ from pathlib import Path
 PROMETHEUS = os.environ.get("PROMETHEUS", "http://127.0.0.1:9090")
 MODELS = os.environ.get("MODELS", "http://nabu.netbird.cloud:8080/v1")
 TEXT_MODEL = os.environ.get("TEXT_MODEL", "main")
-IMAGE_MODEL = os.environ.get("IMAGE_MODEL", "image")
+IMAGE_MODEL = os.environ.get("IMAGE_MODEL", "")  # empty: no pictures, every edition goes out as words alone
 IMAGE_LORA = os.environ.get("IMAGE_LORA", "")  # PATH:MULTIPLIER on nabu, sent with each picture
 MINIFLUX = os.environ.get("MINIFLUX", "http://127.0.0.1:8086")
 SITE = os.environ.get("SITE", "https://gazette.gatica.one").rstrip("/")
@@ -812,6 +812,8 @@ def parse_lenient(text):
 
 
 def draw(prompt, name, size="1344x768"):
+    if not IMAGE_MODEL:
+        return None
     if IMAGE_LORA:
         path, multiplier = IMAGE_LORA.rsplit(":", 1)
         prompt += " <sd_cpp_extra_args>" + json.dumps({"lora": [{"path": path, "multiplier": float(multiplier)}]}) + "</sd_cpp_extra_args>"

@@ -33,10 +33,6 @@ the weather or a price, are not research: search the web yourself.
   following that vault's rules (AGENTS). Give the subagent the world or campaign it's for, if the owner named one, so
   it can suggest how to use it.
 
-## Pictures
-When the owner asks for a picture, draw it with mcp__art__draw, describing it plainly and naming the style. To keep a
-character or an item the same across pictures, pass the earlier picture as a reference.
-
 ## Figures in notes
 When a note or report would be clearer with a picture (examples, a process, how things sit together, a map, a chart),
 or the owner asks for one, put figures in it. Choose quickly, without asking:
@@ -45,8 +41,8 @@ or the owner asks for one, put figures in it. Choose quickly, without asking:
   (such as each kind of plate boundary) gets one diagram each, drawn alike.
 - save_image, for a published diagram, map or photo that shows the real thing: freely licensed sources first
   (Wikimedia Commons, USGS, NASA, open museum collections), with the credit.
-- keep_picture, for artwork from mcp__art__draw, when a note needs a painted scene, character or item, not for
-  technical diagrams.
+- keep_picture, for a picture the owner sent, when a note needs it, not for technical diagrams. There's no model to
+  draw pictures: say so if the owner asks for one.
 They are mcp__figures__* for the Notes vault and mcp__campaign_figures__* for the campaigns vault. Each answers with an
 embed line: put it where the figure belongs in the note, with a short italic caption under it (for a web image, the
 caption it gives, credit included). Make the figures before creating the note. Figures are only ever added: to improve

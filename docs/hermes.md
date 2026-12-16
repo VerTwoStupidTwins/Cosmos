@@ -21,9 +21,8 @@ Every model comes from nabu's llama-swap at `http://nabu.netbird.cloud:8080/v1`,
 
 | Role | Model | Card | What it does |
 |---|---|---|---|
-| main | Qwen4 35B-A3B (abliterated) | RX 7900 XT | chats, subagents, long work; 262K context shared by two slots (about 131K each), so a background job needn't wait for a chat; no vision |
+| main | Qwen4 35B-A3B (abliterated, Radiance IQ4R-V4) | RX 7900 XT, in Radiance | chats, subagents, long work; up to 8 requests at once, 262K a request over one shared cache (Hermes compacts at 131K); can read pictures, not yet used for it |
 | helper (vision) | Qwen3.5 9B "The Defiant Fable" | Tesla P100 (second) | names chats, reads pictures, does background jobs |
-| image | Qwen-Image 2.1 | RX 7900 XT | swaps with main when a picture is asked for |
 | transcription | Whisper large-v3 | Tesla P100 (first) | speech to text, en |
 | speech | Qwen3-TTS 1.7B | Tesla P100 (first) | text to speech, with a cloned voice (female-b) designed for Hermes |
 | decision | Liquid d1-2B | Tesla P100 (first) | judges flagged commands, in one pass, about 80 ms |
@@ -74,8 +73,7 @@ Hermes names each tool `mcp__<server>__<tool>`. The in-repo Rust tools (`modules
 | observe | metrics, firing alerts and logs from every host, read from Prometheus and Loki on lugh (read-only) |
 | monitor | lugh's own health, services, hardware, and config versus the repo — the `host-monitor` package (`modules/features/monitor.nix`), reused as an MCP server |
 | netbird | read-only access to the mesh's settings and its drift from the repo's declared NetBird policies (CosmosAuditor token, sops) |
-| art | pictures from nabu's image model, kept in Hermes' stateDir (`art/`); the tool passes its lightx2v-4step LoRA path with each request |
-| figures | SVG diagrams Hermes draws, web images, and art-tool pictures, saved into a vault's `_attachments/Figures` |
+| figures | SVG diagrams Hermes draws, web images, and pictures the owner sent (or the art tool drew before 2026-12-15, still in stateDir `art/`), saved into a vault's `_attachments/Figures` |
 | memory | the memory service (above) |
 
 From nixpkgs: `mcp-nixos` (NixOS packages and options), `mcp-grafana` (`--disable-write --disable-admin`, `GRAFANA_URL=https://grafana.gatica.one`, service-account token from sops `secrets/lugh.yaml`), `forgejo-mcp` (git.gatica.one as Hermes' own account), `context7-mcp` (current library docs — an Upstash service, so what's looked up leaves the house). Plus the vault tools over sockets (above).
@@ -88,7 +86,7 @@ Hermes has its own Forgejo account (`hermes`), so the pull requests it opens are
 
 `hermes-cosmos-clone` (oneshot, retries until the account is a collaborator) clones the repo over HTTPS as that account into `/var/lib/hermes/workspace/Cosmos`, commits as "Hermes" (`hermes@git.gatica.one`), unsigned, and loads the dev shell so the Git hooks install.
 
-The `code` profile is a second Hermes profile served by the same gateway (Hermes multiplexes every profile in `profiles/`). Its `terminal.cwd` is the clone, which also makes it a trusted LSP workspace — nixd, rust-analyzer, ty and shellcheck check each edit. Checkpoints are enabled (`/rollback` from snapshots). The vault, figures and art MCP servers are disabled and the obsidian plugin removed (coding has no use for them). Delegation runs on the coder model at `http://127.0.0.1:8080/v1` (Ornith on lugh's B580, two at once). It shares memory (the provider), the Claude login and the MCP servers with the everyday profile; its skills, sessions and state are its own. The everyday profile hands it work through the code route (`research-routing`), and Desktop can open it directly. Workflow per the repo's AGENTS.md: branch `agent/<topic>`, PR against main, owner reviews and merges.
+The `code` profile is a second Hermes profile served by the same gateway (Hermes multiplexes every profile in `profiles/`). Its `terminal.cwd` is the clone, which also makes it a trusted LSP workspace — nixd, rust-analyzer, ty and shellcheck check each edit. Checkpoints are enabled (`/rollback` from snapshots). The vault and figures MCP servers are disabled and the obsidian plugin removed (coding has no use for them). Delegation runs on the coder model at `http://127.0.0.1:8080/v1` (Ornith on lugh's B580, two at once). It shares memory (the provider), the Claude login and the MCP servers with the everyday profile; its skills, sessions and state are its own. The everyday profile hands it work through the code route (`research-routing`), and Desktop can open it directly. Workflow per the repo's AGENTS.md: branch `agent/<topic>`, PR against main, owner reviews and merges.
 
 ## Plugins
 
@@ -142,7 +140,7 @@ The owner deploys, not agents: each host runs a commit from main. Changes to Her
 | Research routing | `modules/features/hermes/research-routing` |
 | Design skills | `modules/features/hermes/design-skills` |
 | otel dashboard patch | `modules/features/hermes/otel-dashboard-import.patch` |
-| MCP tools | `modules/features/agent-tools/` (observe, netbird, art, figures, memory, notes), `modules/features/monitor.nix` (monitor) |
+| MCP tools | `modules/features/agent-tools/` (observe, netbird, figures, memory, notes), `modules/features/monitor.nix` (monitor) |
 | nabu's models | `modules/hosts/nabu/llm.nix` |
 | lugh's coder model | `modules/hosts/lugh/llm.nix` |
 | Hermes Desktop | `modules/hosts/tenjin/system.nix`, `modules/hosts/brigid/system.nix` (`nixos.hermes-desktop`) |

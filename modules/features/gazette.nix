@@ -8,7 +8,8 @@
   # Wednesdays and Saturdays, and from the owner: notes in the vault's Letters folder, answered once each), and the
   # best unread items in Miniflux. On Sundays a cartoon of the week, on the 1st an illustrated review of last month,
   # on 1 January an illustrated Cosmos Wrapped. Every five minutes a check for breaking news: a critical alert starting,
-  # or the house changing internet line. nabu's main model writes it and its image model draws.
+  # or the house changing internet line. nabu's main model writes it. Since nabu dropped its image model (2026-12-15)
+  # the editions have no pictures: the cartoon of the week is its headline, caption and the crier's commentary.
   #
   # The editions are static files nginx serves, with an Atom feed Miniflux subscribes to on its own (Gazette
   # category), latest.json for the homepage's banner (homepage.js), and a push for each edition to ntfy's gazette
@@ -77,8 +78,6 @@
           PROMETHEUS = "http://127.0.0.1:${toString config.services.prometheus.port}";
           MINIFLUX = "http://${config.services.miniflux.config.LISTEN_ADDR}";
           MODELS = "http://nabu.netbird.cloud:8080/v1";
-          # Qwen-Image's 4-step LoRA on nabu (modules/hosts/nabu/llm.nix), as Hermes' art tool sends it.
-          IMAGE_LORA = "/models/image/qwen-image-2.1/loras/lightx2v-4step.safetensors:1";
           SITE = "https://gazette.gatica.one";
           # Miniflux reads the feed here, from nginx's local side.
           FEED_FOR_MINIFLUX = "${local}/feed.xml";
