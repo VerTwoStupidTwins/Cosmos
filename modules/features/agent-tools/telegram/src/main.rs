@@ -596,6 +596,12 @@ impl Bridge {
     /// A message from the owner in the group: to the agent, if it is listening.
     async fn message(&self, message: &Value) -> Result<()> {
         let from = message["from"]["id"].as_i64().unwrap_or(0);
+        // In a group, Telegram passes the bot its own posts too (topic openings and the like): nothing to report.
+        if message["from"]["is_bot"] == true
+            && message["chat"]["id"].as_i64() == Some(self.chat.chat)
+        {
+            return Ok(());
+        }
         if from != self.owner || message["chat"]["id"].as_i64() != Some(self.chat.chat) {
             eprintln!(
                 "ignored a message from account {from} in chat {}",
