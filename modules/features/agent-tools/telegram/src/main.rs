@@ -113,11 +113,10 @@ struct Request {
     incident_id: Option<i64>,
     status: String,
     decided_by: Option<String>,
-    decided_at: Option<String>,
 }
 
-const REQUESTS: &str = "SELECT id, host, kind, command, why, decision, incident_id, status, decided_by, \
-     to_char(decided_at, 'HH24:MI') FROM approvals";
+const REQUESTS: &str = "SELECT id, host, kind, command, why, decision, incident_id, status, decided_by \
+     FROM approvals";
 
 fn request(row: &tokio_postgres::Row) -> Request {
     Request {
@@ -130,7 +129,6 @@ fn request(row: &tokio_postgres::Row) -> Request {
         incident_id: row.get(6),
         status: row.get(7),
         decided_by: row.get(8),
-        decided_at: row.get(9),
     }
 }
 
@@ -201,19 +199,16 @@ fn describe(r: &Request) -> String {
 
 /// The same once settled, without buttons.
 fn settled(r: &Request) -> String {
-    let at = r
-        .decided_at
-        .as_deref()
-        .map(|t| format!(" at {t}"))
-        .unwrap_or_default();
+    // No time: the database's would be UTC, the owner's time zone isn't in the repository, and the press is the
+    // moment of the decision anyway.
     let by = match r.decided_by.as_deref() {
         Some("pi-telegram") => " here".to_string(),
         Some(user) => format!(" with pi-approve ({user})"),
         None => String::new(),
     };
     let outcome = match r.status.as_str() {
-        "approved" | "running" | "done" => format!("✅ Approved{by}{at}"),
-        "denied" => format!("❌ Denied{by}{at}"),
+        "approved" | "running" | "done" => format!("✅ Approved{by}"),
+        "denied" => format!("❌ Denied{by}"),
         "expired" => "⌛ Expired: nobody answered within a day".to_string(),
         other => other.to_string(),
     };
@@ -792,7 +787,6 @@ mod tests {
             incident_id: Some(3),
             status: status.into(),
             decided_by: by.map(String::from),
-            decided_at: Some("14:02".into()),
         }
     }
 
@@ -805,10 +799,9 @@ mod tests {
         );
         let done = settled(&r("done", Some("pi-telegram")));
         assert!(done.starts_with("Request #7\nnisaba"), "{done}");
-        assert!(done.ends_with("✅ Approved here at 14:02"), "{done}");
+        assert!(done.ends_with("✅ Approved here"), "{done}");
         assert!(
-            settled(&r("denied", Some("twins")))
-                .ends_with("❌ Denied with pi-approve (twins) at 14:02")
+            settled(&r("denied", Some("twins"))).ends_with("❌ Denied with pi-approve (twins)")
         );
     }
 
