@@ -330,9 +330,13 @@ in
           Type = "oneshot";
           RemainAfterExit = true;
         };
-        script = lib.concatStrings (
+        # The folders first, as pi's: pi keeps its sessions, sign-ins and logs in them.
+        script = ''
+          install -d -o pi -g pi -m 0750 ${stateDir}/.pi ${agentDir} ${agentDir}/extensions
+        ''
+        + lib.concatStrings (
           lib.mapAttrsToList (name: file: ''
-            install -D -o pi -g pi -m 0640 ${file} ${agentDir}/${name}
+            install -o pi -g pi -m 0640 ${file} ${agentDir}/${name}
           '') piFiles
         );
       };

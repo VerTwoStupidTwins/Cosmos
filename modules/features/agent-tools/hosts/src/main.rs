@@ -167,7 +167,10 @@ impl Hosts {
     /// One request to a host's pi-remote over SSH.
     async fn send(&self, host: &str, request: &Value) -> Result<Value> {
         let mut ssh = tokio::process::Command::new("ssh");
+        // IPv4 only: NetBird gives each peer an IPv6 address too, and pi-diag's key accepts only lugh's NetBird IPv4
+        // address (base/pi-remote.nix), so a connection over IPv6 is refused.
         ssh.args([
+            "-4",
             "-F",
             "/dev/null",
             "-T",
