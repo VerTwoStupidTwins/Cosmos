@@ -14,7 +14,7 @@ The homelab's infrastructure server, named for the Irish god of many skills.
   network on demand (PXE, [`netboot.nix`](../../features/netboot.nix))
 - **Core services:** Blocky DNS, Pocket ID (single sign-on), Forgejo (this repo's origin), the homepage
 - **Hermes:** the homelab's agent, with its memory on Qdrant and tools for the notes vaults
-- **The Pi agent** (being built, [pi-agent.nix](../../features/pi-agent.nix)): the homelab agent meant to replace Hermes, under the name Hermes once it does. So far its `pi` user, its incident log (the `incidents` database), and the hosts tool, its way onto every host with the approval ladder, which runs as `pi-hosts` and keeps approvals and a record of every command in `pi_hosts`. Approve its requests with `pi-approve`
+- **The Pi agent** (being built, [pi-agent.nix](../../features/pi-agent.nix)): the homelab agent meant to replace Hermes, under the name Hermes once it does. So far its `pi` user, its incident log (the `incidents` database), and the hosts tool, its way onto every host with the approval ladder, which runs as `pi-hosts` and keeps approvals and a record of every command in `pi_hosts`. Approve its requests with `pi-approve`. The owner uses its CLI with `pi-lugh` from a desktop (zellij on lugh, as `pi`)
 - **Apps:** Actual (budget), Miniflux (RSS), LanguageTool, Homebox, LubeLogger
 - **Play:** Wolf game streaming on the B580, Foundry VTT, modded Minecraft, all over NetBird
 

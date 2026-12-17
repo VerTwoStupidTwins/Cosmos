@@ -3,6 +3,8 @@
 let
   # Every host has the agent's restricted account (base/pi-remote.nix).
   hostNames = builtins.attrNames config.cosmos.hostKeys;
+  # What NetBird should allow, for the netbird tool's drift check.
+  netbirdDeclared = builtins.toJSON config.cosmos.netbird;
 in
 {
   # The homelab agent built on Pi (named Hermes where the owner meets it: Telegram, pull requests), on lugh beside the
@@ -15,7 +17,9 @@ in
   #   Grafana reads;
   # - the hosts tool (agent-tools/hosts), its way onto every host with the approval ladder, run as pi-hosts so the
   #   agent never holds the key, with its own database of approvals and commands that the agent can't write; and
-  #   pi-approve, the owner's way to answer a request until the chat does it.
+  #   pi-approve, the owner's way to answer a request until the chat does it;
+  # - the pi CLI for the owner: `pi-lugh` on a desktop opens it on lugh in zellij, with these tools, the homelab
+  #   tools Hermes has, memory, and the decision model on every shell command it runs.
   flake.modules.nixos.pi-agent =
     {
       config,
@@ -43,6 +47,181 @@ in
       # The incident log as an MCP server: open, record steps, close (its summary into memory), search past ones.
       incidents = tool "incidents";
       hosts = tool "hosts";
+      # The same builds as Hermes' (hermes.nix), so Nix builds each once.
+      observe = tool "observe";
+      netbird = tool "netbird";
+      # Tavily's search and page reading.
+      web = tool "web";
+
+      # nabu's models through llama-swap (CosmosModels policy).
+      models = "http://nabu.netbird.cloud:8080/v1";
+
+      # pi 1.10 (2026-12-11): nixpkgs has 1.8, without the MCP client and decision models this setup uses. The
+      # same build as nixpkgs', at the release tag; the model catalogue comes from pi-ai's npm package of the same
+      # version, as nixpkgs' comment explains.
+      piPackage = pkgs.pi-coding-agent.overrideAttrs (
+        final: _: {
+          version = "1.10.0";
+          src = pkgs.fetchFromGitHub {
+            owner = "earendil-works";
+            repo = "pi";
+            tag = "v${final.version}";
+            hash = "sha256-ip/MzyjVi29f2MoYCYYPIN3UpeUmAElD2U7D/h5A6KE=";
+          };
+          npmDepsHash = "sha256-Y9cQ9Ow4hC/nY7fxpDziEPU3BNVZXsWXYHvYQGI7X30=";
+          npmDeps = pkgs.fetchNpmDeps {
+            inherit (final) src;
+            name = "pi-coding-agent-${final.version}-npm-deps";
+            hash = final.npmDepsHash;
+          };
+          modelData = pkgs.fetchurl {
+            url = "https://registry.npmjs.org/@earendil-works/pi-ai/-/pi-ai-${final.version}.tgz";
+            hash = "sha256-9CBEAIPUAZ6VfrqoytZ9gYc8ZmIy8Ii5vE3UrlWNfBE=";
+          };
+        }
+      );
+      # Offline: the version is Nix's to change, and the models are nabu's, so pi has no reason to call pi.dev.
+      pi = pkgs.writeShellScriptBin "pi" ''
+        export PI_OFFLINE=1
+        exec ${lib.getExe' piPackage "pi"} "$@"
+      '';
+
+      agentDir = "${stateDir}/.pi/agent";
+      piSettings = {
+        defaultProvider = "nabu";
+        defaultModel = "main";
+        # Main's template takes off, low, high and xhigh; high, as for Hermes (hermes.nix says why not xhigh).
+        defaultThinkingLevel = "high";
+        # Codemode has the model write scripts that call tools; a 35B model does better calling them itself, and
+        # the shell guard is sure to see every shell command. The llama.cpp router extension is for a local
+        # llama-server; nabu's is behind llama-swap.
+        extensions = [
+          "-builtin:codemode"
+          "-builtin:llama.cpp"
+        ];
+        defaultProjectTrust = "never";
+      };
+      piModels.providers.nabu = {
+        name = "nabu";
+        baseUrl = models;
+        api = "openai-completions";
+        # llama-swap asks for no key, but a provider needs one to be offered.
+        apiKey = "local";
+        compat = {
+          supportsDeveloperRole = false;
+          supportsStore = false;
+          maxTokensField = "max_tokens";
+          # Qwen's template takes a system message only first.
+          supportsMidConvoSystemMessages = false;
+        };
+        models = [
+          {
+            # Qwen4 35B in Radiance on the 7900 XT (modules/hosts/nabu/llm.nix), pictures included. A request may
+            # reach 262K, but the cache behind all of them holds about one conversation that long, so 131K, as Hermes.
+            id = "main";
+            name = "Qwen4 35B (nabu)";
+            reasoning = true;
+            # Its template rejects medium (a 400): the levels between map onto the ones it takes.
+            thinkingLevelMap = {
+              off = "none";
+              minimal = "low";
+              low = "low";
+              medium = "high";
+              high = "high";
+              xhigh = "xhigh";
+            };
+            input = [
+              "text"
+              "image"
+            ];
+            contextWindow = 131072;
+            maxTokens = 32768;
+            cost = {
+              input = 0;
+              output = 0;
+              cacheRead = 0;
+              cacheWrite = 0;
+            };
+          }
+        ];
+      };
+      # Its tools. The ones it needs on every problem are declared to the model; the rest it finds with tool_search
+      # when needed, which keeps the prompt short for a local model.
+      piMcp.mcpServers = {
+        hosts = {
+          command = lib.getExe pkgs.socat;
+          args = [
+            "STDIO"
+            "UNIX-CONNECT:/run/pi-hosts/hosts.sock"
+          ];
+          exposure = "direct";
+          # A root command waits up to 6 minutes for its host, and approval up to 10 for the owner.
+          timeout = 700;
+        };
+        incidents = {
+          command = lib.getExe incidents;
+          args = [
+            "--database"
+            "host=/run/postgresql dbname=${incidentsDb}"
+            "--memory"
+            "http://127.0.0.1:8095/mcp"
+          ];
+          exposure = "direct";
+        };
+        observe = {
+          command = lib.getExe observe;
+          exposure = "direct";
+        };
+        memory = {
+          url = "http://127.0.0.1:8095/mcp";
+          exposure = "direct";
+        };
+        grafana = {
+          command = lib.getExe pkgs.mcp-grafana;
+          args = [
+            "--disable-write"
+            "--disable-admin"
+          ];
+          env = {
+            GRAFANA_URL = "https://grafana.gatica.one";
+            GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE = config.sops.secrets.pi-grafana-token.path;
+          };
+          exposure = "deferred";
+        };
+        netbird = {
+          command = lib.getExe netbird;
+          args = [
+            "--token-file"
+            config.sops.secrets.pi-netbird-token.path
+            "--declared"
+            "${pkgs.writeText "netbird-declared.json" netbirdDeclared}"
+          ];
+          exposure = "deferred";
+        };
+        nixos = {
+          command = lib.getExe pkgs.mcp-nixos;
+          exposure = "deferred";
+        };
+        context7 = {
+          command = lib.getExe pkgs.context7-mcp;
+          exposure = "deferred";
+        };
+        web = {
+          command = lib.getExe web;
+          args = [
+            "--key-file"
+            config.sops.secrets.pi-tavily-key.path
+          ];
+          exposure = "deferred";
+        };
+      };
+      piFiles = {
+        "settings.json" = pkgs.writeText "pi-settings.json" (builtins.toJSON piSettings);
+        "models.json" = pkgs.writeText "pi-models.json" (builtins.toJSON piModels);
+        "mcp.json" = pkgs.writeText "pi-mcp.json" (builtins.toJSON piMcp);
+        "AGENTS.md" = ./pi-agent/AGENTS.md;
+        "extensions/shell-guard.ts" = ./pi-agent/extensions/shell-guard.ts;
+      };
 
       hostsArgs = [
         (lib.getExe hosts)
@@ -104,6 +283,58 @@ in
         home = stateDir;
         createHome = true;
         description = "The homelab agent (Pi)";
+        # The owner signs in to use the CLI (pi-lugh on a desktop), with the key they sign in with everywhere.
+        shell = pkgs.bashInteractive;
+        openssh.authorizedKeys.keys = config.users.users.twins.openssh.authorizedKeys.keys;
+        packages = [
+          pi
+          pkgs.zellij
+          pkgs.git
+          pkgs.ripgrep
+          pkgs.fd
+          pkgs.jq
+          pkgs.curl
+        ];
+      };
+
+      # The secrets its tools read, as pi: the same values Hermes' tools have, in files of their own.
+      sops.secrets = {
+        pi-grafana-token = {
+          sopsFile = ../../secrets/${config.networking.hostName}.yaml;
+          key = "grafana-mcp-token";
+          owner = "pi";
+          mode = "0400";
+        };
+        pi-netbird-token = {
+          sopsFile = ../../secrets/common.yaml;
+          key = "netbird-api-token";
+          owner = "pi";
+          mode = "0400";
+        };
+        pi-tavily-key = {
+          sopsFile = ../../secrets/common.yaml;
+          key = "tavily-api-key";
+          owner = "pi";
+          mode = "0400";
+        };
+      };
+
+      # pi's configuration, from the repo, written into its agent directory at each switch. Copies rather than links
+      # to the store, since pi saves some changes itself (a server switched off in /mcp); the next switch puts the
+      # repo's back.
+      systemd.services.pi-config = {
+        description = "The pi CLI's configuration, from the repo";
+        wantedBy = [ "multi-user.target" ];
+        restartTriggers = lib.attrValues piFiles;
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+        };
+        script = lib.concatStrings (
+          lib.mapAttrsToList (name: file: ''
+            install -D -o pi -g pi -m 0640 ${file} ${agentDir}/${name}
+          '') piFiles
+        );
       };
       users.groups.pi = { };
 
@@ -219,6 +450,19 @@ in
       monitor.units = [
         "pi-incidents-schema"
         "pi-hosts-schema"
+        "pi-config"
+      ];
+    };
+
+  # On the owner's desktops: `pi-lugh` opens the agent's CLI on lugh, in a zellij session that outlives the
+  # connection (detach with Ctrl-o d; pi-lugh again picks it up).
+  flake.modules.nixos.desktop =
+    { pkgs, ... }:
+    {
+      environment.systemPackages = [
+        (pkgs.writeShellScriptBin "pi-lugh" ''
+          exec ssh -t pi@lugh.netbird.cloud zellij attach --create pi
+        '')
       ];
     };
 }
