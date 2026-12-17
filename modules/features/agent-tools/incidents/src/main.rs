@@ -24,9 +24,9 @@ struct Args {
     /// libpq connection string; peer authentication over the local socket.
     #[arg(long, default_value = "host=/run/postgresql dbname=incidents")]
     database: String,
-    /// A role that may read the log (Grafana's), granted at start when it exists.
+    /// Roles that may read the log (Grafana's, the Telegram bridge's), granted at start when they exist.
     #[arg(long)]
-    reader: Option<String>,
+    reader: Vec<String>,
     /// A role that may add steps to open incidents (the hosts tool's), granted at start when it exists.
     #[arg(long)]
     writer: Option<String>,
@@ -444,7 +444,7 @@ impl ServerHandler for Incidents {
 async fn main() -> Result<()> {
     let args = Args::parse();
     let mut client = db::connect(&args.database).await?;
-    db::migrate(&mut client, args.reader.as_deref(), args.writer.as_deref()).await?;
+    db::migrate(&mut client, &args.reader, args.writer.as_deref()).await?;
     drop(client);
     if args.migrate_only {
         return Ok(());

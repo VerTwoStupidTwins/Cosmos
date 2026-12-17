@@ -400,6 +400,8 @@ in
             "host=/run/postgresql dbname=${incidentsDb}"
             "--reader"
             "grafana"
+            "--reader"
+            "pi-telegram"
             "--writer"
             "pi-hosts"
             "--migrate-only"
@@ -455,10 +457,11 @@ in
 
       environment.systemPackages = [ pi-approve ];
 
-      # The Telegram bridge (agent-tools/telegram), the only holder of the bot's token: requests to the owner with
-      # Approve and Deny buttons, answered through decide() as its own login; the agent's messages out through its
-      # socket (only pi may write to it); the owner's messages in to the agent. Long polling, so nothing listens on
-      # the internet. The bot is @Lugh_Hermes_Bot, which the older Hermes never used.
+      # The Telegram bridge (agent-tools/telegram), the only holder of the bot's token, in the owner's group: a topic
+      # per incident, the rest of the requests in an approvals topic, the agent's other messages in a general one.
+      # Requests come with Approve and Deny buttons, answered through decide() as its own login; the agent's messages
+      # out through its socket (only pi may write to it); the owner's messages in to the agent. Long polling, so
+      # nothing listens on the internet. The bot is @Lugh_Hermes_Bot, which the older Hermes never used.
       users.users.pi-telegram = {
         isSystemUser = true;
         group = "pi-telegram";
@@ -476,6 +479,14 @@ in
         pi-telegram-owner = {
           sopsFile = ../../secrets/common.yaml;
           key = "telegram-allowed-users";
+          owner = "pi-telegram";
+          mode = "0400";
+          restartUnits = [ "pi-telegram.service" ];
+        };
+        # Where it talks: the owner's group, as JSON ({"chat": its ID}). The bridge makes its topics there itself
+        # (Approvals, Hermes, and one per incident), so the bot is the group's admin with the right to manage topics.
+        pi-telegram-chat = {
+          sopsFile = ../../secrets/common.yaml;
           owner = "pi-telegram";
           mode = "0400";
           restartUnits = [ "pi-telegram.service" ];
@@ -507,8 +518,12 @@ in
             config.sops.secrets.pi-telegram-token.path
             "--owner-file"
             config.sops.secrets.pi-telegram-owner.path
+            "--chat-file"
+            config.sops.secrets.pi-telegram-chat.path
             "--database"
             "host=/run/postgresql dbname=${hostsDb}"
+            "--incidents"
+            "host=/run/postgresql dbname=${incidentsDb}"
           ];
           User = "pi-telegram";
           Group = "pi-telegram";

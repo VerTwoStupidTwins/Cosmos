@@ -45,13 +45,9 @@ pub async fn connect(dsn: &str) -> Result<Client> {
     Ok(client)
 }
 
-/// Bring the schema up to date; let `reader` (Grafana) read it, and `writer` (the hosts tool, which records the
+/// Bring the schema up to date; let `readers` (Grafana, the Telegram bridge) read it, and `writer` (the hosts tool, which records the
 /// commands it runs) add steps to open incidents, each when that role exists.
-pub async fn migrate(
-    client: &mut Client,
-    reader: Option<&str>,
-    writer: Option<&str>,
-) -> Result<()> {
+pub async fn migrate(client: &mut Client, readers: &[String], writer: Option<&str>) -> Result<()> {
     client
         .batch_execute("CREATE TABLE IF NOT EXISTS schema_version (version integer PRIMARY KEY)")
         .await?;
@@ -69,17 +65,17 @@ pub async fn migrate(
             .await?;
         tx.commit().await?;
     }
-    let grants = [
-        (
-            reader,
-            "GRANT USAGE ON SCHEMA public TO {role}; GRANT SELECT ON incidents, steps TO {role};",
-        ),
+    let read =
+        "GRANT USAGE ON SCHEMA public TO {role}; GRANT SELECT ON incidents, steps TO {role};";
+    let mut grants: Vec<(Option<&str>, &str)> =
+        readers.iter().map(|r| (Some(r.as_str()), read)).collect();
+    grants.extend([
         (
             writer,
             "GRANT USAGE ON SCHEMA public TO {role}; GRANT SELECT, UPDATE (updated_at) ON incidents TO {role}; \
              GRANT INSERT ON steps TO {role}; GRANT USAGE ON SEQUENCE steps_id_seq TO {role};",
         ),
-    ];
+    ]);
     for (role, sql) in grants {
         let Some(role) = role else { continue };
         let exists = client
