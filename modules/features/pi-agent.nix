@@ -47,6 +47,7 @@ in
       # The incident log as an MCP server: open, record steps, close (its summary into memory), search past ones.
       incidents = tool "incidents";
       hosts = tool "hosts";
+      telegram = tool "telegram";
       # The same builds as Hermes' (hermes.nix), so Nix builds each once.
       observe = tool "observe";
       netbird = tool "netbird";
@@ -233,6 +234,8 @@ in
         "grafana"
         "--approver"
         owner
+        "--approver"
+        "pi-telegram"
       ]
       ++ lib.concatMap (host: [
         "--host"
@@ -367,6 +370,7 @@ in
         ensureUsers = [
           { name = "pi"; }
           { name = "pi-hosts"; }
+          { name = "pi-telegram"; }
           { name = "grafana"; }
           { name = owner; }
         ];
@@ -451,10 +455,74 @@ in
 
       environment.systemPackages = [ pi-approve ];
 
+      # The Telegram bridge (agent-tools/telegram), the only holder of the bot's token: requests to the owner with
+      # Approve and Deny buttons, answered through decide() as its own login; the agent's messages out through its
+      # socket (only pi may write to it); the owner's messages in to the agent. Long polling, so nothing listens on
+      # the internet. The bot is @Lugh_Hermes_Bot, which the older Hermes never used.
+      users.users.pi-telegram = {
+        isSystemUser = true;
+        group = "pi-telegram";
+        description = "The homelab agent's Telegram bridge";
+      };
+      users.groups.pi-telegram = { };
+      sops.secrets = {
+        pi-telegram-token = {
+          sopsFile = ../../secrets/common.yaml;
+          key = "telegram-bot-token";
+          owner = "pi-telegram";
+          mode = "0400";
+          restartUnits = [ "pi-telegram.service" ];
+        };
+        pi-telegram-owner = {
+          sopsFile = ../../secrets/common.yaml;
+          key = "telegram-allowed-users";
+          owner = "pi-telegram";
+          mode = "0400";
+          restartUnits = [ "pi-telegram.service" ];
+        };
+      };
+      systemd.sockets.pi-telegram = {
+        description = "The homelab agent's messages to the owner";
+        wantedBy = [ "sockets.target" ];
+        listenStreams = [ "/run/pi-telegram/send.sock" ];
+        socketConfig = {
+          SocketUser = "pi-telegram";
+          SocketGroup = "pi";
+          SocketMode = "0660";
+        };
+      };
+      systemd.services.pi-telegram = {
+        description = "The homelab agent's Telegram bridge";
+        wantedBy = [ "multi-user.target" ];
+        requires = [ "pi-telegram.socket" ];
+        after = [
+          "network-online.target"
+          "pi-hosts-schema.service"
+        ];
+        wants = [ "network-online.target" ];
+        serviceConfig = hardening // {
+          ExecStart = lib.escapeShellArgs [
+            (lib.getExe telegram)
+            "--token-file"
+            config.sops.secrets.pi-telegram-token.path
+            "--owner-file"
+            config.sops.secrets.pi-telegram-owner.path
+            "--database"
+            "host=/run/postgresql dbname=${hostsDb}"
+          ];
+          User = "pi-telegram";
+          Group = "pi-telegram";
+          StateDirectory = "pi-telegram";
+          Restart = "always";
+          RestartSec = 10;
+        };
+      };
+
       monitor.units = [
         "pi-incidents-schema"
         "pi-hosts-schema"
         "pi-config"
+        "pi-telegram"
       ];
     };
 
