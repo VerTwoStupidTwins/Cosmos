@@ -1,14 +1,19 @@
 # modules/features/minecraft.nix
 { inputs, ... }:
 {
-  # A Minecraft server on lugh: All the Mods 10 Aeronautics (NeoForge), at mc.gatica.one:25565 over NetBird only. Family
+  # A Minecraft server on lugh: Craftoria (NeoForge, CurseForge), at mc.gatica.one:25565 over NetBird only. Family
   # devices join with the players setup key (NetBird group players, policy CosmosPlayers); no whitelist, since nobody
   # else can reach it. Online mode stays on, so every player is a real Minecraft account.
   #
-  # The pack's server files can't be downloaded without a CurseForge login, so each release's zip is added to lugh's
-  # store by hand (nix-store --add-fixed sha256 ATM10AERO-<version>-server.zip, with a GC root next to it), and the
-  # matching NeoForge build comes from nix-minecraft. Updating the pack: new zip, new name and hash below, the NeoForge
-  # version from its startserver.sh, switch. The world stays in the data directory.
+  # Every file of the pack is pinned in minecraft/pack.json: the pack's own zip (configs and scripts) and each mod and
+  # resource pack by its CDN link and hash, so nothing needs a CurseForge login, and the matching NeoForge build comes
+  # from nix-minecraft. Updating the pack: download the new release's server zip from CurseForge (a few KB, only
+  # ServerStarter's config), run minecraft/update-pack.sh on it, switch, then `craftoria-prism` for the game on lugh.
+  # The world stays in the data directory.
+  #
+  # The same files make a ready Prism Launcher instance for the game played on lugh through Wolf (`craftoria-prism`):
+  # Prism's own CurseForge import stops at the mods CurseForge keeps from launchers and wants a web browser for them,
+  # which Wolf's Prism session doesn't have.
   #
   # Console: `mc-console` (the server's own console, in tmux; Ctrl+b then d leaves it running), or `mc <command>` /
   # plain `mc` for RCON (localhost only), as twins (group minecraft) or root.
@@ -22,7 +27,7 @@
       ...
     }:
     let
-      name = "atm10";
+      name = "craftoria";
       unit = "minecraft-server-${name}";
       port = 25565;
       rconPort = 25575;
@@ -32,19 +37,27 @@
       metrics = "/var/lib/minecraft-metrics";
       socket = "/run/minecraft/${name}.sock";
 
-      pack = pkgs.requireFile {
-        name = "ATM10AERO-0.8.0-server.zip";
-        sha256 = "85e7e3dbdc264a56344ccb34f726a16031c54897c1fb00c3507459463458bcf8";
-        message = ''
-          The All the Mods 10 Aeronautics server files come from CurseForge (Files tab, "Server Files"). Add the zip to
-          this machine's store: nix-store --add-fixed sha256 ATM10AERO-0.8.0-server.zip
-        '';
-      };
-      packDir = pkgs.runCommand "atm10-aero-0.8.0" { nativeBuildInputs = [ pkgs.unzip ]; } ''
-        mkdir "$out" && cd "$out"
-        unzip -q ${pack}
-        # The pack's own launcher installs NeoForge at run time; nix-minecraft's package replaces it.
-        rm -f startserver.sh startserver.bat
+      # Written by minecraft/update-pack.sh from the release's server zip.
+      pack = lib.importJSON ./minecraft/pack.json;
+      packName = "${lib.toLower pack.name}-${pack.version}";
+      fetchFile =
+        f:
+        pkgs.fetchurl {
+          name = "cf-${toString f.file}-${lib.strings.sanitizeDerivationName f.name}";
+          inherit (f) url sha256;
+        };
+      ofKind = kind: lib.filter (f: f.kind == kind) pack.files;
+      # A folder of links, each under the file's own name.
+      linkFiles =
+        files:
+        lib.concatMapStrings (f: ''
+          ln -s ${fetchFile f} "$dir"/${lib.escapeShellArg f.name}
+        '') files;
+
+      # The pack's zip: the configs, KubeJS scripts and the few mods that come inside it (overrides/).
+      packDir = pkgs.runCommand packName { nativeBuildInputs = [ pkgs.unzip ]; } ''
+        unzip -q ${pkgs.fetchurl { inherit (pack.pack) url sha256; }} 'overrides/*'
+        mv overrides "$out"
       '';
 
       # Pre-generates the world before anyone plays: `mc "chunky radius 3000" "chunky start"`.
@@ -52,14 +65,79 @@
         url = "https://cdn.modrinth.com/data/fALzjamp/versions/LuFhm4eU/Chunky-NeoForge-1.4.23.jar";
         sha512 = "2db769dd723f243a21e1881e7c9f825e9c193da6f2bed454b70cb6fa9e51c57f63fdcf017c0657bbd26f7bba30815413e27c74d3c7be0783390a96ee9baa4bf7";
       };
-      mods = pkgs.runCommand "atm10-mods" { } ''
-        mkdir "$out"
-        ln -s ${packDir}/mods/* "$out"/
-        # Crash Assistant shows a crash window on the player's desktop; on this server its inner mod isn't loaded and
-        # its mixin config can't be found, which stops the server at start ("crash_assistant.mixins.json was invalid").
-        rm "$out"/CrashAssistant-*.jar
-        ln -s ${chunky} "$out"/Chunky-NeoForge-1.4.23.jar
+      # The server leaves off what the pack's own server installer does (its ignoreProject list: shaders, sound and
+      # menu mods), and Crash Assistant: it shows a crash window on the player's desktop, and on a server its inner mod
+      # isn't loaded and its mixin config can't be found, which stops the server at start
+      # ("crash_assistant.mixins.json was invalid", seen with ATM10).
+      serverMods = lib.filter (
+        f: !(lib.elem f.project pack.serverIgnore) && !(lib.hasPrefix "CrashAssistant-" f.name)
+      ) (ofKind "mod");
+      mods = pkgs.runCommand "${packName}-server-mods" { } ''
+        dir=$out && mkdir "$dir"
+        ${linkFiles serverMods}
+        ln -s ${packDir}/mods/* "$dir"/
+        ln -s ${chunky} "$dir"/Chunky-NeoForge-1.4.23.jar
       '';
+
+      # The whole pack for Prism Launcher: every mod, the resource and shader packs, and the pack's files.
+      client = pkgs.runCommand "${packName}-client" { } ''
+        mkdir -p "$out"/minecraft/{mods,resourcepacks,shaderpacks}
+        dir=$out/minecraft/mods
+        ${linkFiles (ofKind "mod")}
+        ln -s ${packDir}/mods/* "$dir"/
+        dir=$out/minecraft/resourcepacks
+        ${linkFiles (ofKind "resourcepack")}
+        dir=$out/minecraft/shaderpacks
+        ${linkFiles (ofKind "shaderpack")}
+        cp ${
+          pkgs.writeText "mmc-pack.json" (
+            builtins.toJSON {
+              formatVersion = 1;
+              components = [
+                {
+                  uid = "net.minecraft";
+                  version = pack.minecraft;
+                  important = true;
+                }
+                {
+                  uid = "net.neoforged";
+                  version = pack.neoforge;
+                }
+              ];
+            }
+          )
+        } "$out"/mmc-pack.json
+      '';
+      # Prism inside Wolf's game container, which sees /games/wolf but not the Nix store: the files are copied, not
+      # linked. Mods and packs are replaced whole, so an update drops what the pack dropped; the pack's configs and
+      # scripts are written over the old ones; saves, options and Prism's own settings stay.
+      prismInstances = "${
+        config.wolf.stateDir or "/var/lib/wolf"
+      }/profile-data/user/Prismlauncher/.local/share/PrismLauncher/instances";
+      clientInstall = pkgs.writeShellApplication {
+        name = "craftoria-prism";
+        runtimeInputs = [ pkgs.coreutils ];
+        text = ''
+          target="${prismInstances}/${pack.name}"
+          echo "Installing ${pack.name} ${pack.version} into $target"
+          mkdir -p "$target/minecraft"
+          for d in mods resourcepacks shaderpacks; do
+            rm -rf "''${target:?}/minecraft/$d"
+            cp -rL --no-preserve=mode ${client}/minecraft/$d "$target/minecraft/$d"
+          done
+          for d in config defaultconfigs kubejs emotes; do
+            mkdir -p "$target/minecraft/$d"
+            cp -rL --no-preserve=mode ${packDir}/$d/. "$target/minecraft/$d/"
+          done
+          cp --no-preserve=mode ${client}/mmc-pack.json "$target/mmc-pack.json"
+          # Prism keeps its own settings here (Java, playtime): only written the first time. 10 GB, as ATM10 had.
+          if [ ! -e "$target/instance.cfg" ]; then
+            printf '%s\n' "[General]" "ConfigVersion=1.3" "InstanceType=OneSix" "name=${pack.name}" "iconKey=default" \
+              "AutomaticJava=true" "OverrideMemory=true" "MinMemAlloc=10240" "MaxMemAlloc=10240" > "$target/instance.cfg"
+          fi
+          echo "Done. Restart Prism Launcher if it was open."
+        '';
+      };
 
       # RCON from lugh itself; the password comes from the same sops file the server reads.
       rcon = pkgs.writeShellApplication {
@@ -170,11 +248,13 @@
               name = "minecraft";
               rules = [
                 # Longer than the nightly restart takes.
-                (rule "MinecraftDown" "minecraft_up == 0" "10m" "The Minecraft server (ATM10) isn't answering")
+                (rule "MinecraftDown" "minecraft_up == 0" "10m"
+                  "The Minecraft server (${pack.name}) isn't answering"
+                )
                 (rule "MinecraftLagging" "avg_over_time(minecraft_tps[5m]) < 15 and minecraft_up == 1" "10m"
                   "The Minecraft server is lagging: {{ $value | printf \"%.1f\" }} TPS (20 is full speed)"
                 )
-                # 15 GB of heap plus Java's own memory (about 18.5 GB idle with the whole pack loaded); past this, something is leaking.
+                # 15 GB of heap plus Java's own memory (ATM10 sat at 18.5 GB idle; Craftoria not measured yet); past this, something is leaking.
                 (rule "MinecraftMemoryHigh" "minecraft_memory_rss_bytes > 22 * 1024^3" "15m"
                   "The Minecraft server is using {{ $value | humanize1024 }}B of memory"
                 )
@@ -213,9 +293,13 @@
         servers.${name} = {
           enable = true;
           # Java 21, which the pack is built and tested for (nix-minecraft would pick the newest Minecraft accepts).
-          package = pkgs.neoforgeServers.neoforge-1_21_1-21_1_250.override {
-            jre_headless = pkgs.jdk21_headless;
-          };
+          package =
+            pkgs.neoforgeServers."neoforge-${
+              lib.replaceStrings [ "." ] [ "_" ] "${pack.minecraft}-${pack.neoforge}"
+            }".override
+              {
+                jre_headless = pkgs.jdk21_headless;
+              };
           # 15 GB, fixed, with generational ZGC: pauses well under a millisecond whatever the heap size, for a little
           # more CPU and memory. From Aikar's set, the flags that aren't about G1: the whole heap claimed at start, no
           # full collections forced by mods, no performance counters written to disk.
@@ -231,7 +315,7 @@
 
           serverProperties = {
             server-port = port;
-            motd = "Cosmos - All the Mods 10: Aeronautics";
+            motd = "Cosmos - ${pack.name} ${pack.version}";
             difficulty = "normal";
             gamemode = "survival";
             max-players = 10;
@@ -260,7 +344,6 @@
           # write to theirs (changes made in-game are replaced at the next start).
           symlinks = {
             mods = mods;
-            datapacks = "${packDir}/datapacks";
           };
           files = {
             config = "${packDir}/config";
@@ -275,6 +358,7 @@
       environment.systemPackages = [
         rcon
         console
+        clientInstall
       ];
 
       # Over NetBird only: players and the owner's devices. Plus Podman's bridge, for the game played on lugh itself
@@ -334,7 +418,7 @@
       topology.self.services.minecraft = {
         name = "Minecraft";
         info = "mc.gatica.one:${toString port}";
-        details.role.text = "All the Mods 10 Aeronautics, for family over NetBird.";
+        details.role.text = "${pack.name} (NeoForge), for family over NetBird.";
       };
 
       monitor = {
