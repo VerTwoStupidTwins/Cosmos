@@ -14,6 +14,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-search";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import { loadConfig } from "./config.ts";
+import { Memory } from "./memory.ts";
 import { guardExtension } from "./guard.ts";
 import { installMcpServers, McpServer } from "./mcp.ts";
 import { createNabuModels, PROVIDER } from "./models.ts";
@@ -32,7 +33,9 @@ const registry = createRegistry();
 registry.install(createCodingTools());
 registry.install(createToolSearchExtension());
 registry.install(guardExtension(config, log));
-registry.install(answersExtension(config.telegram, incidents, log));
+// Each conversation's latest answer, until its exchange is stored in memory.
+const answers = new Map<string, string>();
+registry.install(answersExtension(config.telegram, incidents, log, (conversation, text) => answers.set(conversation, text)));
 registry.install(
 	defineExtension({
 		name: "instructions",
@@ -41,6 +44,17 @@ registry.install(
 	}),
 );
 const servers = Object.entries(config.mcpServers).map(([name, server]) => new McpServer(name, server, log));
+const memoryServer = servers.find((s) => s.name === "memory");
+const memory = memoryServer === undefined ? undefined : new Memory(memoryServer, log);
+if (memory !== undefined) {
+	registry.install(
+		defineExtension({
+			name: "memory-core",
+			sections: [section("memory", () => memory.core() || undefined, { tag: false })],
+		}),
+	);
+	memory.core();
+}
 void installMcpServers(registry, servers, join(config.dataDir, "tool-output"), log);
 
 const harness = await Harness.open(
@@ -85,6 +99,8 @@ async function incidentConversation(incident: number): Promise<{ conversation: C
 async function receive(message: Inbound): Promise<void> {
 	let conversation = root;
 	let content = message.text;
+	// Memory's name for the conversation; its own recent exchanges are left out of recall, being in the context.
+	const room = message.incident === undefined ? "pi:hermes" : `pi:incident:${message.incident}`;
 	if (message.incident !== undefined) {
 		const found = await incidentConversation(message.incident);
 		conversation = found.conversation;
@@ -94,6 +110,8 @@ async function receive(message: Inbound): Promise<void> {
 				`your steps in it.\n\nThe owner, in its Telegram topic:\n${message.text}`;
 		}
 	}
+	const recalled = (await memory?.recall(room, message.text)) ?? "";
+	if (recalled !== "") content = `${recalled}\n\n${content}`;
 	const submission = await conversation.submit(
 		{
 			type: "input",
@@ -107,6 +125,12 @@ async function receive(message: Inbound): Promise<void> {
 	);
 	void submission.wait(context).then(
 		async (settled) => {
+			const answer = answers.get(String(conversation.id));
+			if (settled.status === "done" && memory !== undefined && answer !== undefined) {
+				const tags = message.incident === undefined ? ["pi"] : ["pi", "incident"];
+				const event = `telegram-${message.message_id ?? submission.id}`;
+				await memory.store(room, event, message.text, answer, tags);
+			}
 			if (settled.status === "unanswered" && settled.reason !== "aborted") {
 				log(`unanswered: ${settled.reason}: ${JSON.stringify(settled.detail ?? null).slice(0, 2000)}`);
 				await send(config.telegram, `(No answer: ${settled.reason}.)`, message.incident);

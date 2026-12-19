@@ -22,7 +22,8 @@ in
   #   tools Hermes has, memory, and the decision model on every shell command it runs;
   # - the Telegram bridge (agent-tools/telegram), with a topic per incident and approval buttons; and
   # - the always-running agent (pi-agent/src, Pi Durable), which the owner talks to there: the Hermes topic is one
-  #   conversation, each incident another, all of them surviving restarts.
+  #   conversation, each incident another, all of them surviving restarts; with memory on its own, as Hermes has it
+  #   (the core items, recall before each message, each exchange stored, tagged pi).
   flake.modules.nixos.pi-agent =
     {
       config,
@@ -292,18 +293,34 @@ in
         # Hermes once spent 80 minutes in one loop (hermes-coding-plan); a run stops after this many tool rounds and
         # says so on Telegram.
         maxTurns = 60;
-        # The CLI's servers, the same programs and arguments.
-        mcpServers = lib.mapAttrs (
-          name: server:
-          removeAttrs server [
-            "exposure"
-            "timeout"
-          ]
-          // {
-            description = serverPurpose.${name};
-            deferred = server.exposure == "deferred";
-          }
-        ) piMcp.mcpServers;
+        # The CLI's servers, the same programs and arguments. Of memory's tools the model gets the ones Hermes' does
+        # (memory.ts); recall before a message, the core items and storing exchanges are the agent's own code.
+        mcpServers =
+          lib.recursiveUpdate
+            (lib.mapAttrs (
+              name: server:
+              removeAttrs server [
+                "exposure"
+                "timeout"
+              ]
+              // {
+                description = serverPurpose.${name};
+                deferred = server.exposure == "deferred";
+              }
+            ) piMcp.mcpServers)
+            {
+              memory.tools = [
+                "recall"
+                "get"
+                "list"
+                "remember"
+                "update"
+                "retract"
+                "stale_threads"
+                "changes"
+                "undo_change"
+              ];
+            };
       };
       agentConfigFile = pkgs.writeText "pi-agent.json" (builtins.toJSON agentConfig);
 

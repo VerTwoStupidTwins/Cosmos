@@ -81,6 +81,8 @@ export function answersExtension(
 	socket: string,
 	incidents: IncidentConversations,
 	log: (message: string) => void,
+	/** Each answer's text, for storing the exchange in memory. */
+	onAnswer: (conversation: string, text: string) => void,
 ) {
 	return defineExtension({
 		name: "telegram-answers",
@@ -89,6 +91,7 @@ export function answersExtension(
 				onYield: async (answer, api, context) => {
 					const text = answerText(answer);
 					if (text === "") return undefined;
+					onAnswer(String(api.conversationId), text);
 					// The hook can run again after a restart: post each answer once.
 					const key = `telegram.posted.${answer.responseId ?? answer.timestamp}`;
 					if ((await api.memo<boolean>(key, context)) === true) return undefined;
