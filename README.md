@@ -13,6 +13,7 @@ NixOS configuration for a small homelab: one flake, built with flake-parts and i
 | <a href="modules/hosts/brigid/README.md"><img src="assets/hosts/brigid/brigid.png" alt="Brigid" width="160"></a> | [**brigid**](modules/hosts/brigid/README.md) | Home desktop: running the homelab, writing, streamed games | GMKtec NucBox G10 (Ryzen 5 3500U, 12 GB) |
 | <a href="modules/hosts/nisaba/README.md"><img src="assets/hosts/nisaba/nisaba.png" alt="Nisaba" width="160"></a> | [**nisaba**](modules/hosts/nisaba/README.md) | NAS: bcachefs array, backup target, media *(planned)* | Ryzen 3 PRO 4350G, 64 GB, 2 TB NVMe, 3× 14 TB HDD, 2× 512 GB SSD |
 | <a href="modules/hosts/kuebiko/README.md"><img src="assets/hosts/kuebiko/kuebiko.png" alt="Kuebiko" width="160"></a> | [**kuebiko**](modules/hosts/kuebiko/README.md) | Camera recorder: Frigate *(planned)* | |
+| | [**macuil**](modules/hosts/macuil/README.md) | Handheld: Steam gaming mode, games streamed from lugh *(not installed yet)* | ASUS ROG Ally X (Z1 Extreme, 24 GB) |
 
 The built hosts are on a NetBird mesh, back up daily with restic, and report to lugh's Prometheus and Loki.
 

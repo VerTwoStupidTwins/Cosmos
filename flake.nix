@@ -68,6 +68,11 @@
       url = "github:AlvaroParker/helium-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Jovian-NixOS: SteamOS's gaming mode (Steam Deck UI in gamescope) on NixOS, for macuil, the ROG Ally X.
+    jovian = {
+      url = "github:Jovian-Experiments/Jovian-NixOS";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     # Determinate Nix and its daemon, determinate-nixd (modules/base/determinate.nix): Determinate's validated Nix
     # build replaces the nixpkgs one on every host. The determinate flake's own nix input keeps the lock it was built
     # with, so the determinate-nix package comes from Determinate's cache instead of a source build; following our
