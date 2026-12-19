@@ -11,6 +11,10 @@ The handheld, named for Macuilxochitl, the Aztec god of games, play and gambling
 - **Handheld Daemon:** the controller, back buttons, TDP and RGB, with its overlay on the Armoury Crate button
 - **Streaming:** Moonlight for games from lugh's Wolf
 - **Sleep:** suspend, then hibernate after three hours (s2idle drains the battery)
+- **Power:** restart and shut down from Steam's power menu (or Plasma's). Holding the power button cuts the power with no
+  shutdown: bcachefs then recovers, but what was written in the last moments is lost (a Steam client update came back
+  as 2,240 empty files and a crash-looping UI, 2026-12-19). If Steam's UI ever crash-loops with SIGBUS, move
+  `~/.local/share/Steam` aside and it downloads a fresh client.
 
 **Disks:** LUKS, unlocked by the TPM (PCR 7; Secure Boot is off), holding LVM with a 32 GB swap for hibernation and
 bcachefs for the rest. The passphrase still opens it from a USB keyboard if the TPM won't, for example after a BIOS
