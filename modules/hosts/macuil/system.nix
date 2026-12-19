@@ -44,12 +44,21 @@ in
       jovian.hardware.has.amd.gpu = true;
       services.desktopManager.plasma6.enable = true;
       # Steam's "Switch to Desktop" still runs steamos-session-select, but Jovian only ships Valve's renamed
-      # holo-session-select, so the switch did nothing ("command not found", 2026-12-19). The old name, inside Steam's
-      # sandbox, forwards to the new one.
-      programs.steam.extraPackages = [
-        (pkgs.writeShellScriptBin "steamos-session-select" ''
-          exec ${pkgs.jovianPackages.holo-session-selection}/bin/holo-session-select "$@"
-        '')
+      # holo-session-select, so the switch did nothing ("command not found", 2026-12-19). The old name goes into the
+      # package itself: gaming mode launches Jovian's own Steam, not programs.steam.package, so adding it through
+      # programs.steam.extraPackages only reached desktop Steam.
+      nixpkgs.overlays = [
+        (_: prev: {
+          jovianPackages = prev.jovianPackages.overrideScope (
+            _: jprev: {
+              holo-session-selection = jprev.holo-session-selection.overrideAttrs (old: {
+                postInstall = (old.postInstall or "") + ''
+                  ln -s holo-session-select $out/bin/steamos-session-select
+                '';
+              });
+            }
+          );
+        })
       ];
 
       # The Ally X's controller, back buttons, TDP and RGB, with its overlay on the Armoury Crate button. Steam's own
