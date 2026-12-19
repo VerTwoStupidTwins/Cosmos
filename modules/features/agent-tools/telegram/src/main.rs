@@ -614,20 +614,37 @@ impl Bridge {
         if thread.is_some() && thread == self.state.lock().await.approvals_topic {
             return Ok(());
         }
-        let line = {
+        let mut line = {
             let state = self.state.lock().await;
             for_agent(text, thread, &state.topics)
         };
+        // So a message Telegram delivers twice is taken once.
+        line["message_id"] = message["message_id"].clone();
+        let Ok(mut agent) = UnixStream::connect(&self.args.agent_socket).await else {
+            let note = "The agent isn't running. Approvals still work here; for anything else, use pi-lugh.";
+            self.post(thread, note, None).await?;
+            return Ok(());
+        };
         let delivered = async {
-            let mut agent = UnixStream::connect(&self.args.agent_socket).await?;
             agent.write_all(format!("{line}\n").as_bytes()).await?;
             agent.shutdown().await?;
+            let mut reply = String::new();
+            agent.read_to_string(&mut reply).await?;
+            let reply: Value = serde_json::from_str(reply.trim()).context("no answer")?;
+            if reply["ok"] != true {
+                bail!("{}", reply["error"].as_str().unwrap_or("refused"));
+            }
             anyhow::Ok(())
         }
         .await;
-        if delivered.is_err() {
-            let note = "The always-on agent isn't running yet. Approvals work here; for anything else, use pi-lugh.";
-            self.post(thread, note, None).await?;
+        if let Err(e) = delivered {
+            eprintln!("the agent didn't take a message: {e:#}");
+            self.post(
+                thread,
+                &format!("The agent couldn't take that: {e:#}"),
+                None,
+            )
+            .await?;
         }
         Ok(())
     }

@@ -19,7 +19,10 @@ in
   #   agent never holds the key, with its own database of approvals and commands that the agent can't write; and
   #   pi-approve, the owner's way to answer a request until the chat does it;
   # - the pi CLI for the owner: `pi-lugh` on a desktop opens it on lugh in zellij, with these tools, the homelab
-  #   tools Hermes has, memory, and the decision model on every shell command it runs.
+  #   tools Hermes has, memory, and the decision model on every shell command it runs;
+  # - the Telegram bridge (agent-tools/telegram), with a topic per incident and approval buttons; and
+  # - the always-running agent (pi-agent/src, Pi Durable), which the owner talks to there: the Hermes topic is one
+  #   conversation, each incident another, all of them surviving restarts.
   flake.modules.nixos.pi-agent =
     {
       config,
@@ -223,6 +226,86 @@ in
         "AGENTS.md" = ./pi-agent/AGENTS.md;
         "extensions/shell-guard.ts" = ./pi-agent/extensions/shell-guard.ts;
       };
+
+      # The always-running agent (pi-agent/src), on Pi Durable: its conversations, model turns and tool calls are
+      # stored as they happen, so a restart picks up where it stopped. Built from its package-lock.
+      agentPackage = pkgs.buildNpmPackage {
+        pname = "pi-agent";
+        version = "0.1.0";
+        src = lib.fileset.toSource {
+          root = ./pi-agent;
+          fileset = lib.fileset.unions [
+            ./pi-agent/package.json
+            ./pi-agent/package-lock.json
+            ./pi-agent/tsconfig.json
+            ./pi-agent/src
+          ];
+        };
+        npmDepsHash = "sha256-UScBr/TNzUic2j0UMD+0gIx/TSVw6kfOeeod3jJDNwU=";
+        nativeBuildInputs = [ pkgs.makeWrapper ];
+        installPhase = ''
+          runHook preInstall
+          mkdir -p $out/lib/pi-agent $out/bin
+          cp -r dist node_modules package.json $out/lib/pi-agent/
+          makeWrapper ${lib.getExe pkgs.nodejs} $out/bin/pi-agent --add-flags $out/lib/pi-agent/dist/main.js
+          runHook postInstall
+        '';
+        meta.mainProgram = "pi-agent";
+      };
+      # What each tool server is for, one line in the agent's prompt.
+      serverPurpose = {
+        hosts = "Every host: checks, files, commands and fixes, with the approval ladder";
+        incidents = "The incident log: open, record steps, close, search past incidents";
+        observe = "Metrics, alerts and logs for every host";
+        memory = "What the agent and the owner have learned";
+        grafana = "Grafana: dashboards, queries, alert rules (read-only)";
+        netbird = "NetBird: peers, groups and policies, and drift from the repository (read-only)";
+        nixos = "NixOS packages and options";
+        context7 = "Library and tool documentation";
+        web = "Web search and page reading (Tavily)";
+      };
+      agentConfig = {
+        dataDir = "${stateDir}/agent";
+        workspace = stateDir;
+        instructionsFile = "${./pi-agent/AGENTS.md}";
+        models = {
+          baseUrl = models;
+          default = "main";
+          thinkingLevel = piSettings.defaultThinkingLevel;
+          list = map (m: {
+            inherit (m)
+              id
+              name
+              contextWindow
+              maxTokens
+              reasoning
+              ;
+            images = lib.elem "image" m.input;
+          }) piModels.providers.nabu.models;
+        };
+        approval = {
+          url = "${models}/chat/completions";
+          model = "approval";
+          timeoutMs = 60000;
+        };
+        telegram = "/run/pi-telegram/send.sock";
+        # Hermes once spent 80 minutes in one loop (hermes-coding-plan); a run stops after this many tool rounds and
+        # says so on Telegram.
+        maxTurns = 60;
+        # The CLI's servers, the same programs and arguments.
+        mcpServers = lib.mapAttrs (
+          name: server:
+          removeAttrs server [
+            "exposure"
+            "timeout"
+          ]
+          // {
+            description = serverPurpose.${name};
+            deferred = server.exposure == "deferred";
+          }
+        ) piMcp.mcpServers;
+      };
+      agentConfigFile = pkgs.writeText "pi-agent.json" (builtins.toJSON agentConfig);
 
       hostsArgs = [
         (lib.getExe hosts)
@@ -457,6 +540,59 @@ in
 
       environment.systemPackages = [ pi-approve ];
 
+      # The always-running agent, as pi. The owner's messages reach it on its socket, which only the Telegram bridge
+      # (and pi) may write to; its answers go out through the bridge's.
+      systemd.sockets.pi-agent = {
+        description = "The homelab agent's inbox";
+        wantedBy = [ "sockets.target" ];
+        listenStreams = [ "/run/pi-agent/inbox.sock" ];
+        socketConfig = {
+          SocketUser = "pi";
+          SocketGroup = "pi-telegram";
+          SocketMode = "0660";
+        };
+      };
+      systemd.services.pi-agent = {
+        description = "The homelab agent";
+        wantedBy = [ "multi-user.target" ];
+        requires = [ "pi-agent.socket" ];
+        after = [
+          "network-online.target"
+          "pi-incidents-schema.service"
+          "pi-config.service"
+        ];
+        wants = [ "network-online.target" ];
+        restartTriggers = [ agentConfigFile ];
+        # Its shell: what the CLI has, and what a look around lugh needs.
+        path = with pkgs; [
+          bash
+          coreutils
+          findutils
+          gnugrep
+          gnused
+          gawk
+          git
+          ripgrep
+          fd
+          jq
+          curl
+          procps
+          iproute2
+          systemd
+        ];
+        serviceConfig = hardening // {
+          ExecStart = "${lib.getExe agentPackage} ${agentConfigFile}";
+          User = "pi";
+          Group = "pi";
+          # Its conversations and files, in its home.
+          ReadWritePaths = [ stateDir ];
+          Restart = "always";
+          RestartSec = 10;
+          # A shell command it started may outlive a stop; the whole group goes.
+          KillMode = "control-group";
+        };
+      };
+
       # The Telegram bridge (agent-tools/telegram), the only holder of the bot's token, in the owner's group: a topic
       # per incident, the rest of the requests in an approvals topic, the agent's other messages in a general one.
       # Requests come with Approve and Deny buttons, answered through decide() as its own login; the agent's messages
@@ -538,6 +674,7 @@ in
         "pi-hosts-schema"
         "pi-config"
         "pi-telegram"
+        "pi-agent"
       ];
     };
 
