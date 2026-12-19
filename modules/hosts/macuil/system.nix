@@ -43,6 +43,14 @@ in
       # Steam's brightness and performance sliders, and amdgpu loaded early for a clean boot screen.
       jovian.hardware.has.amd.gpu = true;
       services.desktopManager.plasma6.enable = true;
+      # Steam's "Switch to Desktop" still runs steamos-session-select, but Jovian only ships Valve's renamed
+      # holo-session-select, so the switch did nothing ("command not found", 2026-12-19). The old name, inside Steam's
+      # sandbox, forwards to the new one.
+      programs.steam.extraPackages = [
+        (pkgs.writeShellScriptBin "steamos-session-select" ''
+          exec ${pkgs.jovianPackages.holo-session-selection}/bin/holo-session-select "$@"
+        '')
+      ];
 
       # The Ally X's controller, back buttons, TDP and RGB, with its overlay on the Armoury Crate button. Steam's own
       # performance panel only knows the Deck.
