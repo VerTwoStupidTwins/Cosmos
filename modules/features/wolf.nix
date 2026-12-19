@@ -5,9 +5,9 @@
   # play at once. Wolf runs in a container and starts each game in a container of its own, through Podman's Docker API.
   #
   # Reached over NetBird only: its ports are open on the NetBird interface alone, and NetBird lets in whoever a policy
-  # allows (the owner's devices, through CosmosAdminAccess). In Moonlight, add the host by its NetBird name
-  # (lugh.netbird.cloud); to pair, open the PIN link Wolf logs (journalctl -u podman-wolf) with lugh.netbird.cloud in
-  # place of localhost, and enter the PIN Moonlight shows.
+  # allows (the owner's devices, through CosmosAdminAccess, and macuil through CosmosHandheldStream*). In Moonlight,
+  # add the host by its NetBird name (lugh.netbird.cloud); to pair, open the PIN link Wolf logs (journalctl -u
+  # podman-wolf) with lugh.netbird.cloud in place of localhost, and enter the PIN Moonlight shows.
   #
   # The image is pinned by digest: Wolf publishes only a moving `stable` tag (its latest monthly release), so a new
   # release is taken by changing the digest here. The games' images are Wolf's to choose, in its config.toml.

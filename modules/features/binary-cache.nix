@@ -50,6 +50,7 @@ in
           "nabu"
           "kuebiko"
           "nisaba"
+          "macuil"
         ];
         extraConfig = ''
           # Pushes upload whole NARs.

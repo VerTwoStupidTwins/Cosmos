@@ -112,6 +112,7 @@ in
       nisaba.ip = "100.94.69.175";
       boox.ip = "100.94.143.140";
       hestia.ip = "100.94.252.21";
+      macuil.ip = "100.94.229.104";
     };
 
     groups = {
@@ -163,6 +164,11 @@ in
         members = [ "boox" ];
         # No policy since Kavita went (2026-12-12): kept for the next book server, which lists "boox" in its peers.
         description = "the owner's reading devices (the Boox e-reader): no access while nothing serves books";
+      };
+      CosmosHandheld = {
+        members = [ "macuil" ];
+        # Not CosmosAdmin: a handheld that travels needs Wolf and the cache, not the run of the servers.
+        description = "the owner's handheld (macuil, the ROG Ally X): streams from Wolf, pulls from the cache";
       };
       CosmosDesktop = {
         members = [
@@ -256,11 +262,43 @@ in
         why = "the owner's devices and readers use Blocky on lugh and nabu (nameserver group Cosmos DNS, dns.nix; public DNS has only some *.gatica.one names); lugh probes both";
       };
       CosmosCache = {
-        from = [ "CosmosServers" ];
+        from = [
+          "CosmosServers"
+          "CosmosHandheld"
+        ];
         to = [ "CosmosInfra" ];
         protocol = "tcp";
         ports = [ "443" ];
-        why = "nabu, kuebiko and nisaba pull from the binary cache, cache.gatica.one on lugh (binary-cache.nix; nginx lets it in by web.sites.cache.peers)";
+        why = "nabu, kuebiko, nisaba and macuil pull from the binary cache, cache.gatica.one on lugh (binary-cache.nix; nginx lets it in by web.sites.cache.peers)";
+      };
+      CosmosHandheldStream = {
+        from = [ "CosmosHandheld" ];
+        to = [ "CosmosInfra" ];
+        protocol = "tcp";
+        ports = [
+          "47984"
+          "47989"
+          "48010"
+        ];
+        why = "Moonlight on macuil reaches Wolf on lugh: HTTPS and HTTP (pairing), RTSP (wolf.nix)";
+      };
+      CosmosHandheldStreamMedia = {
+        from = [ "CosmosHandheld" ];
+        to = [ "CosmosInfra" ];
+        protocol = "udp";
+        ports = [
+          "47999"
+          "48100"
+          "48200"
+        ];
+        why = "Moonlight on macuil reaches Wolf on lugh: control, video and audio (wolf.nix)";
+      };
+      CosmosHandheldDeploy = {
+        from = [ "CosmosDesktop" ];
+        to = [ "CosmosHandheld" ];
+        protocol = "tcp";
+        ports = [ "22" ];
+        why = "the desktops deploy to macuil (rebuild-macuil, deploy.nix)";
       };
       CosmosNasProxy = {
         from = [ "CosmosInfra" ];
