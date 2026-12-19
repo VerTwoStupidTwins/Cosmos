@@ -34,9 +34,8 @@ in
               content = {
                 type = "luks";
                 name = "cryptroot";
-                # The passphrase at format time only, handed over by nixos-anywhere --disk-encryption-keys (never in
-                # the store). The TPM is enrolled beside it before the first boot (README.md).
-                passwordFile = "/tmp/disk.key";
+                # No passwordFile: disko asks for the passphrase while it formats, so it never sits in a file. The TPM
+                # is enrolled beside it before the first boot (README.md).
                 settings = {
                   allowDiscards = true;
                   bypassWorkqueues = true;
