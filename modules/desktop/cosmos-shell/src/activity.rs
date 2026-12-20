@@ -523,22 +523,64 @@ fn watch_privacy<M: Send + 'static>(tx: Sender<M>, wrap: fn(ActivityUpdate) -> M
         }
     });
 
-    // Event listener: sleeps silently in pw-mon until PipeWire nodes or links change.
+    // Event listener: sleeps silently in pw-mon until PipeWire links are added, changed, or removed.
+    // Tracking link IDs avoids a feedback loop: pw-dump itself creates and removes a Client object,
+    // never a Link, so its own exit won't re-trigger another scan.
     thread::spawn(move || {
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum Block {
+            None,
+            Upsert,
+            Removed,
+        }
+
         loop {
             match Command::new("pw-mon")
+                .arg("-N")
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .spawn()
             {
                 Ok(mut child) => {
+                    let mut link_ids: HashSet<u64> = HashSet::new();
+                    let mut block = Block::None;
+                    let mut pending_id: Option<u64> = None;
+
                     if let Some(out) = child.stdout.take() {
                         for line in BufReader::new(out).lines().map_while(Result::ok) {
-                            if line.contains("PipeWire:Interface:Link")
-                                || line.contains("PipeWire:Interface:Node")
-                                || line.starts_with("removed:")
-                            {
-                                let _ = poke_tx.send(());
+                            match line.as_str() {
+                                "added:" | "changed:" => {
+                                    block = Block::Upsert;
+                                    pending_id = None;
+                                }
+                                "removed:" => {
+                                    block = Block::Removed;
+                                    pending_id = None;
+                                }
+                                _ => {
+                                    let trimmed = line.trim();
+                                    if let Some(id_str) = trimmed.strip_prefix("id: ")
+                                        && let Ok(id) = id_str.parse::<u64>()
+                                    {
+                                        match block {
+                                            Block::Removed => {
+                                                if link_ids.remove(&id) {
+                                                    let _ = poke_tx.send(());
+                                                }
+                                            }
+                                            Block::Upsert => pending_id = Some(id),
+                                            Block::None => {}
+                                        }
+                                    } else if let Some(ty) = trimmed.strip_prefix("type: ")
+                                        && block == Block::Upsert
+                                        && ty.starts_with("PipeWire:Interface:Link")
+                                    {
+                                        if let Some(id) = pending_id {
+                                            link_ids.insert(id);
+                                        }
+                                        let _ = poke_tx.send(());
+                                    }
+                                }
                             }
                         }
                     }
