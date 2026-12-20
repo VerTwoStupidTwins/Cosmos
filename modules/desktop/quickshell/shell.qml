@@ -1,5 +1,6 @@
-// The shell's entry point. The top bar is cosmos-shell (Rust) now; this keeps the launcher, the pages
-// (station, lab, media, drives), the menus and the tablet bits, all on the first screen.
+// The shell's entry point. The top bar, Quick Settings, power menu, launcher, wallpaper picker and
+// clipboard history are in cosmos-shell (Rust) now; this keeps the remaining pages (station, lab,
+// media, drives), screenshot/kbdlight helpers and the 2-in-1 tablet/pen bits.
 import Quickshell
 import Quickshell.Io
 
@@ -19,34 +20,6 @@ ShellRoot {
 
         function toggle(): void {
             Homelab.toggle();
-        }
-    }
-
-    // The application launcher, on the first screen.
-    LauncherPanel {
-        screen: Quickshell.screens[0]
-    }
-
-    // `qs -c bar ipc call launcher toggle`, for a keybind.
-    IpcHandler {
-        target: "launcher"
-
-        function toggle(): void {
-            Launcher.toggle();
-        }
-    }
-
-    // The wallpaper picker, on the first screen.
-    WallpaperPanel {
-        screen: Quickshell.screens[0]
-    }
-
-    // `qs -c bar ipc call wallpaper toggle`, which `wallpaper` with no image runs.
-    IpcHandler {
-        target: "wallpaper"
-
-        function toggle(): void {
-            Wallpapers.toggle();
         }
     }
 
@@ -109,20 +82,6 @@ ShellRoot {
 
         function toggle(): void {
             Panels.toggle("drives");
-        }
-    }
-
-    // Clipboard history, on the first screen.
-    ClipboardPanel {
-        screen: Quickshell.screens[0]
-    }
-
-    // `qs -c bar ipc call clipboard toggle`, for Mod+Ctrl+V.
-    IpcHandler {
-        target: "clipboard"
-
-        function toggle(): void {
-            Panels.clipboard = !Panels.clipboard;
         }
     }
 

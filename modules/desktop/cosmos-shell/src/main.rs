@@ -13,6 +13,8 @@
 
 mod activity;
 mod backends;
+mod clipboard;
+mod launcher;
 mod niri;
 mod notifications;
 mod power;
@@ -22,6 +24,7 @@ mod status;
 mod style;
 mod toggles;
 mod tray;
+mod wallpaper;
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -32,12 +35,15 @@ use relm4::gtk::{self, gdk, gio, glib};
 use relm4::{Component, ComponentController, ComponentParts, ComponentSender, Controller, RelmApp};
 
 use crate::activity::{Activity, ActivityUpdate};
+use crate::clipboard::{Clipboard, ClipboardMsg};
+use crate::launcher::{Launcher, LauncherMsg};
 use crate::niri::NiriView;
 use crate::power::{PowerMenu, PowerMsg};
 use crate::quick_settings::{Page as QsPage, QuickSettings, QuickSettingsMsg, QuickSettingsOutput};
 use crate::recorder::{Mode as RecMode, RecState, Recorder};
 use crate::status::{Bluetooth, Network, Status, StatusUpdate};
 use crate::toggles::{Caffeine, NightLight};
+use crate::wallpaper::{WallpaperMsg, WallpaperPicker};
 
 #[derive(Debug)]
 enum Msg {
@@ -50,6 +56,9 @@ enum Msg {
     MonitorsChanged,
     PowerMenu,
     QuickSettings(QsPage),
+    Launcher,
+    Wallpaper,
+    Clipboard,
     ToggleCaffeine,
     ToggleNightLight,
     ToggleDnd,
@@ -73,6 +82,9 @@ struct Bar {
     recorder: Recorder,
     qs: Controller<QuickSettings>,
     power: Controller<PowerMenu>,
+    launcher: Controller<Launcher>,
+    wallpaper: Controller<WallpaperPicker>,
+    clipboard: Controller<Clipboard>,
 }
 
 /// One monitor's top bar window and its widgets.
@@ -505,8 +517,11 @@ impl Component for Bar {
             glib::ControlFlow::Continue
         });
 
-        // Remote GApplication actions (`cosmos-shell power | settings | audio | network | bluetooth | ...`).
+        // Remote GApplication actions (`cosmos-shell power | launcher | wallpaper | clipboard | ...`).
         register_action(POWER_ACTION, &sender, || Msg::PowerMenu);
+        register_action(LAUNCHER_ACTION, &sender, || Msg::Launcher);
+        register_action(WALLPAPER_ACTION, &sender, || Msg::Wallpaper);
+        register_action(CLIPBOARD_ACTION, &sender, || Msg::Clipboard);
         register_action(SETTINGS_ACTION, &sender, || {
             Msg::QuickSettings(QsPage::Home)
         });
@@ -553,6 +568,9 @@ impl Component for Bar {
             recorder,
             qs,
             power: PowerMenu::builder().launch(()).detach(),
+            launcher: Launcher::builder().launch(()).detach(),
+            wallpaper: WallpaperPicker::builder().launch(()).detach(),
+            clipboard: Clipboard::builder().launch(()).detach(),
         };
         let mut widgets = Widgets { primary, extras };
         model.draw_clock(&widgets, true);
@@ -603,11 +621,38 @@ impl Component for Bar {
             Msg::MonitorsChanged => self.sync_monitors(widgets, &sender),
             Msg::PowerMenu => {
                 self.qs.emit(QuickSettingsMsg::Close);
+                self.launcher.emit(LauncherMsg::Close);
+                self.wallpaper.emit(WallpaperMsg::Close);
+                self.clipboard.emit(ClipboardMsg::Close);
                 self.power.emit(PowerMsg::Toggle);
             }
             Msg::QuickSettings(page) => {
                 self.power.emit(PowerMsg::Close);
+                self.launcher.emit(LauncherMsg::Close);
+                self.wallpaper.emit(WallpaperMsg::Close);
+                self.clipboard.emit(ClipboardMsg::Close);
                 self.qs.emit(QuickSettingsMsg::TogglePage(page));
+            }
+            Msg::Launcher => {
+                self.power.emit(PowerMsg::Close);
+                self.qs.emit(QuickSettingsMsg::Close);
+                self.wallpaper.emit(WallpaperMsg::Close);
+                self.clipboard.emit(ClipboardMsg::Close);
+                self.launcher.emit(LauncherMsg::Toggle);
+            }
+            Msg::Wallpaper => {
+                self.power.emit(PowerMsg::Close);
+                self.qs.emit(QuickSettingsMsg::Close);
+                self.launcher.emit(LauncherMsg::Close);
+                self.clipboard.emit(ClipboardMsg::Close);
+                self.wallpaper.emit(WallpaperMsg::Toggle);
+            }
+            Msg::Clipboard => {
+                self.power.emit(PowerMsg::Close);
+                self.qs.emit(QuickSettingsMsg::Close);
+                self.launcher.emit(LauncherMsg::Close);
+                self.wallpaper.emit(WallpaperMsg::Close);
+                self.clipboard.emit(ClipboardMsg::Toggle);
             }
             Msg::ToggleCaffeine => {
                 self.caffeine.toggle();
@@ -1133,6 +1178,9 @@ fn on_scroll_cb(widget: &impl IsA<gtk::Widget>, step: impl Fn(bool) + 'static) {
 
 const APP_ID: &str = "one.gatica.CosmosShell";
 const POWER_ACTION: &str = "power-menu";
+const LAUNCHER_ACTION: &str = "launcher";
+const WALLPAPER_ACTION: &str = "wallpaper";
+const CLIPBOARD_ACTION: &str = "clipboard";
 const SETTINGS_ACTION: &str = "quick-settings";
 const AUDIO_ACTION: &str = "audio";
 const NETWORK_ACTION: &str = "network";
@@ -1152,6 +1200,9 @@ fn main() {
         [] => RelmApp::new(APP_ID).run::<Bar>(()),
         ["--dev"] => run_dev(),
         ["power"] => remote(POWER_ACTION),
+        ["launcher"] => remote(LAUNCHER_ACTION),
+        ["wallpaper"] => remote(WALLPAPER_ACTION),
+        ["clipboard"] => remote(CLIPBOARD_ACTION),
         ["settings"] | ["quick-settings"] => remote(SETTINGS_ACTION),
         ["audio"] => remote(AUDIO_ACTION),
         ["network"] => remote(NETWORK_ACTION),
@@ -1163,7 +1214,7 @@ fn main() {
         ["record", "stop"] => remote(RECORD_STOP_ACTION),
         other => {
             eprintln!(
-                "unknown command {other:?}; usage: cosmos-shell [--dev | power | settings | audio | network | bluetooth | caffeine | nightlight | record region|screen|stop]"
+                "unknown command {other:?}; usage: cosmos-shell [--dev | power | launcher | wallpaper | clipboard | settings | audio | network | bluetooth | caffeine | nightlight | record region|screen|stop]"
             );
             std::process::exit(2);
         }

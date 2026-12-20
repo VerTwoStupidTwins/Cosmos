@@ -988,3 +988,244 @@ window.cosmos-qs {
 .cosmos-qs .qs-entry:focus-within {
   border-color: @primary;
 }
+
+/* ---- Shared M3 Expressive overlays (Launcher, Wallpaper Picker, Clipboard) ----------------------------------- */
+
+window.cosmos-overlay {
+  background: alpha(@scrim, 0.56);
+}
+
+.cosmos-overlay .overlay-card {
+  padding: 22px 22px 18px;
+  border-radius: 32px;
+  border: 1px solid alpha(@outline_variant, 0.45);
+  background: @surface_container_low;
+  color: @on_surface;
+  font-family: "Plus Jakarta Sans", "Symbols Nerd Font", sans-serif;
+  font-size: 14px;
+  box-shadow:
+    0 24px 64px alpha(@scrim, 0.52),
+    0 4px 14px alpha(@scrim, 0.3);
+}
+.cosmos-overlay .overlay-card.shown {
+  animation: power-in 300ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.cosmos-overlay .overlay-title {
+  font-family: "Bricolage Grotesque", "Plus Jakarta Sans", sans-serif;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  color: @on_surface;
+}
+.cosmos-overlay .overlay-pill {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: @secondary_container;
+  color: @on_secondary_container;
+  font-size: 12px;
+  font-weight: 700;
+  font-feature-settings: "tnum";
+}
+.cosmos-overlay button.overlay-action-btn {
+  all: unset;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: @surface_container_high;
+  color: @on_surface_variant;
+  font-size: 12px;
+  font-weight: 600;
+  transition:
+    border-radius 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 160ms ease,
+    color 160ms ease;
+}
+.cosmos-overlay button.overlay-action-btn:hover {
+  border-radius: 10px;
+  background: @error_container;
+  color: @on_error_container;
+}
+.cosmos-overlay .overlay-hint {
+  color: @on_surface_variant;
+  font-size: 12px;
+  font-weight: 500;
+}
+.cosmos-overlay .overlay-empty {
+  color: @on_surface_variant;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+/* Search pill (Launcher & Clipboard). */
+.cosmos-overlay .search-pill {
+  padding: 6px 16px;
+  min-height: 40px;
+  border-radius: 999px;
+  border: 1px solid alpha(@outline_variant, 0.45);
+  background: @surface_container_high;
+  transition: border-color 160ms ease, background 160ms ease;
+}
+.cosmos-overlay .search-pill:focus-within {
+  border-color: @primary;
+  background: @surface_container_highest;
+}
+.cosmos-overlay .search-icon {
+  color: @primary;
+  font-size: 20px;
+}
+.cosmos-overlay entry.search-entry {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: @on_surface;
+  font-family: "Plus Jakarta Sans", "Symbols Nerd Font", sans-serif;
+  font-size: 15px;
+  font-weight: 500;
+  caret-color: @primary;
+}
+
+/* Selectable rows (Launcher & Clipboard). */
+.cosmos-overlay button.overlay-row {
+  all: unset;
+  padding: 9px 14px;
+  border-radius: 16px;
+  background: transparent;
+  color: @on_surface;
+  transition:
+    border-radius 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 140ms ease,
+    color 140ms ease;
+}
+.cosmos-overlay button.overlay-row:hover {
+  background: @surface_container;
+}
+.cosmos-overlay button.overlay-row.selected {
+  border-radius: 22px;
+  background: @primary_container;
+  color: @on_primary_container;
+}
+.cosmos-overlay .row-icon-badge {
+  min-width: 32px;
+  min-height: 32px;
+  border-radius: 10px;
+  background: @surface_container_highest;
+  color: @primary;
+}
+.cosmos-overlay button.overlay-row.selected .row-icon-badge {
+  border-radius: 999px;
+  background: @primary;
+  color: @on_primary;
+}
+.cosmos-overlay .row-initial {
+  font-family: "Bricolage Grotesque", "Plus Jakarta Sans", sans-serif;
+  font-size: 15px;
+  font-weight: 800;
+}
+.cosmos-overlay .row-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+.cosmos-overlay button.overlay-row.selected .row-title {
+  font-weight: 700;
+}
+.cosmos-overlay .row-sub {
+  font-size: 12px;
+  color: @on_surface_variant;
+}
+.cosmos-overlay button.overlay-row.selected .row-sub {
+  color: inherit;
+  opacity: 0.85;
+}
+.cosmos-overlay .row-index {
+  font-family: "CaskaydiaCove Nerd Font", monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: @on_surface_variant;
+  opacity: 0.7;
+}
+.cosmos-overlay button.overlay-row.selected .row-index {
+  color: inherit;
+  opacity: 0.9;
+}
+
+/* Clipboard image thumbnails & per-row delete button. */
+.cosmos-clipboard .clip-thumb-frame {
+  border-radius: 10px;
+  border: 1px solid alpha(@outline_variant, 0.35);
+  background: @surface_container_highest;
+}
+.cosmos-clipboard button.clip-del-btn {
+  all: unset;
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 12px;
+  background: transparent;
+  color: @on_surface_variant;
+  opacity: 0.55;
+  transition: background 150ms ease, color 150ms ease, opacity 150ms ease;
+}
+.cosmos-clipboard .clip-row-wrap.selected button.clip-del-btn,
+.cosmos-clipboard button.clip-del-btn:hover {
+  opacity: 1;
+}
+.cosmos-clipboard button.clip-del-btn:hover {
+  background: @error_container;
+  color: @on_error_container;
+}
+
+/* Wallpaper Picker grid tiles. */
+.cosmos-wallpaper .wp-card {
+  padding: 22px 22px 18px;
+}
+.cosmos-wallpaper button.wp-tile {
+  all: unset;
+  padding: 8px 8px 10px;
+  border-radius: 20px;
+  border: 1.5px solid alpha(@outline_variant, 0.3);
+  background: @surface_container;
+  color: @on_surface;
+  transition:
+    transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-radius 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 180ms ease,
+    background 180ms ease,
+    color 180ms ease;
+}
+.cosmos-wallpaper button.wp-tile:hover {
+  background: @surface_container_high;
+  border-color: alpha(@outline_variant, 0.65);
+}
+.cosmos-wallpaper button.wp-tile.selected {
+  transform: translateY(-2px);
+  border-radius: 26px;
+  border-color: @primary;
+  background: @primary_container;
+  color: @on_primary_container;
+}
+.cosmos-wallpaper .wp-thumb-frame {
+  border-radius: 14px;
+  background: @surface_container_highest;
+}
+.cosmos-wallpaper button.wp-tile.selected .wp-thumb-frame {
+  border-radius: 18px;
+}
+.cosmos-wallpaper .wp-active-badge {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: @primary;
+  color: @on_primary;
+  font-size: 11px;
+  font-weight: 800;
+}
+.cosmos-wallpaper .wp-name {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.cosmos-wallpaper .wp-new-tag {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: @tertiary_container;
+  color: @on_tertiary_container;
+  font-size: 10.5px;
+  font-weight: 700;
+}

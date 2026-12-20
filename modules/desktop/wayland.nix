@@ -175,6 +175,9 @@
                 lib.makeBinPath [
                   config.services.swaync.package
                   config.programs.quickshell.package
+                  config.programs.kitty.package
+                  config.services.cliphist.package
+                  config.cosmos.wallpaper
                   osConfig.programs.niri.package
                   osConfig.systemd.package
                   pkgs.swayosd
@@ -191,6 +194,7 @@
                   pkgs.slurp
                   pkgs.ffmpeg
                   pkgs.libnotify
+                  pkgs.wl-clipboard
                   pkgs.xdg-utils
                 ]
               })

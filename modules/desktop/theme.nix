@@ -595,9 +595,9 @@ in
                       show "$img"
                     }
 
-                    # The picker is the Quickshell bar's (WallpaperPanel.qml); it runs `wallpaper IMAGE`.
+                    # The picker is cosmos-shell's (wallpaper.rs); it runs `wallpaper IMAGE`.
                     pick() {
-                      ${config.programs.quickshell.package}/bin/qs -c bar ipc call wallpaper toggle
+                      cosmos-shell wallpaper
                     }
 
                     case "''${1:-}" in
