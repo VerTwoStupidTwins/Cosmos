@@ -4,6 +4,7 @@
 //! It follows UPower's DisplayDevice, the battery as a whole; without one (a desktop) it just waits.
 
 use std::collections::HashMap;
+use std::pin::Pin;
 use std::time::Duration;
 
 use futures_util::StreamExt;
@@ -79,13 +80,16 @@ struct Power<'a> {
     warned: u8,
 }
 
+/// How long to let UPower's state, times, and USB-C PD handshakes settle before announcing a charger change.
+const SETTLE: Duration = Duration::from_millis(1500);
+
 impl Power<'_> {
-    async fn percent(&self) -> u8 {
+    async fn percent(&self) -> Option<u8> {
         self.device
             .percentage()
             .await
+            .ok()
             .map(|p| p.round().clamp(0.0, 100.0) as u8)
-            .unwrap_or(0)
     }
 
     async fn send(&mut self, summary: &str, body: &str, critical: bool) {
@@ -115,19 +119,26 @@ impl Power<'_> {
     }
 
     async fn plugged(&mut self, on_battery: bool) {
-        // UPower updates the battery's state, times and icon a moment after the charger changes.
-        tokio::time::sleep(Duration::from_millis(1500)).await;
-        let percent = self.percent().await;
         if on_battery {
+            // If we unplugged already at a low-battery threshold, send the warning directly instead of flashing
+            // "On battery" and immediately overwriting it in the same notification slot.
+            if self.check_level().await {
+                return;
+            }
+            let Some(percent) = self.percent().await else {
+                return;
+            };
             let left = self.device.time_to_empty().await.unwrap_or(0);
             let body = match duration(left) {
                 Some(d) => format!("{percent}% · about {d} left"),
                 None => format!("{percent}%"),
             };
             self.send("On battery", &body, false).await;
-            self.check_level().await;
         } else {
             self.warned = 101;
+            let Some(percent) = self.percent().await else {
+                return;
+            };
             let full = self.device.time_to_full().await.unwrap_or(0);
             let body = match duration(full) {
                 Some(d) => format!("{percent}% · full in {d}"),
@@ -138,8 +149,10 @@ impl Power<'_> {
     }
 
     /// Warns once for the lowest level the battery has reached since it last charged.
-    async fn check_level(&mut self) {
-        let percent = self.percent().await;
+    async fn check_level(&mut self) -> bool {
+        let Some(percent) = self.percent().await else {
+            return false;
+        };
         // The lowest level reached: LEVELS runs highest first, so search from the end.
         let reached = LEVELS
             .iter()
@@ -149,7 +162,9 @@ impl Power<'_> {
             self.warned = at;
             self.send(summary, &format!("{percent}% left · {ending}"), critical)
                 .await;
+            return true;
         }
+        false
     }
 }
 
@@ -186,6 +201,8 @@ async fn main() -> zbus::Result<()> {
     };
 
     let mut on_battery = upower.on_battery().await?;
+    let mut reported = on_battery;
+    let mut pending: Option<Pin<Box<tokio::time::Sleep>>> = None;
     let mut charger = upower.receive_on_battery_changed().await;
     let mut level = power.device.receive_percentage_changed().await;
     // The streams may start with the current values; the loop ignores those (the charger value matches, and a level
@@ -200,6 +217,21 @@ async fn main() -> zbus::Result<()> {
                 let now = change.get().await?;
                 if now != on_battery {
                     on_battery = now;
+                    pending = Some(Box::pin(tokio::time::sleep(SETTLE)));
+                }
+            }
+            () = async {
+                match pending.as_mut() {
+                    Some(sleep) => sleep.await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                pending = None;
+                if let Ok(now) = upower.on_battery().await {
+                    on_battery = now;
+                }
+                if on_battery != reported {
+                    reported = on_battery;
                     power.plugged(on_battery).await;
                 }
             }
