@@ -218,6 +218,19 @@ in
               addresses = [ "100.94.61.153" ];
             };
           };
+          nodes.odin.interfaces = {
+            wlo1 = {
+              network = "home";
+              type = "wifi";
+              addresses = [ "10.77.10.237 (Wi-Fi)" ];
+              physicalConnections = [ (mkConnection "router" "lan") ];
+            };
+            nb-wt0 = {
+              network = "netbird";
+              virtual = true;
+              addresses = [ "100.94.232.106" ];
+            };
+          };
           nodes.brigid.interfaces = {
             eno1 = {
               network = "home";

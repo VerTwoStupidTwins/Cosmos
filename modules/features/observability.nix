@@ -9,6 +9,7 @@ let
     nisaba = { };
     tenjin.sometimesOff = true;
     brigid.sometimesOff = true;
+    odin.sometimesOff = true;
   };
   hostNames = builtins.attrNames hosts;
   sometimesOff = builtins.filter (h: hosts.${h}.sometimesOff or false) hostNames;

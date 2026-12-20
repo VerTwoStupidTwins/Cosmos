@@ -113,6 +113,7 @@ in
       boox.ip = "100.94.143.140";
       hestia.ip = "100.94.252.21";
       macuil.ip = "100.94.229.104";
+      odin.ip = "100.94.232.106";
     };
 
     groups = {
@@ -124,9 +125,10 @@ in
         members = [
           "tenjin"
           "brigid"
+          "odin"
           "akita"
         ];
-        description = "the owner's devices: the desktops (tenjin, brigid) and the phone (akita)";
+        description = "the owner's devices: the desktops (odin, tenjin, brigid) and the phone (akita)";
       };
       CosmosServers = {
         members = [
@@ -145,6 +147,7 @@ in
           "nisaba"
           "tenjin"
           "brigid"
+          "odin"
         ];
         description = "hosts lugh monitors (metrics, logs)";
       };
@@ -174,8 +177,9 @@ in
         members = [
           "tenjin"
           "brigid"
+          "odin"
         ];
-        description = "the owner's desktops: tenjin (travels) and brigid (at home)";
+        description = "the owner's desktops: odin (main laptop), tenjin (note-taking laptop) and brigid (at home)";
       };
       SharedNas = {
         members = [ "hestia" ];

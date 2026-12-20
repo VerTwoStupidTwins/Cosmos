@@ -65,7 +65,8 @@ in
       roles = {
         lugh = "Infrastructure server";
         nabu = "LLM server";
-        tenjin = "Workstation";
+        odin = "Main laptop";
+        tenjin = "Note-taking laptop";
         brigid = "Home desktop";
         nisaba = "NAS";
         kuebiko = "Camera recorder";
