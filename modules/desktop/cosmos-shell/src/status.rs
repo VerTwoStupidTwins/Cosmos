@@ -826,8 +826,3 @@ pub fn brightness_step(up: bool) {
         });
     });
 }
-
-/// The floating terminal panels (wayland.nix's tui-panel): audio, network or bluetooth.
-pub fn panel(which: &str) {
-    crate::spawn_detached(&["tui-panel", which]);
-}

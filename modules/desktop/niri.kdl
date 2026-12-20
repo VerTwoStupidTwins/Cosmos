@@ -171,14 +171,15 @@ window-rule {
 
 // Small tools and stand-alone dialogs float instead of taking a whole column.
 window-rule {
-    match app-id=r#"^org\.pulseaudio\.pavucontrol$"#
+    match app-id=r#"^com\.saivert\.pwvucontrol$"#
+    match app-id=r#"^io\.github\.kaii_lb\.Overskride$"#
+    match app-id=r#"^nm-connection-editor$"#
     match app-id=r#"^xdg-desktop-portal-gtk$"#
     match app-id=r#"^com\.gabm\.satty$"#
     match app-id=r#"^org\.gnome\.FileRoller$"#
     match app-id=r#"^thunar$"# title=r#"^(File Operation Progress|Confirm to replace files|Rename ".*")$"#
     match app-id=r#"^com\.onepassword\.OnePassword$"# title=r#"^Quick Access"#
     match app-id=r#"^kitty-float$"#
-    match app-id=r#"^kitty-panel-"#
     match app-id=r#"(?i)soteria"#
     open-floating true
 }
@@ -187,10 +188,13 @@ window-rule {
     match app-id=r#"(?i)soteria"#
     geometry-corner-radius 12
 }
+// Full GUI fallbacks opened from cosmos-shell's Quick Settings (Audio, Bluetooth, Network).
 window-rule {
-    match app-id=r#"^org\.pulseaudio\.pavucontrol$"#
-    default-column-width { fixed 720; }
-    default-window-height { fixed 520; }
+    match app-id=r#"^com\.saivert\.pwvucontrol$"#
+    match app-id=r#"^io\.github\.kaii_lb\.Overskride$"#
+    match app-id=r#"^nm-connection-editor$"#
+    default-column-width { fixed 760; }
+    default-window-height { fixed 560; }
 }
 // File pickers from the portal, roomy enough to browse in.
 window-rule {
@@ -203,14 +207,6 @@ window-rule {
     match app-id=r#"^kitty-float$"#
     default-column-width { fixed 960; }
     default-window-height { fixed 600; }
-}
-// The bar's audio, network and Bluetooth panels (`tui-panel`): wiremix, nmtui and bluetui, in the bottom-right
-// corner above the bottom bar, where VOL, COM and BT sit.
-window-rule {
-    match app-id=r#"^kitty-panel-"#
-    default-column-width { fixed 900; }
-    default-window-height { fixed 560; }
-    default-floating-position x=16 y=48 relative-to="bottom-right"
 }
 
 // Picture-in-picture floats small in the bottom-right corner.
@@ -284,9 +280,10 @@ binds {
     // The bar's pages and plates. Mod+Alt is the bar's modifier.
     Mod+S hotkey-overlay-title="Command Station" { spawn "qs" "-c" "bar" "ipc" "call" "station" "toggle"; }
     Mod+B hotkey-overlay-title="Homelab" { spawn "qs" "-c" "bar" "ipc" "call" "lab" "toggle"; }
-    Mod+Alt+A hotkey-overlay-title="Audio (wiremix)" { spawn "tui-panel" "audio"; }
-    Mod+Alt+W hotkey-overlay-title="Network (nmtui)" { spawn "tui-panel" "network"; }
-    Mod+Alt+B hotkey-overlay-title="Bluetooth (bluetui)" { spawn "tui-panel" "bluetooth"; }
+    Mod+Alt+Q hotkey-overlay-title="Quick Settings" { spawn "cosmos-shell" "settings"; }
+    Mod+Alt+A hotkey-overlay-title="Audio" { spawn "cosmos-shell" "audio"; }
+    Mod+Alt+W hotkey-overlay-title="Network" { spawn "cosmos-shell" "network"; }
+    Mod+Alt+B hotkey-overlay-title="Bluetooth" { spawn "cosmos-shell" "bluetooth"; }
     Mod+Alt+M hotkey-overlay-title="Media" { spawn "qs" "-c" "bar" "ipc" "call" "media" "toggle"; }
     Mod+Alt+D hotkey-overlay-title="Drives" { spawn "qs" "-c" "bar" "ipc" "call" "drives" "toggle"; }
     Mod+Alt+P hotkey-overlay-title="Pen Menu" { spawn "qs" "-c" "bar" "ipc" "call" "pen" "menu"; }

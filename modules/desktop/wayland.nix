@@ -178,40 +178,25 @@
                   osConfig.programs.niri.package
                   osConfig.systemd.package
                   pkgs.swayosd
+                  pkgs.brightnessctl
                   pkgs.wireplumber
-                  pkgs.pulseaudio # pactl subscribe for instant volume updates
+                  pkgs.pulseaudio # pactl subscribe and JSON device/stream snapshots
                   pkgs.pipewire # pw-mon and pw-dump for privacy capture indicators
+                  pkgs.networkmanager # nmcli for Wi-Fi scan and connect
+                  pkgs.pwvucontrol # full audio mixer fallback
+                  pkgs.overskride # full Bluetooth GUI fallback
+                  pkgs.networkmanagerapplet # nm-connection-editor fallback
                   pkgs.gammastep
                   pkgs.wf-recorder
                   pkgs.slurp
                   pkgs.ffmpeg
                   pkgs.libnotify
                   pkgs.xdg-utils
-                  tuiPanel
                 ]
               })
             '';
             meta.mainProgram = "cosmos-shell";
           };
-          # `tui-panel audio|network|bluetooth`: wiremix, nmtui or bluetui in a floating kitty (app id
-          # kitty-panel-<name>, placed by niri.kdl), or closes it if it's already open. The bar's VOL, COM and BT
-          # readouts and Mod+Alt+A/W/B run it.
-          tuiPanel = pkgs.writeShellScriptBin "tui-panel" ''
-            case "$1" in
-              audio) cmd=(${pkgs.wiremix}/bin/wiremix) ;;
-              network) cmd=(${pkgs.networkmanager}/bin/nmtui) ;;
-              bluetooth) cmd=(${pkgs.bluetui}/bin/bluetui) ;;
-              *)
-                echo "usage: tui-panel audio|network|bluetooth" >&2
-                exit 2
-                ;;
-            esac
-            class="kitty-panel-$1"
-            niri=${osConfig.programs.niri.package}/bin/niri
-            id=$("$niri" msg --json windows | ${pkgs.jq}/bin/jq -r --arg c "$class" 'first(.[] | select(.app_id == $c) | .id) // empty')
-            if [ -n "$id" ]; then exec "$niri" msg action close-window --id "$id"; fi
-            exec ${terminal} --class "$class" --title "$1" "''${cmd[@]}"
-          '';
         in
         {
           home.packages = with pkgs; [
@@ -221,7 +206,9 @@
             slurp
             wl-clipboard
             libnotify # notify-send, for scripts to reach swaync
-            tuiPanel
+            pwvucontrol
+            overskride
+            networkmanagerapplet
             cosmosShell
           ];
 
@@ -302,7 +289,6 @@
                   readonly property string font: "${mono}"
                   readonly property string sans: "${sans}"
                   readonly property string brightnessctl: "${pkgs.brightnessctl}/bin/brightnessctl"
-                  readonly property string pavucontrol: "${pkgs.pavucontrol}/bin/pavucontrol"
                   readonly property string stationProbe: "${stationProbe}"
                   readonly property string wallpaper: "${theme}/wallpaper"
                   readonly property string coreutils: "${pkgs.coreutils}/bin"
@@ -311,7 +297,6 @@
                   readonly property string notifySend: "${pkgs.libnotify}/bin/notify-send"
                   readonly property string swayncClient: "${config.services.swaync.package}/bin/swaync-client"
                   readonly property string swayosdClient: "${config.services.swayosd.package}/bin/swayosd-client"
-                  readonly property string tuiPanel: "${tuiPanel}/bin/tui-panel"
                   readonly property string wlCopy: "${pkgs.wl-clipboard}/bin/wl-copy"
                   readonly property string xdgOpen: "${pkgs.xdg-utils}/bin/xdg-open"
                   readonly property string satty: "${pkgs.satty}/bin/satty"

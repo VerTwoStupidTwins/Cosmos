@@ -707,3 +707,300 @@ window.cosmos-power {
     min-width: 0;
   }
 }
+
+/* ---- Quick Settings panel ------------------------------------------------------------------------------------ */
+
+window.cosmos-qs {
+  background: transparent;
+}
+
+.cosmos-qs .qs-card {
+  padding: 18px;
+  border-radius: 28px;
+  border: 1px solid alpha(@outline_variant, 0.45);
+  background: alpha(@surface_container_low, 0.97);
+  color: @on_surface;
+  font-family: "Plus Jakarta Sans", "Symbols Nerd Font", sans-serif;
+  font-size: 13.5px;
+  box-shadow:
+    0 20px 56px alpha(@scrim, 0.5),
+    0 4px 14px alpha(@scrim, 0.28);
+}
+.cosmos-qs .qs-card.shown {
+  animation: qs-in 280ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes qs-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.cosmos-qs .qs-title {
+  font-family: "Bricolage Grotesque", "Plus Jakarta Sans", sans-serif;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+  color: @on_surface;
+}
+
+.cosmos-qs button.qs-icon-btn {
+  all: unset;
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 999px;
+  background: @surface_container_high;
+  color: @on_surface_variant;
+  transition:
+    border-radius 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 160ms ease,
+    color 160ms ease;
+}
+.cosmos-qs button.qs-icon-btn:hover {
+  border-radius: 12px;
+  background: @surface_container_highest;
+  color: @on_surface;
+}
+.cosmos-qs button.qs-icon-btn.active {
+  background: @primary_container;
+  color: @on_primary_container;
+}
+.cosmos-qs button.qs-icon-btn.qs-power {
+  background: @secondary_container;
+  color: @on_secondary_container;
+}
+.cosmos-qs button.qs-icon-btn.qs-power:hover {
+  background: @error_container;
+  color: @on_error_container;
+}
+
+.cosmos-qs button.qs-pill-btn {
+  all: unset;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: @surface_container_high;
+  color: @on_surface;
+  font-size: 12.5px;
+  font-weight: 600;
+  transition:
+    border-radius 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 160ms ease,
+    color 160ms ease;
+}
+.cosmos-qs button.qs-pill-btn:hover {
+  border-radius: 10px;
+  background: @surface_container_highest;
+}
+.cosmos-qs button.qs-pill-btn.qs-primary-btn {
+  background: @primary;
+  color: @on_primary;
+}
+.cosmos-qs button.qs-pill-btn .symbol {
+  font-size: 15px;
+}
+
+.cosmos-qs .qs-notice {
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: @surface_container_high;
+  color: @on_surface_variant;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.cosmos-qs .qs-section {
+  padding: 12px;
+  border-radius: 20px;
+  background: @surface_container;
+}
+.cosmos-qs .qs-section-title {
+  margin-top: 4px;
+  padding-left: 4px;
+  color: @on_surface_variant;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+}
+
+/* M3 thick pill sliders. */
+.cosmos-qs button.qs-slider-btn,
+.cosmos-qs .qs-slider-static,
+.cosmos-qs button.qs-chevron {
+  all: unset;
+  min-width: 32px;
+  min-height: 32px;
+  border-radius: 999px;
+  background: @surface_container_high;
+  color: @on_surface;
+  transition:
+    border-radius 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 160ms ease,
+    color 160ms ease;
+}
+.cosmos-qs button.qs-slider-btn:hover,
+.cosmos-qs button.qs-chevron:hover {
+  border-radius: 10px;
+  background: @surface_container_highest;
+}
+.cosmos-qs button.qs-slider-btn.muted {
+  background: @error_container;
+  color: @on_error_container;
+}
+.cosmos-qs .qs-pct {
+  color: @on_surface_variant;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-feature-settings: "tnum";
+}
+.cosmos-qs scale.qs-scale trough {
+  min-height: 12px;
+  border-radius: 999px;
+  background: @surface_container_highest;
+}
+.cosmos-qs scale.qs-scale highlight {
+  min-height: 12px;
+  border-radius: 999px;
+  background: @primary;
+}
+.cosmos-qs scale.qs-scale slider {
+  min-width: 18px;
+  min-height: 18px;
+  margin: -3px 0;
+  border-radius: 999px;
+  background: @on_primary;
+  border: 2px solid @primary;
+  box-shadow: 0 2px 6px alpha(@scrim, 0.35);
+}
+
+/* 2x2 Expressive toggle tiles. */
+.cosmos-qs .qs-tile {
+  all: unset;
+  min-height: 58px;
+  border-radius: 20px;
+  border: 1px solid alpha(@outline_variant, 0.3);
+  background: @surface_container;
+  color: @on_surface;
+  transition:
+    border-radius 260ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 180ms ease,
+    color 180ms ease,
+    border-color 180ms ease;
+}
+.cosmos-qs button.qs-tile {
+  padding: 10px 14px;
+}
+.cosmos-qs button.qs-tile:hover,
+.cosmos-qs .qs-split-tile:hover {
+  background: @surface_container_high;
+}
+.cosmos-qs .qs-tile.active {
+  border-radius: 28px;
+  border-color: alpha(@primary, 0.45);
+  background: @primary_container;
+  color: @on_primary_container;
+}
+.cosmos-qs .qs-tile.active .symbol {
+  font-variation-settings: "FILL" 1, "wght" 600, "GRAD" 0, "opsz" 20;
+}
+.cosmos-qs .qs-split-tile button.qs-tile-main {
+  all: unset;
+  padding: 10px 6px 10px 14px;
+  color: inherit;
+}
+.cosmos-qs .qs-split-tile button.qs-tile-more {
+  all: unset;
+  min-width: 34px;
+  border-left: 1px solid alpha(@outline_variant, 0.28);
+  color: inherit;
+  border-top-right-radius: 20px;
+  border-bottom-right-radius: 20px;
+  transition: background 160ms ease;
+}
+.cosmos-qs .qs-split-tile.active button.qs-tile-more {
+  border-left-color: alpha(@on_primary_container, 0.2);
+  border-top-right-radius: 28px;
+  border-bottom-right-radius: 28px;
+}
+.cosmos-qs .qs-split-tile button.qs-tile-more:hover {
+  background: alpha(@on_surface, 0.08);
+}
+.cosmos-qs .qs-tile-title {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.cosmos-qs .qs-tile-sub {
+  font-size: 11.5px;
+  font-weight: 500;
+  opacity: 0.8;
+}
+
+/* Subpage selectable rows (audio devices, Wi-Fi networks, Bluetooth devices). */
+.cosmos-qs button.qs-row {
+  all: unset;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: @surface_container;
+  color: @on_surface;
+  transition:
+    border-radius 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 160ms ease,
+    color 160ms ease;
+}
+.cosmos-qs button.qs-row:hover {
+  background: @surface_container_high;
+}
+.cosmos-qs button.qs-row.active {
+  border-radius: 22px;
+  background: @secondary_container;
+  color: @on_secondary_container;
+}
+.cosmos-qs button.qs-row.active .symbol {
+  font-variation-settings: "FILL" 1, "wght" 600, "GRAD" 0, "opsz" 20;
+}
+.cosmos-qs .qs-row-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+.cosmos-qs .qs-row-sub {
+  font-size: 11.5px;
+  font-weight: 600;
+  opacity: 0.78;
+}
+.cosmos-qs button.qs-row-action {
+  all: unset;
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 14px;
+  background: @surface_container;
+  color: @on_surface_variant;
+  transition: background 160ms ease, color 160ms ease;
+}
+.cosmos-qs button.qs-row-action:hover {
+  background: @error_container;
+  color: @on_error_container;
+}
+.cosmos-qs .qs-wired-chip {
+  background: @tertiary_container;
+  color: @on_tertiary_container;
+}
+.cosmos-qs .qs-empty {
+  color: @on_surface_variant;
+  font-size: 13px;
+  font-weight: 500;
+}
+.cosmos-qs .qs-entry {
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 14px;
+  border: 1px solid alpha(@outline_variant, 0.5);
+  background: @surface_container_highest;
+  color: @on_surface;
+}
+.cosmos-qs .qs-entry:focus-within {
+  border-color: @primary;
+}

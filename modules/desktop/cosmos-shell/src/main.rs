@@ -11,9 +11,11 @@
 //! Pass `--dev` (or set $COSMOS_SHELL_DEV) to run a non-unique instance alongside the running systemd bar.
 
 mod activity;
+mod backends;
 mod niri;
 mod notifications;
 mod power;
+mod quick_settings;
 mod recorder;
 mod status;
 mod style;
@@ -31,6 +33,7 @@ use relm4::{Component, ComponentController, ComponentParts, ComponentSender, Con
 use crate::activity::{Activity, ActivityUpdate};
 use crate::niri::NiriView;
 use crate::power::{PowerMenu, PowerMsg};
+use crate::quick_settings::{Page as QsPage, QuickSettings, QuickSettingsMsg, QuickSettingsOutput};
 use crate::recorder::{Mode as RecMode, RecState, Recorder};
 use crate::status::{Bluetooth, Network, Status, StatusUpdate};
 use crate::toggles::{Caffeine, NightLight};
@@ -45,6 +48,7 @@ enum Msg {
     Tick,
     MonitorsChanged,
     PowerMenu,
+    QuickSettings(QsPage),
     ToggleCaffeine,
     ToggleNightLight,
     RecordToggle(RecMode),
@@ -68,6 +72,7 @@ struct Bar {
     caffeine: Caffeine,
     night_light: NightLight,
     recorder: Recorder,
+    qs: Controller<QuickSettings>,
     power: Controller<PowerMenu>,
 }
 
@@ -330,21 +335,26 @@ impl Component for Bar {
 
         let (volume, volume_icon) = ctrl_button("volume_up", &["ctrl"]);
         volume.set_visible(false);
-        volume.connect_clicked(|_| status::panel("audio"));
+        let s = sender.clone();
+        volume.connect_clicked(move |_| s.input(Msg::QuickSettings(QsPage::Audio)));
         on_right_click(&volume, status::toggle_mute);
         on_scroll(&volume, status::volume_step);
 
         let (brightness, _) = ctrl_button("light_mode", &["ctrl"]);
         brightness.set_visible(false);
+        let s = sender.clone();
+        brightness.connect_clicked(move |_| s.input(Msg::QuickSettings(QsPage::Home)));
         on_scroll(&brightness, status::brightness_step);
 
         let (network, network_icon) = ctrl_button("wifi", &["ctrl"]);
         network.set_visible(false);
-        network.connect_clicked(|_| status::panel("network"));
+        let s = sender.clone();
+        network.connect_clicked(move |_| s.input(Msg::QuickSettings(QsPage::Network)));
 
         let (bluetooth, bluetooth_icon) = ctrl_button("bluetooth", &["ctrl"]);
         bluetooth.set_visible(false);
-        bluetooth.connect_clicked(|_| status::panel("bluetooth"));
+        let s = sender.clone();
+        bluetooth.connect_clicked(move |_| s.input(Msg::QuickSettings(QsPage::Bluetooth)));
 
         controls.append(&volume);
         controls.append(&brightness);
@@ -413,8 +423,18 @@ impl Component for Bar {
             glib::ControlFlow::Continue
         });
 
-        // Remote GApplication actions (`cosmos-shell power | caffeine | nightlight | record ...`).
+        // Remote GApplication actions (`cosmos-shell power | settings | audio | network | bluetooth | ...`).
         register_action(POWER_ACTION, &sender, || Msg::PowerMenu);
+        register_action(SETTINGS_ACTION, &sender, || {
+            Msg::QuickSettings(QsPage::Home)
+        });
+        register_action(AUDIO_ACTION, &sender, || Msg::QuickSettings(QsPage::Audio));
+        register_action(NETWORK_ACTION, &sender, || {
+            Msg::QuickSettings(QsPage::Network)
+        });
+        register_action(BLUETOOTH_ACTION, &sender, || {
+            Msg::QuickSettings(QsPage::Bluetooth)
+        });
         register_action(CAFFEINE_ACTION, &sender, || Msg::ToggleCaffeine);
         register_action(NIGHTLIGHT_ACTION, &sender, || Msg::ToggleNightLight);
         register_action(RECORD_REGION_ACTION, &sender, || {
@@ -431,6 +451,14 @@ impl Component for Bar {
             .map(|c| c.to_string());
         let night_light_mgr = NightLight::restore();
         let recorder = Recorder::new(sender.input_sender().clone(), Msg::Rec);
+        let qs =
+            QuickSettings::builder()
+                .launch(())
+                .forward(sender.input_sender(), |out| match out {
+                    QuickSettingsOutput::ToggleCaffeine => Msg::ToggleCaffeine,
+                    QuickSettingsOutput::ToggleNightLight => Msg::ToggleNightLight,
+                    QuickSettingsOutput::OpenPowerMenu => Msg::PowerMenu,
+                });
 
         let mut model = Bar {
             monitor,
@@ -446,6 +474,7 @@ impl Component for Bar {
             caffeine: Caffeine::default(),
             night_light: night_light_mgr,
             recorder,
+            qs,
             power: PowerMenu::builder().launch(()).detach(),
         };
         let widgets = Widgets {
@@ -489,6 +518,7 @@ impl Component for Bar {
         };
         model.draw_clock(&widgets);
         model.draw_badges(&widgets);
+        model.sync_qs();
         window.present();
         ComponentParts { model, widgets }
     }
@@ -513,6 +543,7 @@ impl Component for Bar {
                 self.status.apply(update);
                 self.draw_status(widgets);
                 self.draw_badges(widgets);
+                self.sync_qs();
             }
             Msg::Activity(update) => {
                 self.activity.apply(update);
@@ -529,14 +560,23 @@ impl Component for Bar {
                     self.draw_niri(widgets);
                 }
             }
-            Msg::PowerMenu => self.power.emit(PowerMsg::Toggle),
+            Msg::PowerMenu => {
+                self.qs.emit(QuickSettingsMsg::Close);
+                self.power.emit(PowerMsg::Toggle);
+            }
+            Msg::QuickSettings(page) => {
+                self.power.emit(PowerMsg::Close);
+                self.qs.emit(QuickSettingsMsg::TogglePage(page));
+            }
             Msg::ToggleCaffeine => {
                 self.caffeine.toggle();
                 self.draw_badges(widgets);
+                self.sync_qs();
             }
             Msg::ToggleNightLight => {
                 self.night_light.toggle();
                 self.draw_badges(widgets);
+                self.sync_qs();
             }
             Msg::RecordToggle(mode) => self.recorder.toggle(mode),
             Msg::RecordStop => self.recorder.stop(),
@@ -555,6 +595,14 @@ impl Component for Bar {
 }
 
 impl Bar {
+    fn sync_qs(&self) {
+        self.qs.emit(QuickSettingsMsg::Sync {
+            status: self.status.clone(),
+            caffeine: self.caffeine.is_active(),
+            night_light: self.night_light.is_active(),
+        });
+    }
+
     /// Re-pins the bar if its monitor disappeared or none was present at startup.
     fn sync_monitor(&mut self, window: &gtk::Window) -> bool {
         let Some(display) = gdk::Display::default() else {
@@ -965,6 +1013,10 @@ fn on_scroll_cb(widget: &impl IsA<gtk::Widget>, step: impl Fn(bool) + 'static) {
 
 const APP_ID: &str = "one.gatica.CosmosShell";
 const POWER_ACTION: &str = "power-menu";
+const SETTINGS_ACTION: &str = "quick-settings";
+const AUDIO_ACTION: &str = "audio";
+const NETWORK_ACTION: &str = "network";
+const BLUETOOTH_ACTION: &str = "bluetooth";
 const CAFFEINE_ACTION: &str = "caffeine";
 const NIGHTLIGHT_ACTION: &str = "nightlight";
 const RECORD_REGION_ACTION: &str = "record-region";
@@ -980,6 +1032,10 @@ fn main() {
         [] => RelmApp::new(APP_ID).run::<Bar>(()),
         ["--dev"] => run_dev(),
         ["power"] => remote(POWER_ACTION),
+        ["settings"] | ["quick-settings"] => remote(SETTINGS_ACTION),
+        ["audio"] => remote(AUDIO_ACTION),
+        ["network"] => remote(NETWORK_ACTION),
+        ["bluetooth"] => remote(BLUETOOTH_ACTION),
         ["caffeine"] => remote(CAFFEINE_ACTION),
         ["nightlight"] => remote(NIGHTLIGHT_ACTION),
         ["record", "region"] => remote(RECORD_REGION_ACTION),
@@ -987,7 +1043,7 @@ fn main() {
         ["record", "stop"] => remote(RECORD_STOP_ACTION),
         other => {
             eprintln!(
-                "unknown command {other:?}; usage: cosmos-shell [--dev | power | caffeine | nightlight | record region|screen|stop]"
+                "unknown command {other:?}; usage: cosmos-shell [--dev | power | settings | audio | network | bluetooth | caffeine | nightlight | record region|screen|stop]"
             );
             std::process::exit(2);
         }
