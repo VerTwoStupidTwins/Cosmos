@@ -167,7 +167,7 @@ impl Component for Bar {
         let title = gtk::Label::builder()
             .css_classes(["title"])
             .ellipsize(gtk::pango::EllipsizeMode::End)
-            .max_width_chars(48)
+            .max_width_chars(36)
             .visible(false)
             .build();
         start.append(&workspaces);
@@ -186,7 +186,7 @@ impl Component for Bar {
         let media_label = gtk::Label::builder()
             .css_classes(["media-label"])
             .ellipsize(gtk::pango::EllipsizeMode::End)
-            .max_width_chars(28)
+            .max_width_chars(20)
             .build();
         media_box.append(&media_icon);
         media_box.append(&media_label);
@@ -639,6 +639,7 @@ impl Bar {
         match &self.activity.media {
             Some(m) => {
                 w.media.set_visible(true);
+                w.title.set_max_width_chars(24);
                 w.media_icon
                     .set_label(if m.playing { "pause" } else { "play_arrow" });
                 let text = m.summary();
@@ -648,7 +649,10 @@ impl Bar {
                 )));
                 set_class(&w.media, "playing", m.playing);
             }
-            None => w.media.set_visible(false),
+            None => {
+                w.media.set_visible(false);
+                w.title.set_max_width_chars(36);
+            }
         }
     }
 

@@ -275,6 +275,7 @@ window.cosmos-rec-hint {
 
 /* Center clock island: muted date + bold expressive display time. */
 .clock {
+  margin: 0 12px;
   padding: 6px 18px;
 }
 .clock-date {

@@ -68,7 +68,7 @@ impl Recorder {
         }
         match mode {
             Mode::Region => start_region(self.inner.clone()),
-            Mode::Screen => start_recording(self.inner.clone(), None),
+            Mode::Screen => start_recording(self.inner.clone(), None, true),
         }
     }
 
@@ -140,29 +140,56 @@ fn start_region(inner: Rc<RefCell<Inner>>) {
             .and_then(|(stdout, _)| stdout)
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
-        match geometry {
-            Some(geom) => start_recording(inner, Some(geom)),
+        match geometry.map(even_geometry) {
+            Some(geom) => start_recording(inner, Some(geom), true),
             None => set_state(&inner, RecState::Idle),
         }
     });
 }
 
-fn start_recording(inner: Rc<RefCell<Inner>>, geometry: Option<String>) {
+/// Rounds `slurp`'s `"X,Y WxH"` width and height down to even pixels (required by NV12 / H.264 encoders).
+fn even_geometry(geom: String) -> String {
+    let Some((pos, size)) = geom.split_once(' ') else {
+        return geom;
+    };
+    let Some((w, h)) = size.split_once('x') else {
+        return geom;
+    };
+    let (Ok(w), Ok(h)) = (w.parse::<u32>(), h.parse::<u32>()) else {
+        return geom;
+    };
+    let w = (w & !1).max(2);
+    let h = (h & !1).max(2);
+    format!("{pos} {w}x{h}")
+}
+
+fn start_recording(inner: Rc<RefCell<Inner>>, geometry: Option<String>, use_vaapi: bool) {
     let dir = glib::home_dir().join("Videos/Recordings");
     let _ = fs::create_dir_all(&dir);
     let stamp = chrono::Local::now().format("%Y-%m-%d %H-%M-%S");
     let file = dir.join(format!("Recording from {stamp}.mp4"));
 
     let mut owned = vec!["wf-recorder".to_string()];
-    if let Some(geom) = geometry {
+    if let Some(geom) = &geometry {
         owned.push("-g".into());
-        owned.push(geom);
+        owned.push(geom.clone());
+    }
+    if use_vaapi {
+        owned.extend([
+            "-c".into(),
+            "h264_vaapi".into(),
+            "-d".into(),
+            "/dev/dri/renderD128".into(),
+        ]);
+    } else {
+        owned.extend([
+            "-c".into(),
+            "libx264".into(),
+            "-p".into(),
+            "preset=ultrafast".into(),
+        ]);
     }
     owned.extend([
-        "-c".into(),
-        "h264_vaapi".into(),
-        "-d".into(),
-        "/dev/dri/renderD128".into(),
         "--audio=@DEFAULT_MONITOR@".into(),
         "-f".into(),
         file.to_string_lossy().into_owned(),
@@ -177,32 +204,24 @@ fn start_recording(inner: Rc<RefCell<Inner>>, geometry: Option<String>) {
         }
     };
 
+    let started = Instant::now();
     {
         let mut st = inner.borrow_mut();
         st.child = Some(proc.clone());
         st.file = Some(file.clone());
-        st.started = Some(Instant::now());
+        st.started = Some(started);
     }
     set_state(&inner, RecState::Recording { elapsed_secs: 0 });
-
-    crate::spawn_detached(&[
-        "notify-send",
-        "--app-name=Recorder",
-        "--urgency=low",
-        "--expire-time=2500",
-        "Recording",
-        "Press the key again, or click REC in the bar, to stop.",
-    ]);
 
     // Tick elapsed seconds while recording.
     let inner_tick = inner.clone();
     glib::timeout_add_local(Duration::from_secs(1), move || {
-        let started = inner_tick.borrow().started;
-        if let Some(start) = started {
+        let cur = inner_tick.borrow().started;
+        if cur == Some(started) {
             set_state(
                 &inner_tick,
                 RecState::Recording {
-                    elapsed_secs: start.elapsed().as_secs(),
+                    elapsed_secs: started.elapsed().as_secs(),
                 },
             );
             glib::ControlFlow::Continue
@@ -211,14 +230,49 @@ fn start_recording(inner: Rc<RefCell<Inner>>, geometry: Option<String>) {
         }
     });
 
+    // Announce recording once wf-recorder has survived initial encoder setup.
+    let inner_announce = inner.clone();
+    glib::timeout_add_local_once(Duration::from_millis(400), move || {
+        if inner_announce.borrow().started == Some(started) {
+            crate::spawn_detached(&[
+                "notify-send",
+                "--app-name=Recorder",
+                "--urgency=low",
+                "--expire-time=2500",
+                "Recording",
+                "Press the key again, or click REC in the bar, to stop.",
+            ]);
+        }
+    });
+
     glib::spawn_future_local(async move {
         let _ = proc.wait_future().await;
+        let failed_fast = !proc.is_successful() && started.elapsed() < Duration::from_secs(2);
         let saved = {
             let mut st = inner.borrow_mut();
             st.child = None;
             st.started = None;
             st.file.take()
         };
+        if failed_fast {
+            if let Some(path) = &saved {
+                let _ = fs::remove_file(path);
+            }
+            if use_vaapi {
+                eprintln!("wf-recorder VA-API failed; retrying with software libx264");
+                start_recording(inner, geometry, false);
+                return;
+            }
+            set_state(&inner, RecState::Idle);
+            crate::spawn_detached(&[
+                "notify-send",
+                "--app-name=Recorder",
+                "--urgency=critical",
+                "Recording failed",
+                "Check journalctl --user -u cosmos-shell for wf-recorder errors.",
+            ]);
+            return;
+        }
         set_state(&inner, RecState::Idle);
         if let Some(path) = saved
             && path.exists()
