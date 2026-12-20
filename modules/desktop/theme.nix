@@ -549,7 +549,8 @@ in
                     }
 
                     render() {
-                      cp "$(palette_for "$1")" "$state/palette.json"
+                      # Cached palettes live in the Nix store (0444); install unlinks any read-only copy and writes 0644.
+                      install -m 0644 "$(palette_for "$1")" "$state/palette.json"
                       matugen --config ${matugenConfig} json "$state/palette.json" > /dev/null
                     }
 
