@@ -68,6 +68,15 @@
         owner = "twins";
       };
 
+      # The checkout sits at the root, where only root can make a folder: made here, owned by the owner, so a new
+      # desktop only needs the clone (`git clone https://git.gatica.one/twins/Cosmos.git /Cosmos`). Until then the
+      # timer runs and the service skips itself (ConditionPathExists).
+      systemd.tmpfiles.settings.cosmos-repo.${repo}.d = {
+        user = "twins";
+        group = "users";
+        mode = "0755";
+      };
+
       home-manager.users.twins = {
         systemd.user.services.cosmos-sync = {
           Unit = {
