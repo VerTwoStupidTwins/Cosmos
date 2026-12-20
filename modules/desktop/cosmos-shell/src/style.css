@@ -343,57 +343,23 @@ button.ws.focused:hover {
   font-size: 13.5px;
 }
 
-/* Right island: M3 Expressive connected button group (volume · brightness · bluetooth).
-   Outer corners are full-pill, inner corners are tight 6px; hovering or activating morphs to full pill. */
-.controls {
-  border-radius: 999px;
-}
-.controls button.ctrl {
-  all: unset;
-  min-width: 32px;
-  min-height: 32px;
-  padding: 0 4px;
-  border-radius: 6px;
-  background: @surface_container_high;
+/* Right island: unified Quick Settings status cluster (volume · brightness · network · bluetooth). */
+.end button.qs-cluster {
+  padding: 0 12px;
   color: @on_surface_variant;
-  transition:
-    border-radius 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
-    background 180ms ease,
-    color 180ms ease;
 }
-.controls button.ctrl.first {
-  border-top-left-radius: 999px;
-  border-bottom-left-radius: 999px;
-  padding-left: 7px;
-}
-.controls button.ctrl.last {
-  border-top-right-radius: 999px;
-  border-bottom-right-radius: 999px;
-  padding-right: 7px;
-}
-.controls button.ctrl:hover {
-  border-radius: 999px;
-  background: @surface_container_highest;
+.end button.qs-cluster:hover {
   color: @on_surface;
 }
-.controls button.ctrl:active {
-  border-radius: 10px;
-  background: @surface_bright;
+.end .qs-slot .symbol {
+  font-size: 18px;
 }
-.controls button.ctrl.on {
-  border-radius: 999px;
-  background: @secondary_container;
-  color: @on_secondary_container;
+.end .qs-slot.on .symbol {
+  color: @on_surface;
+  font-variation-settings: "FILL" 1, "wght" 500, "GRAD" 0, "opsz" 20;
 }
-.controls button.ctrl.on .symbol {
-  font-variation-settings: "FILL" 1, "wght" 600, "GRAD" 0, "opsz" 20;
-}
-.controls button.ctrl.muted {
-  border-radius: 999px;
-  background: @error_container;
-  color: @on_error_container;
-}
-.controls button.ctrl.muted .symbol {
+.end .qs-slot.muted .symbol {
+  color: @error;
   font-variation-settings: "FILL" 1, "wght" 600, "GRAD" 0, "opsz" 20;
 }
 
@@ -469,33 +435,6 @@ button.ws.focused:hover {
 .notifications.dnd {
   background: @surface_container_highest;
   color: @on_surface_variant;
-}
-
-/* Quick Settings button: circular tonal button morphing to a primary squircle on hover. */
-.end button.settings-btn {
-  all: unset;
-  min-width: 32px;
-  min-height: 32px;
-  border-radius: 999px;
-  background: @surface_container_highest;
-  color: @on_surface;
-  transition:
-    border-radius 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
-    background 180ms ease,
-    color 180ms ease;
-}
-.end button.settings-btn .symbol {
-  font-size: 20px;
-}
-.end button.settings-btn:hover {
-  border-radius: 10px;
-  background: @primary_container;
-  color: @on_primary_container;
-}
-.end button.settings-btn:active {
-  border-radius: 8px;
-  background: @primary;
-  color: @on_primary;
 }
 
 /* Expressive power button: full circle at rest, morphs to a crisp squircle in error_container on hover. */
@@ -796,14 +735,6 @@ window.cosmos-qs {
   background: @primary_container;
   color: @on_primary_container;
 }
-.cosmos-qs button.qs-icon-btn.qs-power {
-  background: @secondary_container;
-  color: @on_secondary_container;
-}
-.cosmos-qs button.qs-icon-btn.qs-power:hover {
-  background: @error_container;
-  color: @on_error_container;
-}
 
 .cosmos-qs button.qs-pill-btn {
   all: unset;
@@ -931,7 +862,14 @@ window.cosmos-qs {
   background: @primary_container;
   color: @on_primary_container;
 }
-.cosmos-qs .qs-tile.active .symbol {
+.cosmos-qs .qs-tile.recording {
+  border-radius: 28px;
+  border-color: @error;
+  background: @error;
+  color: @on_error;
+}
+.cosmos-qs .qs-tile.active .symbol,
+.cosmos-qs .qs-tile.recording .symbol {
   font-variation-settings: "FILL" 1, "wght" 600, "GRAD" 0, "opsz" 20;
 }
 .cosmos-qs .qs-split-tile button.qs-tile-main {

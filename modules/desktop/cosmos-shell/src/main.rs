@@ -51,6 +51,7 @@ enum Msg {
     QuickSettings(QsPage),
     ToggleCaffeine,
     ToggleNightLight,
+    ToggleDnd,
     RecordToggle(RecMode),
     RecordStop,
     MediaPlayPause,
@@ -104,13 +105,13 @@ struct Widgets {
     notifications: gtk::Button,
     bell: gtk::Label,
     count: gtk::Label,
-    controls: gtk::Box,
-    volume: gtk::Button,
+    controls: gtk::Button,
+    volume: gtk::Box,
     volume_icon: gtk::Label,
-    brightness: gtk::Button,
-    network: gtk::Button,
+    brightness: gtk::Box,
+    network: gtk::Box,
     network_icon: gtk::Label,
-    bluetooth: gtk::Button,
+    bluetooth: gtk::Box,
     bluetooth_icon: gtk::Label,
     battery: gtk::Box,
     battery_icon: gtk::Label,
@@ -327,39 +328,33 @@ impl Component for Bar {
 
         let end = gtk::Box::builder().spacing(6).css_classes(["end"]).build();
 
-        let controls = gtk::Box::builder()
-            .spacing(2)
-            .css_classes(["controls"])
+        let controls = gtk::Button::builder()
+            .css_classes(["pill", "qs-cluster"])
+            .valign(gtk::Align::Center)
             .visible(false)
             .build();
-
-        let (volume, volume_icon) = ctrl_button("volume_up", &["ctrl"]);
-        volume.set_visible(false);
+        let controls_box = gtk::Box::builder()
+            .spacing(8)
+            .valign(gtk::Align::Center)
+            .build();
         let s = sender.clone();
-        volume.connect_clicked(move |_| s.input(Msg::QuickSettings(QsPage::Audio)));
+        controls.connect_clicked(move |_| s.input(Msg::QuickSettings(QsPage::Home)));
+
+        let (volume, volume_icon) = status_slot("volume_up");
         on_right_click(&volume, status::toggle_mute);
         on_scroll(&volume, status::volume_step);
 
-        let (brightness, _) = ctrl_button("light_mode", &["ctrl"]);
-        brightness.set_visible(false);
-        let s = sender.clone();
-        brightness.connect_clicked(move |_| s.input(Msg::QuickSettings(QsPage::Home)));
+        let (brightness, _) = status_slot("light_mode");
         on_scroll(&brightness, status::brightness_step);
 
-        let (network, network_icon) = ctrl_button("wifi", &["ctrl"]);
-        network.set_visible(false);
-        let s = sender.clone();
-        network.connect_clicked(move |_| s.input(Msg::QuickSettings(QsPage::Network)));
+        let (network, network_icon) = status_slot("wifi");
+        let (bluetooth, bluetooth_icon) = status_slot("bluetooth");
 
-        let (bluetooth, bluetooth_icon) = ctrl_button("bluetooth", &["ctrl"]);
-        bluetooth.set_visible(false);
-        let s = sender.clone();
-        bluetooth.connect_clicked(move |_| s.input(Msg::QuickSettings(QsPage::Bluetooth)));
-
-        controls.append(&volume);
-        controls.append(&brightness);
-        controls.append(&network);
-        controls.append(&bluetooth);
+        controls_box.append(&volume);
+        controls_box.append(&brightness);
+        controls_box.append(&network);
+        controls_box.append(&bluetooth);
+        controls.set_child(Some(&controls_box));
 
         let battery = gtk::Box::builder()
             .spacing(4)
@@ -387,11 +382,6 @@ impl Component for Bar {
         notifications.connect_clicked(|_| notifications::toggle_panel());
         on_right_click(&notifications, notifications::toggle_dnd);
 
-        let (settings, _) = ctrl_button("tune", &["settings-btn"]);
-        settings.set_tooltip_text(Some("Quick Settings"));
-        let s = sender.clone();
-        settings.connect_clicked(move |_| s.input(Msg::QuickSettings(QsPage::Home)));
-
         let (power, _) = ctrl_button("power_settings_new", &["power-btn"]);
         power.set_tooltip_text(Some("Power"));
         let s = sender.clone();
@@ -400,7 +390,6 @@ impl Component for Bar {
         end.append(&controls);
         end.append(&battery);
         end.append(&notifications);
-        end.append(&settings);
         end.append(&power);
 
         end_area.append(&badges);
@@ -461,9 +450,10 @@ impl Component for Bar {
             QuickSettings::builder()
                 .launch(())
                 .forward(sender.input_sender(), |out| match out {
-                    QuickSettingsOutput::ToggleCaffeine => Msg::ToggleCaffeine,
-                    QuickSettingsOutput::ToggleNightLight => Msg::ToggleNightLight,
-                    QuickSettingsOutput::OpenPowerMenu => Msg::PowerMenu,
+                    QuickSettingsOutput::Caffeine => Msg::ToggleCaffeine,
+                    QuickSettingsOutput::NightLight => Msg::ToggleNightLight,
+                    QuickSettingsOutput::Dnd => Msg::ToggleDnd,
+                    QuickSettingsOutput::Record => Msg::RecordToggle(RecMode::Region),
                 });
 
         let mut model = Bar {
@@ -544,6 +534,7 @@ impl Component for Bar {
             Msg::Notifications { count, dnd } => {
                 (self.count, self.dnd) = (count, dnd);
                 self.draw_notifications(widgets);
+                self.sync_qs();
             }
             Msg::Status(update) => {
                 self.status.apply(update);
@@ -559,6 +550,7 @@ impl Component for Bar {
             Msg::Rec(state) => {
                 self.rec_state = state;
                 self.draw_badges(widgets);
+                self.sync_qs();
             }
             Msg::Tick => self.draw_clock(widgets),
             Msg::MonitorsChanged => {
@@ -584,6 +576,7 @@ impl Component for Bar {
                 self.draw_badges(widgets);
                 self.sync_qs();
             }
+            Msg::ToggleDnd => notifications::toggle_dnd(),
             Msg::RecordToggle(mode) => self.recorder.toggle(mode),
             Msg::RecordStop => self.recorder.stop(),
             Msg::MediaPlayPause => {
@@ -606,6 +599,8 @@ impl Bar {
             status: self.status.clone(),
             caffeine: self.caffeine.is_active(),
             night_light: self.night_light.is_active(),
+            dnd: self.dnd,
+            recording: matches!(self.rec_state, RecState::Recording { .. }),
         });
     }
 
@@ -868,22 +863,12 @@ impl Bar {
             matches!(s.bluetooth, Bluetooth::Connected(_)),
         );
 
-        // Connected button group: round outer corners of whichever controls are visible on this host.
-        // Check model state rather than `is_visible()`, which walks ancestors and stays false while `controls` is hidden.
-        let visible_controls: Vec<&gtk::Button> = [
-            (&w.volume, s.volume.is_some()),
-            (&w.brightness, s.brightness.is_some()),
-            (&w.network, s.network != Network::Missing),
-            (&w.bluetooth, s.bluetooth != Bluetooth::Missing),
-        ]
-        .into_iter()
-        .filter_map(|(btn, on)| on.then_some(btn))
-        .collect();
-        w.controls.set_visible(!visible_controls.is_empty());
-        for (idx, btn) in visible_controls.iter().enumerate() {
-            set_class(*btn, "first", idx == 0);
-            set_class(*btn, "last", idx + 1 == visible_controls.len());
-        }
+        // Unified Quick Settings cluster: visible whenever at least one status indicator exists on this host.
+        let any_control = s.volume.is_some()
+            || s.brightness.is_some()
+            || s.network != Network::Missing
+            || s.bluetooth != Bluetooth::Missing;
+        w.controls.set_visible(any_control);
 
         w.battery.set_visible(s.battery.is_some());
         if let Some(b) = &s.battery {
@@ -972,6 +957,19 @@ fn symbol(name: &str) -> gtk::Label {
         .yalign(0.5)
         .css_classes(["symbol"])
         .build()
+}
+
+/// An icon slot inside the unified Quick Settings cluster pill.
+fn status_slot(icon: &str) -> (gtk::Box, gtk::Label) {
+    let glyph = symbol(icon);
+    let slot = gtk::Box::builder()
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::Center)
+        .css_classes(["qs-slot"])
+        .visible(false)
+        .build();
+    slot.append(&glyph);
+    (slot, glyph)
 }
 
 /// An icon button holding a Material Symbols Rounded glyph.

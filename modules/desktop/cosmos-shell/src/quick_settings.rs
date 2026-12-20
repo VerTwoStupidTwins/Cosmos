@@ -34,6 +34,8 @@ pub enum QuickSettingsMsg {
         status: Status,
         caffeine: bool,
         night_light: bool,
+        dnd: bool,
+        recording: bool,
     },
     AudioLoaded(AudioSnapshot),
     NetworkLoaded(NetworkSnapshot),
@@ -66,9 +68,10 @@ pub enum QuickSettingsMsg {
 
 #[derive(Debug)]
 pub enum QuickSettingsOutput {
-    ToggleCaffeine,
-    ToggleNightLight,
-    OpenPowerMenu,
+    Caffeine,
+    NightLight,
+    Dnd,
+    Record,
 }
 
 pub struct QuickSettings {
@@ -77,6 +80,8 @@ pub struct QuickSettings {
     status: Status,
     caffeine: bool,
     night_light: bool,
+    dnd: bool,
+    recording: bool,
     audio: AudioSnapshot,
     network: NetworkSnapshot,
     bluetooth: BluetoothSnapshot,
@@ -97,7 +102,6 @@ pub struct QuickSettingsWidgets {
     scan_btn: gtk::Button,
     gui_btn: gtk::Button,
     gui_btn_label: gtk::Label,
-    power_btn: gtk::Button,
     notice_label: gtk::Label,
     stack: gtk::Stack,
     // Home widgets
@@ -118,6 +122,10 @@ pub struct QuickSettingsWidgets {
     caf_tile_sub: gtk::Label,
     nl_tile: gtk::Button,
     nl_tile_sub: gtk::Label,
+    dnd_tile: gtk::Button,
+    dnd_tile_sub: gtk::Label,
+    rec_tile: gtk::Button,
+    rec_tile_sub: gtk::Label,
     // Subpage containers
     audio_list: gtk::Box,
     net_list: gtk::Box,
@@ -203,19 +211,10 @@ impl Component for QuickSettings {
         gui_inner.append(&gui_btn_label);
         gui_btn.set_child(Some(&gui_inner));
 
-        let power_btn = icon_btn("power_settings_new", &["qs-icon-btn", "qs-power"]);
-        power_btn.set_tooltip_text(Some("Power menu"));
-        let s = sender.clone();
-        power_btn.connect_clicked(move |_| {
-            s.input(QuickSettingsMsg::Close);
-            let _ = s.output(QuickSettingsOutput::OpenPowerMenu);
-        });
-
         header.append(&back_btn);
         header.append(&header_title);
         header.append(&scan_btn);
         header.append(&gui_btn);
-        header.append(&power_btn);
 
         let notice_label = gtk::Label::builder()
             .css_classes(["qs-notice"])
@@ -356,20 +355,37 @@ impl Component for QuickSettings {
         let (caf_tile, caf_tile_sub) = build_simple_tile("coffee", "Caffeine", "Off", {
             let s = sender.clone();
             move || {
-                let _ = s.output(QuickSettingsOutput::ToggleCaffeine);
+                let _ = s.output(QuickSettingsOutput::Caffeine);
             }
         });
         let (nl_tile, nl_tile_sub) = build_simple_tile("bedtime", "Night Light", "Off", {
             let s = sender.clone();
             move || {
-                let _ = s.output(QuickSettingsOutput::ToggleNightLight);
+                let _ = s.output(QuickSettingsOutput::NightLight);
             }
         });
+        let (dnd_tile, dnd_tile_sub) =
+            build_simple_tile("notifications_off", "Do Not Disturb", "Off", {
+                let s = sender.clone();
+                move || {
+                    let _ = s.output(QuickSettingsOutput::Dnd);
+                }
+            });
+        let (rec_tile, rec_tile_sub) =
+            build_simple_tile("radio_button_checked", "Record", "Region", {
+                let s = sender.clone();
+                move || {
+                    s.input(QuickSettingsMsg::Close);
+                    let _ = s.output(QuickSettingsOutput::Record);
+                }
+            });
 
         grid.attach(&wifi_tile, 0, 0, 1, 1);
         grid.attach(&bt_tile, 1, 0, 1, 1);
         grid.attach(&caf_tile, 0, 1, 1, 1);
         grid.attach(&nl_tile, 1, 1, 1, 1);
+        grid.attach(&dnd_tile, 0, 2, 1, 1);
+        grid.attach(&rec_tile, 1, 2, 1, 1);
 
         home_box.append(&sliders);
         home_box.append(&grid);
@@ -514,6 +530,8 @@ impl Component for QuickSettings {
             status: Status::default(),
             caffeine: false,
             night_light: false,
+            dnd: false,
+            recording: false,
             audio: AudioSnapshot::default(),
             network: NetworkSnapshot::default(),
             bluetooth: BluetoothSnapshot::default(),
@@ -530,7 +548,6 @@ impl Component for QuickSettings {
             scan_btn,
             gui_btn,
             gui_btn_label,
-            power_btn,
             notice_label,
             stack,
             vol_mute_btn,
@@ -550,6 +567,10 @@ impl Component for QuickSettings {
             caf_tile_sub,
             nl_tile,
             nl_tile_sub,
+            dnd_tile,
+            dnd_tile_sub,
+            rec_tile,
+            rec_tile_sub,
             audio_list,
             net_list,
             bt_list,
@@ -591,6 +612,8 @@ impl Component for QuickSettings {
                 status,
                 caffeine,
                 night_light,
+                dnd,
+                recording,
             } => {
                 let bt_changed = self.status.bluetooth != status.bluetooth;
                 let net_changed = self.status.network != status.network;
@@ -599,6 +622,8 @@ impl Component for QuickSettings {
                 self.status = status;
                 self.caffeine = caffeine;
                 self.night_light = night_light;
+                self.dnd = dnd;
+                self.recording = recording;
                 self.draw_home(w);
                 if self.open {
                     if self.page == Page::Audio && vol_changed {
@@ -889,7 +914,6 @@ impl QuickSettings {
         };
         w.header_title.set_label(title);
         w.back_btn.set_visible(show_back);
-        w.power_btn.set_visible(!show_back);
         w.scan_btn.set_visible(show_scan);
         if show_scan {
             w.scan_btn.set_tooltip_text(Some(scan_tip));
@@ -966,7 +990,7 @@ impl QuickSettings {
         w.bt_tile_sub.set_label(&bt_sub);
         set_class(&w.bt_tile, "active", bt_on);
 
-        // Caffeine & Night Light tiles
+        // Caffeine, Night Light, Do Not Disturb & Record tiles
         w.caf_tile_sub
             .set_label(if self.caffeine { "Active" } else { "Off" });
         set_class(&w.caf_tile, "active", self.caffeine);
@@ -974,6 +998,17 @@ impl QuickSettings {
         w.nl_tile_sub
             .set_label(if self.night_light { "4500 K" } else { "Off" });
         set_class(&w.nl_tile, "active", self.night_light);
+
+        w.dnd_tile_sub
+            .set_label(if self.dnd { "Active" } else { "Off" });
+        set_class(&w.dnd_tile, "active", self.dnd);
+
+        w.rec_tile_sub.set_label(if self.recording {
+            "Click to stop"
+        } else {
+            "Region"
+        });
+        set_class(&w.rec_tile, "recording", self.recording);
     }
 
     fn draw_audio(&self, w: &QuickSettingsWidgets, sender: &ComponentSender<Self>) {
