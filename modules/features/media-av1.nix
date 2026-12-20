@@ -4,12 +4,17 @@ let
   # What it re-encodes, under /tank/media/library, in this order: each run walks them from the start, so TV that arrived
   # since the last run goes before the movies carry on. TV passed on the TV first (300 episodes, 41% of the size);
   # movies are all 1080p SDR, so there's no HDR metadata to lose. Adult came once those two were done (2026-12-14): 117
-  # 8-bit SDR h264 files, 284 GB. Anime waits for a step that re-links re-encoded files in Shoko, which matches by hash.
+  # 8-bit SDR h264 files, 284 GB. Anime last (2026-12-19, ~3,300 files, 6.7 TB of h264 and 1.2 TB of HEVC), once
+  # its files could be re-linked in Shoko: see below.
   libraries = [
     "tv"
     "movies"
     "adult"
+    "anime-tv"
+    "anime-movies"
   ];
+  # Shoko's port on nisaba (ports.shoko in media.nix).
+  shokoPort = 8111;
   # av1_qsv's quality (lower is better and bigger), tried in turn: a file whose encode falls short on VMAF is encoded
   # again a step lower. On a 9 Mb/s Blade Runner 2099 episode 26/22/19 came out at 0.17/0.41/0.75 of the size and
   # 92.0/95.2/96.4 VMAF; Arcane mostly passes at 26.
@@ -44,10 +49,18 @@ in
   # quality down. A pass replaces the original under the same name, so Sonarr and Jellyfin see the same file. One that
   # fails at every quality, comes out too big or the wrong length is noted and left alone.
   #
+  # Anime is matched to its episodes by Shoko, by hash, so an encode would lose its episode. Shoko's file watcher sees
+  # the replaced file but keeps the old record, hash and size (it finds a record at that path and doesn't hash it
+  # again), so its links survive but stale, until anything rehashes it. So for anime: a file is only encoded if Shoko
+  # has it linked to episodes (one record, one location); once it's replaced, Shoko rehashes that record (it keeps
+  # its ID, so Shokofin's view of it doesn't change), which drops its links, and the job links it again to the same
+  # episodes. Tried by hand on three Soul Eater episodes on 2026-12-19. One Shoko hasn't linked is left for a later
+  # run; one whose re-link fails is noted "unlinked", with the episodes it had, for linking by hand.
+  #
   # The journal has a line per file (journalctl -u media-av1); Prometheus has the totals (av1_*). By hand:
   # systemctl start media-av1 runs it now, rather than at the next hour.
   flake.modules.nixos.media-av1 =
-    { pkgs, ... }:
+    { config, pkgs, ... }:
     let
       state = "/var/lib/media-av1";
       ffmpeg = pkgs.jellyfin-ffmpeg;
@@ -57,6 +70,7 @@ in
         runtimeInputs = [
           ffmpeg
           pkgs.coreutils
+          pkgs.curl
           pkgs.findutils
           pkgs.gawk
           pkgs.jq
@@ -82,7 +96,7 @@ in
           # Totals for node_exporter, from the list of what was handled.
           publish() {
             awk -F'\t' '
-              { n[$2]++; if ($2 == "encoded") saved += $3 }
+              { n[$2]++; if ($2 == "encoded" || $2 == "unlinked") saved += $3 }
               END {
                 print "# TYPE av1_files gauge"
                 for (r in n) printf "av1_files{result=\"%s\"} %d\n", r, n[r]
@@ -153,6 +167,41 @@ in
                 end' "$work"/vmaf-*.json 2>/dev/null || true
           }
 
+          # Shoko's API, with its key from the unit's credentials (never on a command line).
+          api=http://127.0.0.1:${toString shokoPort}/api/v3
+          shoko() {
+            curl -sf -m 60 -H @<(printf 'apikey: %s\n' "$(< "$CREDENTIALS_DIRECTORY/shoko-api-key")") "$@"
+          }
+          # shoko_links <file>: its Shoko file ID and episode IDs ("file episode…"), or nothing if Shoko doesn't have it
+          # linked to an episode, has it under more than one record or location, or can't be reached.
+          shoko_links() {
+            local rel=''${1#${media}/library/*/}
+            shoko "$api/File/PathEndsWith?path=$(jq -rn --arg p "$rel" '$p | @uri')&includeXRefs=true&limit=10" |
+              jq -r --arg p "$rel" '
+                [.[] | select(any(.Locations[]; .RelativePath == $p))]
+                | select(length == 1 and (.[0].Locations | length) == 1) | .[0]
+                | [.ID] + [.SeriesIDs[].EpisodeIDs[].ID] | select(length > 1) | map(tostring) | join(" ")' || true
+          }
+          # shoko_relink <file> <file ID> <episode ID>…: rehash the replaced file's record and link it to its episodes
+          # again. Waits for the new hash (the record's size turns to the file's), then a minute for Shoko's AniDB
+          # lookup of it to finish, so it can't come after the link.
+          shoko_relink() {
+            local f=$1 id=$2 size i
+            shift 2
+            size=$(stat -c %s "$f")
+            shoko -X POST "$api/File/$id/Rehash?priority=true" > /dev/null || return 1
+            for i in $(seq 90); do
+              [ "$(shoko "$api/File/$id" | jq -r .Size)" = "$size" ] && break
+              [ "$i" -lt 90 ] || return 1
+              sleep 10
+            done
+            sleep 60
+            shoko -X POST -H 'Content-Type: application/json' "$api/File/$id/Link" \
+              -d "$(jq -cn '{EpisodeIDs: ($ARGS.positional | map(tonumber))}' --args "$@")" > /dev/null || return 1
+            sleep 10
+            [ "$(shoko "$api/File/$id?include=XRefs" | jq '[.SeriesIDs[]?.EpisodeIDs[]?.ID] | length')" -ge $# ]
+          }
+
           # Left behind if a replace was cut short.
           for lib in "''${libs[@]}"; do
             find "${media}/library/$lib" -name '.*.av1tmp' -delete
@@ -167,6 +216,13 @@ in
               case "$codec" in
                 av1) note "$f" av1 0 "already AV1"; continue ;;
                 "") note "$f" failed 0 "no video stream"; continue ;;
+              esac
+              links=""
+              case "$lib" in
+                anime-*)
+                  links=$(shoko_links "$f")
+                  if [ -z "$links" ]; then echo "not linked in Shoko, left for a later run: $f"; continue; fi
+                  ;;
               esac
               ext=''${f##*.}
               out="$work/out.$ext"
@@ -211,6 +267,13 @@ in
               touch -r "$f" "$tmp"
               mv -f "$tmp" "$f"
               rm -f "$out"
+              if [ -n "$links" ]; then
+                # shellcheck disable=SC2086 # the file ID and episode IDs, one word each
+                if ! shoko_relink "$f" $links; then
+                  note "$f" unlinked $(( before - after )) "$detail; Shoko re-link failed: file ''${links%% *} to episodes ''${links#* }"
+                  continue
+                fi
+              fi
               note "$f" encoded $(( before - after )) "$detail"
             done
           done
@@ -225,6 +288,9 @@ in
         extraGroups = [ "render" ];
       };
 
+      # Its own key to Shoko's API, the same one lugh's Homepage reads.
+      sops.secrets.shoko-api-key.sopsFile = ../../secrets/nisaba.yaml;
+
       systemd.services.media-av1 = {
         description = "Re-encode the media library to AV1";
         requires = [ "media-subvolume.service" ];
@@ -235,6 +301,7 @@ in
           User = "av1";
           Group = "media";
           SupplementaryGroups = [ "render" ];
+          LoadCredential = "shoko-api-key:${config.sops.secrets.shoko-api-key.path}";
           UMask = "0002";
           StateDirectory = "media-av1";
           StateDirectoryMode = "0755";
