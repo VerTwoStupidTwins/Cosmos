@@ -350,8 +350,8 @@ button.ws.focused:hover {
 }
 .controls button.ctrl {
   all: unset;
-  min-width: 30px;
-  min-height: 30px;
+  min-width: 32px;
+  min-height: 32px;
   padding: 0 4px;
   border-radius: 6px;
   background: @surface_container_high;
@@ -400,7 +400,7 @@ button.ws.focused:hover {
 /* Tonal pills: battery and notifications. */
 .end .pill {
   all: unset;
-  min-height: 30px;
+  min-height: 32px;
   padding: 0 11px;
   border-radius: 999px;
   background: @surface_container_high;
@@ -474,15 +474,18 @@ button.ws.focused:hover {
 /* Quick Settings button: circular tonal button morphing to a primary squircle on hover. */
 .end button.settings-btn {
   all: unset;
-  min-width: 30px;
-  min-height: 30px;
+  min-width: 32px;
+  min-height: 32px;
   border-radius: 999px;
-  background: @surface_container_high;
-  color: @on_surface_variant;
+  background: @surface_container_highest;
+  color: @on_surface;
   transition:
     border-radius 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
     background 180ms ease,
     color 180ms ease;
+}
+.end button.settings-btn .symbol {
+  font-size: 20px;
 }
 .end button.settings-btn:hover {
   border-radius: 10px;
@@ -498,8 +501,8 @@ button.ws.focused:hover {
 /* Expressive power button: full circle at rest, morphs to a crisp squircle in error_container on hover. */
 .end button.power-btn {
   all: unset;
-  min-width: 30px;
-  min-height: 30px;
+  min-width: 32px;
+  min-height: 32px;
   border-radius: 999px;
   background: @secondary_container;
   color: @on_secondary_container;

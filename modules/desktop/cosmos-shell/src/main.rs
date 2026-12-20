@@ -869,11 +869,16 @@ impl Bar {
         );
 
         // Connected button group: round outer corners of whichever controls are visible on this host.
-        let visible_controls: Vec<&gtk::Button> =
-            [&w.volume, &w.brightness, &w.network, &w.bluetooth]
-                .into_iter()
-                .filter(|b| b.is_visible())
-                .collect();
+        // Check model state rather than `is_visible()`, which walks ancestors and stays false while `controls` is hidden.
+        let visible_controls: Vec<&gtk::Button> = [
+            (&w.volume, s.volume.is_some()),
+            (&w.brightness, s.brightness.is_some()),
+            (&w.network, s.network != Network::Missing),
+            (&w.bluetooth, s.bluetooth != Bluetooth::Missing),
+        ]
+        .into_iter()
+        .filter_map(|(btn, on)| on.then_some(btn))
+        .collect();
         w.controls.set_visible(!visible_controls.is_empty());
         for (idx, btn) in visible_controls.iter().enumerate() {
             set_class(*btn, "first", idx == 0);
