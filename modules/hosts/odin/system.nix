@@ -1,0 +1,35 @@
+# modules/hosts/odin/system.nix
+# An ASUS Zenbook 14 (UX3402ZA: i5-1240P, 8 GB, 1 TB): the main laptop from 2026-12, taking over from tenjin, which
+# stays as the note-taking laptop with the pen.
+{ config, ... }:
+let
+  nixos = config.flake.modules.nixos;
+in
+{
+  hosts.odin = {
+    topology.self.hardware.info = "ASUS Zenbook 14 UX3402ZA (i5-1240P, 8 GB); main laptop";
+    imports = [
+      nixos.systemd-boot
+      nixos.laptop
+      nixos.desktop
+      nixos.niri
+      nixos.build-client
+      # Deployed from tenjin and brigid too (rebuild-odin, deploy.nix): takes the builds and small unsigned paths they
+      # copy over.
+      nixos.build-target
+      nixos.deploy
+      nixos.cache-pull
+      nixos.claude-code
+      nixos.monitor-station
+      nixos.netbird-api
+      nixos.hermes-desktop
+      nixos.observed
+    ];
+
+    nixpkgs.hostPlatform = "x86_64-linux";
+    hardware.facter.reportPath = ./facter.json;
+    system.stateVersion = "26.11";
+
+    boot.initrd.services.lvm.enable = true;
+  };
+}
