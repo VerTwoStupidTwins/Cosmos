@@ -290,8 +290,8 @@ binds {
     Mod+Alt+M hotkey-overlay-title="Media" { spawn "qs" "-c" "bar" "ipc" "call" "media" "toggle"; }
     Mod+Alt+D hotkey-overlay-title="Drives" { spawn "qs" "-c" "bar" "ipc" "call" "drives" "toggle"; }
     Mod+Alt+P hotkey-overlay-title="Pen Menu" { spawn "qs" "-c" "bar" "ipc" "call" "pen" "menu"; }
-    Mod+Alt+C hotkey-overlay-title="Caffeine" { spawn "qs" "-c" "bar" "ipc" "call" "caffeine" "toggle"; }
-    Mod+Alt+N hotkey-overlay-title="Night Light" { spawn "qs" "-c" "bar" "ipc" "call" "nightlight" "toggle"; }
+    Mod+Alt+C hotkey-overlay-title="Caffeine" { spawn "cosmos-shell" "caffeine"; }
+    Mod+Alt+N hotkey-overlay-title="Night Light" { spawn "cosmos-shell" "nightlight"; }
     Mod+N hotkey-overlay-title="Do Not Disturb" { spawn "swaync-client" "--toggle-dnd" "--skip-wait"; }
     Mod+Shift+N hotkey-overlay-title="Notification Centre" { spawn "swaync-client" "--toggle-panel" "--skip-wait"; }
     Mod+Ctrl+V hotkey-overlay-title="Clipboard History" { spawn "qs" "-c" "bar" "ipc" "call" "clipboard" "toggle"; }
@@ -301,8 +301,8 @@ binds {
     Mod+Shift+S hotkey-overlay-title="Screenshot a Region" { screenshot; }
     Mod+Ctrl+S hotkey-overlay-title="Screenshot the Window" { screenshot-window; }
     Mod+Ctrl+Shift+S hotkey-overlay-title="Screenshot the Screen" { screenshot-screen; }
-    Mod+Alt+S hotkey-overlay-title="Record a Region (again to stop)" { spawn "qs" "-c" "bar" "ipc" "call" "recorder" "region"; }
-    Mod+Alt+Shift+S hotkey-overlay-title="Record the Screen (again to stop)" { spawn "qs" "-c" "bar" "ipc" "call" "recorder" "screen"; }
+    Mod+Alt+S hotkey-overlay-title="Record a Region (again to stop)" { spawn "cosmos-shell" "record" "region"; }
+    Mod+Alt+Shift+S hotkey-overlay-title="Record the Screen (again to stop)" { spawn "cosmos-shell" "record" "screen"; }
 
     // Session.
     Mod+Alt+L hotkey-overlay-title="Lock the Screen" { spawn "loginctl" "lock-session"; }

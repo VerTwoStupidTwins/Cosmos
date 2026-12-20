@@ -112,31 +112,6 @@ ShellRoot {
         }
     }
 
-    // `qs -c bar ipc call caffeine toggle`, to keep the screen awake.
-    IpcHandler {
-        target: "caffeine"
-
-        function toggle(): void {
-            Caffeine.toggle();
-        }
-    }
-
-    // `qs -c bar ipc call recorder region|screen` starts a recording (or stops the one running),
-    // `stop` stops it.
-    IpcHandler {
-        target: "recorder"
-
-        function region(): void {
-            Recorder.toggle("region");
-        }
-        function screen(): void {
-            Recorder.toggle("screen");
-        }
-        function stop(): void {
-            Recorder.stop();
-        }
-    }
-
     // Clipboard history, on the first screen.
     ClipboardPanel {
         screen: Quickshell.screens[0]
@@ -151,11 +126,6 @@ ShellRoot {
         }
     }
 
-    // What to do while a recording's region is being picked.
-    RecorderHint {
-        screen: Quickshell.screens[0]
-    }
-
     // Touch strips on the built-in screen's edges while folded into a tablet.
     EdgeSwipes {
         screen: Quickshell.screens.find(s => s.name === Tablet.output) ?? Quickshell.screens[0]
@@ -163,15 +133,6 @@ ShellRoot {
 
     // The keyboard backlight: Alt + the brightness keys, dark when idle or folded.
     KbdLight {}
-
-    // `qs -c bar ipc call nightlight toggle`.
-    IpcHandler {
-        target: "nightlight"
-
-        function toggle(): void {
-            NightLight.toggle();
-        }
-    }
 
     // A notification for each screenshot niri takes; clicking it opens satty.
     Screenshots {}

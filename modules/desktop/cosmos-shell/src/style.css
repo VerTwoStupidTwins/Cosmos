@@ -64,13 +64,202 @@ window.cosmos-bar {
 
 .start,
 .clock,
-.end {
+.end,
+.tray,
+button.media-island {
   border-radius: 999px;
   border: 1px solid alpha(@outline_variant, 0.45);
   background: alpha(@surface_container_low, 0.94);
   box-shadow:
     0 4px 14px alpha(@scrim, 0.28),
     0 1px 3px alpha(@scrim, 0.18);
+}
+
+button.media-island {
+  all: unset;
+  min-height: 38px;
+  padding: 0 14px 0 10px;
+  border-radius: 999px;
+  border: 1px solid alpha(@outline_variant, 0.45);
+  background: alpha(@surface_container_low, 0.94);
+  color: @on_surface_variant;
+  box-shadow:
+    0 4px 14px alpha(@scrim, 0.28),
+    0 1px 3px alpha(@scrim, 0.18);
+  transition:
+    border-radius 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 180ms ease,
+    color 180ms ease;
+}
+button.media-island.playing {
+  color: @on_surface;
+}
+button.media-island.playing .symbol {
+  color: @primary;
+  font-variation-settings: "FILL" 1, "wght" 600, "GRAD" 0, "opsz" 20;
+}
+button.media-island:hover {
+  border-radius: 14px;
+  background: @surface_container_high;
+  color: @on_surface;
+}
+button.media-island .media-label {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+/* System tray island and D-Bus menu popover. */
+.tray {
+  padding: 4px 7px;
+  min-height: 30px;
+}
+.tray button.tray-item {
+  all: unset;
+  min-width: 26px;
+  min-height: 26px;
+  border-radius: 999px;
+  transition:
+    border-radius 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 160ms ease;
+}
+.tray button.tray-item:hover {
+  border-radius: 8px;
+  background: @surface_container_highest;
+}
+popover.tray-menu > contents {
+  padding: 6px;
+  border-radius: 18px;
+  border: 1px solid alpha(@outline_variant, 0.45);
+  background: @surface_container_low;
+  color: @on_surface;
+  box-shadow:
+    0 16px 40px alpha(@scrim, 0.45),
+    0 2px 8px alpha(@scrim, 0.25);
+}
+popover.tray-menu button.tray-menu-row {
+  all: unset;
+  padding: 7px 12px;
+  border-radius: 12px;
+  color: @on_surface;
+  font-size: 13px;
+  font-weight: 500;
+  transition: background 140ms ease;
+}
+popover.tray-menu button.tray-menu-row:hover {
+  background: @surface_container_highest;
+}
+popover.tray-menu button.tray-menu-row:disabled {
+  color: alpha(@on_surface_variant, 0.45);
+}
+popover.tray-menu separator.tray-sep {
+  margin: 4px 8px;
+  min-height: 1px;
+  background: alpha(@outline_variant, 0.35);
+}
+
+/* Contextual active badges (only visible when active: REC, privacy, caffeine, night light, drives, pen). */
+.badges .badge {
+  all: unset;
+  min-width: 34px;
+  min-height: 36px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid alpha(@outline_variant, 0.45);
+  background: alpha(@surface_container_low, 0.94);
+  color: @on_surface;
+  box-shadow:
+    0 4px 14px alpha(@scrim, 0.28),
+    0 1px 3px alpha(@scrim, 0.18);
+  transition:
+    border-radius 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 180ms ease,
+    color 180ms ease;
+}
+.badges button.badge:hover {
+  border-radius: 12px;
+}
+.badges .badge-label {
+  font-weight: 700;
+  font-size: 12.5px;
+  font-feature-settings: "tnum";
+}
+.badges button.badge.rec {
+  background: @error;
+  border-color: @error;
+  color: @on_error;
+}
+.badges button.badge.rec .symbol {
+  font-variation-settings: "FILL" 1, "wght" 600, "GRAD" 0, "opsz" 20;
+  animation: rec-pulse 1.4s ease-in-out infinite;
+}
+@keyframes rec-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+.badges .badge.privacy {
+  background: @error_container;
+  border-color: alpha(@error, 0.45);
+  color: @on_error_container;
+  padding: 0 10px;
+}
+.badges .badge.privacy .symbol {
+  font-variation-settings: "FILL" 1, "wght" 600, "GRAD" 0, "opsz" 20;
+}
+.badges button.badge.caffeine {
+  padding: 0;
+  min-width: 36px;
+  background: @tertiary_container;
+  border-color: alpha(@tertiary, 0.45);
+  color: @on_tertiary_container;
+}
+.badges button.badge.caffeine .symbol,
+.badges button.badge.nightlight .symbol,
+.badges button.badge.drives.mounted .symbol {
+  font-variation-settings: "FILL" 1, "wght" 600, "GRAD" 0, "opsz" 20;
+}
+.badges button.badge.nightlight {
+  padding: 0;
+  min-width: 36px;
+  background: @secondary_container;
+  border-color: alpha(@secondary, 0.45);
+  color: @on_secondary_container;
+}
+.badges button.badge.drives.mounted {
+  background: @tertiary_container;
+  border-color: alpha(@tertiary, 0.45);
+  color: @on_tertiary_container;
+}
+.badges button.badge.pen.low {
+  background: @error_container;
+  border-color: alpha(@error, 0.45);
+  color: @on_error_container;
+}
+
+/* Click-through M3 hint pill while picking a screen-recording region. */
+window.cosmos-rec-hint {
+  background: transparent;
+}
+.cosmos-rec-hint .rec-hint-card {
+  padding: 16px 24px;
+  border-radius: 28px;
+  border: 1px solid alpha(@outline_variant, 0.5);
+  background: alpha(@surface_container_low, 0.94);
+  box-shadow: 0 18px 48px alpha(@scrim, 0.5);
+}
+.cosmos-rec-hint .rec-hint-title {
+  color: @on_surface;
+  font-family: "Bricolage Grotesque", "Plus Jakarta Sans", sans-serif;
+  font-size: 18px;
+  font-weight: 800;
+}
+.cosmos-rec-hint .rec-hint-sub {
+  color: @on_surface_variant;
+  font-size: 12.5px;
+  font-weight: 600;
 }
 
 .start {

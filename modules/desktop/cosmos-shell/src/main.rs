@@ -1,6 +1,7 @@
 //! cosmos-shell: the desktop's bar, in Rust (GTK4 + relm4 + gtk4-layer-shell), on its way to replacing the
-//! Quickshell one piece by piece. For now a top bar on the first screen: niri's workspaces and the focused window's
-//! title, the clock, the status island and swaync's notification count; and the power menu (`cosmos-shell power`).
+//! Quickshell one piece by piece. Top bar with niri workspaces & window title, media readout, centered clock,
+//! contextual badges (recorder, privacy, caffeine, night light, removable drives, pen battery), system tray,
+//! status controls (volume, brightness, network, Bluetooth), battery, swaync notifications, and power menu.
 //!
 //! Styling is CSS, reloaded whenever its files change, so looks can be tuned without a rebuild:
 //! - style.css, built in, or the file named by $COSMOS_SHELL_STYLE (point it at the repo copy while working on it);
@@ -9,11 +10,15 @@
 //!
 //! Pass `--dev` (or set $COSMOS_SHELL_DEV) to run a non-unique instance alongside the running systemd bar.
 
+mod activity;
 mod niri;
 mod notifications;
 mod power;
+mod recorder;
 mod status;
 mod style;
+mod toggles;
+mod tray;
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -23,18 +28,29 @@ use relm4::gtk::prelude::*;
 use relm4::gtk::{self, gdk, gio, glib};
 use relm4::{Component, ComponentController, ComponentParts, ComponentSender, Controller, RelmApp};
 
+use crate::activity::{Activity, ActivityUpdate};
 use crate::niri::NiriView;
 use crate::power::{PowerMenu, PowerMsg};
-use crate::status::{Bluetooth, Status, StatusUpdate};
+use crate::recorder::{Mode as RecMode, RecState, Recorder};
+use crate::status::{Bluetooth, Network, Status, StatusUpdate};
+use crate::toggles::{Caffeine, NightLight};
 
 #[derive(Debug)]
 enum Msg {
     Niri(NiriView),
     Notifications { count: u32, dnd: bool },
     Status(StatusUpdate),
+    Activity(ActivityUpdate),
+    Rec(RecState),
     Tick,
     MonitorsChanged,
     PowerMenu,
+    ToggleCaffeine,
+    ToggleNightLight,
+    RecordToggle(RecMode),
+    RecordStop,
+    MediaPlayPause,
+    MediaStep(bool),
 }
 
 struct Bar {
@@ -47,6 +63,11 @@ struct Bar {
     count: u32,
     dnd: bool,
     status: Status,
+    activity: Activity,
+    rec_state: RecState,
+    caffeine: Caffeine,
+    night_light: NightLight,
+    recorder: Recorder,
     power: Controller<PowerMenu>,
 }
 
@@ -57,8 +78,24 @@ struct Widgets {
     ws_buttons: HashMap<u64, gtk::Button>,
     ws_order: Vec<u64>,
     title: gtk::Label,
+    media: gtk::Button,
+    media_icon: gtk::Label,
+    media_label: gtk::Label,
     clock_date: gtk::Label,
     clock_time: gtk::Label,
+    badges: gtk::Box,
+    rec: gtk::Button,
+    rec_label: gtk::Label,
+    privacy: gtk::Box,
+    privacy_mic: gtk::Label,
+    privacy_cam: gtk::Label,
+    privacy_scr: gtk::Label,
+    caffeine: gtk::Button,
+    night_light: gtk::Button,
+    drives: gtk::Button,
+    drives_label: gtk::Label,
+    pen: gtk::Button,
+    pen_label: gtk::Label,
     notifications: gtk::Button,
     bell: gtk::Label,
     count: gtk::Label,
@@ -66,6 +103,8 @@ struct Widgets {
     volume: gtk::Button,
     volume_icon: gtk::Label,
     brightness: gtk::Button,
+    network: gtk::Button,
+    network_icon: gtk::Label,
     bluetooth: gtk::Button,
     bluetooth_icon: gtk::Label,
     battery: gtk::Box,
@@ -111,8 +150,10 @@ impl Component for Bar {
             std::mem::forget(monitors);
         }
 
-        // [ workspaces · title ]      [ clock ]      [ controls · battery · notifications · power ]
         let bar = gtk::CenterBox::builder().css_classes(["bar"]).build();
+
+        // ---- Left side: workspaces + title island, plus media island when active ----
+        let start_area = gtk::Box::builder().spacing(8).build();
 
         let start = gtk::Box::builder()
             .spacing(12)
@@ -126,12 +167,42 @@ impl Component for Bar {
         let title = gtk::Label::builder()
             .css_classes(["title"])
             .ellipsize(gtk::pango::EllipsizeMode::End)
-            .max_width_chars(60)
+            .max_width_chars(48)
             .visible(false)
             .build();
         start.append(&workspaces);
         start.append(&title);
 
+        let media = gtk::Button::builder()
+            .css_classes(["media-island"])
+            .valign(gtk::Align::Center)
+            .visible(false)
+            .build();
+        let media_box = gtk::Box::builder()
+            .spacing(6)
+            .valign(gtk::Align::Center)
+            .build();
+        let media_icon = symbol("play_arrow");
+        let media_label = gtk::Label::builder()
+            .css_classes(["media-label"])
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .max_width_chars(28)
+            .build();
+        media_box.append(&media_icon);
+        media_box.append(&media_label);
+        media.set_child(Some(&media_box));
+        media.connect_clicked(|_| {
+            spawn_detached(&["qs", "-c", "bar", "ipc", "call", "media", "toggle"])
+        });
+        let s = sender.clone();
+        on_right_click_cb(&media, move || s.input(Msg::MediaPlayPause));
+        let s = sender.clone();
+        on_scroll_cb(&media, move |up| s.input(Msg::MediaStep(up)));
+
+        start_area.append(&start);
+        start_area.append(&media);
+
+        // ---- Center: clock island (always dead-center) ----
         let clock = gtk::Box::builder()
             .spacing(8)
             .valign(gtk::Align::Center)
@@ -142,7 +213,113 @@ impl Component for Bar {
         clock.append(&clock_date);
         clock.append(&clock_time);
 
-        // The right island: connected controls group, battery pill, notifications badge, and power button.
+        // ---- Right side: contextual active badges, system tray island, and status island ----
+        let end_area = gtk::Box::builder().spacing(8).build();
+
+        let badges = gtk::Box::builder()
+            .spacing(6)
+            .valign(gtk::Align::Center)
+            .css_classes(["badges"])
+            .visible(false)
+            .build();
+
+        let rec = gtk::Button::builder()
+            .css_classes(["badge", "rec"])
+            .valign(gtk::Align::Center)
+            .visible(false)
+            .tooltip_text("Recording · click to stop")
+            .build();
+        let rec_box = gtk::Box::builder()
+            .spacing(5)
+            .valign(gtk::Align::Center)
+            .build();
+        let rec_icon = symbol("radio_button_checked");
+        let rec_label = gtk::Label::builder().css_classes(["badge-label"]).build();
+        rec_box.append(&rec_icon);
+        rec_box.append(&rec_label);
+        rec.set_child(Some(&rec_box));
+        let s = sender.clone();
+        rec.connect_clicked(move |_| s.input(Msg::RecordStop));
+
+        let privacy = gtk::Box::builder()
+            .spacing(4)
+            .valign(gtk::Align::Center)
+            .css_classes(["badge", "privacy"])
+            .visible(false)
+            .build();
+        let privacy_mic = symbol("mic");
+        privacy_mic.set_visible(false);
+        let privacy_cam = symbol("videocam");
+        privacy_cam.set_visible(false);
+        let privacy_scr = symbol("screen_share");
+        privacy_scr.set_visible(false);
+        privacy.append(&privacy_mic);
+        privacy.append(&privacy_cam);
+        privacy.append(&privacy_scr);
+
+        let (caffeine, _) = ctrl_button("coffee", &["badge", "caffeine"]);
+        caffeine.set_visible(false);
+        caffeine.set_tooltip_text(Some("Caffeine on · click to disable"));
+        let s = sender.clone();
+        caffeine.connect_clicked(move |_| s.input(Msg::ToggleCaffeine));
+
+        let (night_light, _) = ctrl_button("bedtime", &["badge", "nightlight"]);
+        night_light.set_visible(false);
+        night_light.set_tooltip_text(Some("Night light (4500 K) · click to disable"));
+        let s = sender.clone();
+        night_light.connect_clicked(move |_| s.input(Msg::ToggleNightLight));
+
+        let drives = gtk::Button::builder()
+            .css_classes(["badge", "drives"])
+            .valign(gtk::Align::Center)
+            .visible(false)
+            .build();
+        let drives_box = gtk::Box::builder()
+            .spacing(4)
+            .valign(gtk::Align::Center)
+            .build();
+        let drives_icon = symbol("usb");
+        let drives_label = gtk::Label::builder()
+            .css_classes(["badge-label"])
+            .visible(false)
+            .build();
+        drives_box.append(&drives_icon);
+        drives_box.append(&drives_label);
+        drives.set_child(Some(&drives_box));
+        drives.connect_clicked(|_| {
+            spawn_detached(&["qs", "-c", "bar", "ipc", "call", "drives", "toggle"])
+        });
+
+        let pen = gtk::Button::builder()
+            .css_classes(["badge", "pen"])
+            .valign(gtk::Align::Center)
+            .visible(false)
+            .build();
+        let pen_box = gtk::Box::builder()
+            .spacing(4)
+            .valign(gtk::Align::Center)
+            .build();
+        let pen_icon = symbol("stylus_note");
+        let pen_label = gtk::Label::builder().css_classes(["badge-label"]).build();
+        pen_box.append(&pen_icon);
+        pen_box.append(&pen_label);
+        pen.set_child(Some(&pen_box));
+        pen.connect_clicked(|_| spawn_detached(&["qs", "-c", "bar", "ipc", "call", "pen", "menu"]));
+
+        badges.append(&rec);
+        badges.append(&privacy);
+        badges.append(&caffeine);
+        badges.append(&night_light);
+        badges.append(&drives);
+        badges.append(&pen);
+
+        let tray_box = gtk::Box::builder()
+            .spacing(4)
+            .valign(gtk::Align::Center)
+            .css_classes(["tray"])
+            .visible(false)
+            .build();
+
         let end = gtk::Box::builder().spacing(6).css_classes(["end"]).build();
 
         let controls = gtk::Box::builder()
@@ -161,12 +338,17 @@ impl Component for Bar {
         brightness.set_visible(false);
         on_scroll(&brightness, status::brightness_step);
 
+        let (network, network_icon) = ctrl_button("wifi", &["ctrl"]);
+        network.set_visible(false);
+        network.connect_clicked(|_| status::panel("network"));
+
         let (bluetooth, bluetooth_icon) = ctrl_button("bluetooth", &["ctrl"]);
         bluetooth.set_visible(false);
         bluetooth.connect_clicked(|_| status::panel("bluetooth"));
 
         controls.append(&volume);
         controls.append(&brightness);
+        controls.append(&network);
         controls.append(&bluetooth);
 
         let battery = gtk::Box::builder()
@@ -205,34 +387,51 @@ impl Component for Bar {
         end.append(&notifications);
         end.append(&power);
 
-        bar.set_start_widget(Some(&start));
+        end_area.append(&badges);
+        end_area.append(&tray_box);
+        end_area.append(&end);
+
+        bar.set_start_widget(Some(&start_area));
         bar.set_center_widget(Some(&clock));
-        bar.set_end_widget(Some(&end));
+        bar.set_end_widget(Some(&end_area));
         window.set_child(Some(&bar));
 
         style::load();
 
+        // Start background watchers and the system tray host.
         niri::follow(sender.input_sender().clone(), Msg::Niri);
         notifications::follow(sender.input_sender().clone(), |count, dnd| {
             Msg::Notifications { count, dnd }
         });
         status::follow(sender.input_sender().clone(), Msg::Status);
+        activity::follow(sender.input_sender().clone(), Msg::Activity);
+        tray::mount(&tray_box);
+
         let tick = sender.input_sender().clone();
         glib::timeout_add_local(Duration::from_secs(1), move || {
             tick.emit(Msg::Tick);
             glib::ControlFlow::Continue
         });
 
-        // `cosmos-shell power` (a keybind) reaches the running bar through this action.
-        let action = gio::SimpleAction::new(POWER_ACTION, None);
-        let s = sender.input_sender().clone();
-        action.connect_activate(move |_, _| s.emit(Msg::PowerMenu));
-        relm4::main_application().add_action(&action);
+        // Remote GApplication actions (`cosmos-shell power | caffeine | nightlight | record ...`).
+        register_action(POWER_ACTION, &sender, || Msg::PowerMenu);
+        register_action(CAFFEINE_ACTION, &sender, || Msg::ToggleCaffeine);
+        register_action(NIGHTLIGHT_ACTION, &sender, || Msg::ToggleNightLight);
+        register_action(RECORD_REGION_ACTION, &sender, || {
+            Msg::RecordToggle(RecMode::Region)
+        });
+        register_action(RECORD_SCREEN_ACTION, &sender, || {
+            Msg::RecordToggle(RecMode::Screen)
+        });
+        register_action(RECORD_STOP_ACTION, &sender, || Msg::RecordStop);
 
         let output = monitor
             .as_ref()
             .and_then(|m| m.connector())
             .map(|c| c.to_string());
+        let night_light_mgr = NightLight::restore();
+        let recorder = Recorder::new(sender.input_sender().clone(), Msg::Rec);
+
         let mut model = Bar {
             monitor,
             output,
@@ -242,6 +441,11 @@ impl Component for Bar {
             count: 0,
             dnd: false,
             status: Status::default(),
+            activity: Activity::default(),
+            rec_state: RecState::Idle,
+            caffeine: Caffeine::default(),
+            night_light: night_light_mgr,
+            recorder,
             power: PowerMenu::builder().launch(()).detach(),
         };
         let widgets = Widgets {
@@ -250,8 +454,24 @@ impl Component for Bar {
             ws_buttons: HashMap::new(),
             ws_order: Vec::new(),
             title,
+            media,
+            media_icon,
+            media_label,
             clock_date,
             clock_time,
+            badges,
+            rec,
+            rec_label,
+            privacy,
+            privacy_mic,
+            privacy_cam,
+            privacy_scr,
+            caffeine,
+            night_light,
+            drives,
+            drives_label,
+            pen,
+            pen_label,
             notifications,
             bell,
             count,
@@ -259,6 +479,8 @@ impl Component for Bar {
             volume,
             volume_icon,
             brightness,
+            network,
+            network_icon,
             bluetooth,
             bluetooth_icon,
             battery,
@@ -266,6 +488,7 @@ impl Component for Bar {
             battery_label,
         };
         model.draw_clock(&widgets);
+        model.draw_badges(&widgets);
         window.present();
         ComponentParts { model, widgets }
     }
@@ -289,6 +512,16 @@ impl Component for Bar {
             Msg::Status(update) => {
                 self.status.apply(update);
                 self.draw_status(widgets);
+                self.draw_badges(widgets);
+            }
+            Msg::Activity(update) => {
+                self.activity.apply(update);
+                self.draw_media(widgets);
+                self.draw_badges(widgets);
+            }
+            Msg::Rec(state) => {
+                self.rec_state = state;
+                self.draw_badges(widgets);
             }
             Msg::Tick => self.draw_clock(widgets),
             Msg::MonitorsChanged => {
@@ -297,6 +530,26 @@ impl Component for Bar {
                 }
             }
             Msg::PowerMenu => self.power.emit(PowerMsg::Toggle),
+            Msg::ToggleCaffeine => {
+                self.caffeine.toggle();
+                self.draw_badges(widgets);
+            }
+            Msg::ToggleNightLight => {
+                self.night_light.toggle();
+                self.draw_badges(widgets);
+            }
+            Msg::RecordToggle(mode) => self.recorder.toggle(mode),
+            Msg::RecordStop => self.recorder.stop(),
+            Msg::MediaPlayPause => {
+                if let Some(m) = &self.activity.media {
+                    activity::media_call(&m.bus_name, "PlayPause");
+                }
+            }
+            Msg::MediaStep(up) => {
+                if let Some(m) = &self.activity.media {
+                    activity::media_call(&m.bus_name, if up { "Previous" } else { "Next" });
+                }
+            }
         }
     }
 }
@@ -382,6 +635,98 @@ impl Bar {
         set_class(&widgets.start, "has-title", has_title);
     }
 
+    fn draw_media(&self, w: &Widgets) {
+        match &self.activity.media {
+            Some(m) => {
+                w.media.set_visible(true);
+                w.media_icon
+                    .set_label(if m.playing { "pause" } else { "play_arrow" });
+                let text = m.summary();
+                w.media_label.set_label(&text);
+                w.media.set_tooltip_text(Some(&format!(
+                    "{text}\nClick: media panel · Right-click: play/pause · Scroll: track"
+                )));
+                set_class(&w.media, "playing", m.playing);
+            }
+            None => w.media.set_visible(false),
+        }
+    }
+
+    fn draw_badges(&self, w: &Widgets) {
+        // Screen recorder badge.
+        let rec_on = match self.rec_state {
+            RecState::Recording { elapsed_secs } => {
+                w.rec_label.set_label(&format!(
+                    "{:02}:{:02}",
+                    elapsed_secs / 60,
+                    elapsed_secs % 60
+                ));
+                true
+            }
+            _ => false,
+        };
+        w.rec.set_visible(rec_on);
+
+        // Privacy indicators (mic / camera / screen share).
+        let p = &self.activity.privacy;
+        let has_mic = !p.mic.is_empty();
+        let has_cam = !p.camera.is_empty();
+        let has_scr = !p.screen.is_empty();
+        let priv_on = has_mic || has_cam || has_scr;
+        w.privacy.set_visible(priv_on);
+        w.privacy_mic.set_visible(has_mic);
+        w.privacy_cam.set_visible(has_cam);
+        w.privacy_scr.set_visible(has_scr);
+        if priv_on {
+            let mut lines = Vec::new();
+            if has_mic {
+                lines.push(format!("Mic: {}", p.mic.join(", ")));
+            }
+            if has_cam {
+                lines.push(format!("Camera: {}", p.camera.join(", ")));
+            }
+            if has_scr {
+                lines.push(format!("Screen: {}", p.screen.join(", ")));
+            }
+            w.privacy.set_tooltip_text(Some(&lines.join("\n")));
+        }
+
+        // Caffeine & Night Light.
+        let caf_on = self.caffeine.is_active();
+        w.caffeine.set_visible(caf_on);
+        let nl_on = self.night_light.is_active();
+        w.night_light.set_visible(nl_on);
+
+        // Removable drives.
+        let d = &self.activity.drives;
+        let drv_on = d.total > 0;
+        w.drives.set_visible(drv_on);
+        if drv_on {
+            w.drives_label.set_visible(d.total > 1);
+            w.drives_label.set_label(&d.total.to_string());
+            set_class(&w.drives, "mounted", d.mounted > 0);
+            let tip = if d.mounted > 0 {
+                format!("Drives ({} mounted): {}", d.mounted, d.names.join(", "))
+            } else {
+                format!("Drives: {}", d.names.join(", "))
+            };
+            w.drives.set_tooltip_text(Some(&tip));
+        }
+
+        // Stylus pen battery (2-in-1s like tenjin).
+        let pen_on = self.status.pen.is_some();
+        w.pen.set_visible(pen_on);
+        if let Some(pct) = self.status.pen {
+            w.pen_label.set_label(&format!("{pct}%"));
+            set_class(&w.pen, "low", pct <= 15);
+            w.pen
+                .set_tooltip_text(Some(&format!("Stylus {pct}% · click for pen menu")));
+        }
+
+        w.badges
+            .set_visible(rec_on || priv_on || caf_on || nl_on || drv_on || pen_on);
+    }
+
     fn draw_notifications(&self, widgets: &Widgets) {
         widgets.bell.set_label(if self.dnd {
             "notifications_off"
@@ -424,6 +769,27 @@ impl Bar {
                 .set_tooltip_text(Some(&format!("Brightness {b}%")));
         }
 
+        w.network.set_visible(s.network != Network::Missing);
+        let (net_icon, net_tip, net_off, net_on) = match &s.network {
+            Network::Missing => ("wifi_off", String::new(), false, false),
+            Network::Disconnected => ("wifi_off", "Disconnected".into(), true, false),
+            Network::Wired { name } => ("lan", format!("Wired · {name}"), false, true),
+            Network::Wifi { ssid, strength } => {
+                let icon = match strength {
+                    0..=20 => "signal_wifi_0_bar",
+                    21..=45 => "network_wifi_1_bar",
+                    46..=70 => "network_wifi_2_bar",
+                    71..=89 => "network_wifi_3_bar",
+                    _ => "wifi",
+                };
+                (icon, format!("{ssid} · {strength}%"), false, true)
+            }
+        };
+        w.network_icon.set_label(net_icon);
+        w.network.set_tooltip_text(Some(&net_tip));
+        set_class(&w.network, "muted", net_off);
+        set_class(&w.network, "on", net_on);
+
         w.bluetooth.set_visible(s.bluetooth != Bluetooth::Missing);
         let (icon, tip) = match &s.bluetooth {
             Bluetooth::Off => ("bluetooth_disabled", "Bluetooth off".to_string()),
@@ -445,10 +811,11 @@ impl Bar {
         );
 
         // Connected button group: round outer corners of whichever controls are visible on this host.
-        let visible_controls: Vec<&gtk::Button> = [&w.volume, &w.brightness, &w.bluetooth]
-            .into_iter()
-            .filter(|b| b.is_visible())
-            .collect();
+        let visible_controls: Vec<&gtk::Button> =
+            [&w.volume, &w.brightness, &w.network, &w.bluetooth]
+                .into_iter()
+                .filter(|b| b.is_visible())
+                .collect();
         w.controls.set_visible(!visible_controls.is_empty());
         for (idx, btn) in visible_controls.iter().enumerate() {
             set_class(*btn, "first", idx == 0);
@@ -507,6 +874,13 @@ impl Bar {
     }
 }
 
+fn register_action(name: &str, sender: &ComponentSender<Bar>, make: impl Fn() -> Msg + 'static) {
+    let action = gio::SimpleAction::new(name, None);
+    let s = sender.input_sender().clone();
+    action.connect_activate(move |_, _| s.emit(make()));
+    relm4::main_application().add_action(&action);
+}
+
 /// Runs `argv` without blocking the GTK main loop; GLib reaps the child asynchronously.
 pub fn spawn_detached(argv: &[&str]) {
     let os_args: Vec<&std::ffi::OsStr> = argv.iter().map(std::ffi::OsStr::new).collect();
@@ -558,6 +932,10 @@ fn set_class(widget: &impl IsA<gtk::Widget>, class: &str, on: bool) {
 }
 
 fn on_right_click(widget: &impl IsA<gtk::Widget>, run: fn()) {
+    on_right_click_cb(widget, run);
+}
+
+fn on_right_click_cb(widget: &impl IsA<gtk::Widget>, run: impl Fn() + 'static) {
     let click = gtk::GestureClick::builder().button(3).build();
     click.connect_pressed(move |_, _, _, _| run());
     widget.add_controller(click);
@@ -565,6 +943,10 @@ fn on_right_click(widget: &impl IsA<gtk::Widget>, run: fn()) {
 
 /// Scrolling up or down over `widget` calls `step(up)`, once per notch.
 fn on_scroll(widget: &impl IsA<gtk::Widget>, step: fn(bool)) {
+    on_scroll_cb(widget, step);
+}
+
+fn on_scroll_cb(widget: &impl IsA<gtk::Widget>, step: impl Fn(bool) + 'static) {
     let scroll = gtk::EventControllerScroll::new(
         gtk::EventControllerScrollFlags::VERTICAL | gtk::EventControllerScrollFlags::DISCRETE,
     );
@@ -579,16 +961,30 @@ fn on_scroll(widget: &impl IsA<gtk::Widget>, step: fn(bool)) {
 
 const APP_ID: &str = "one.gatica.CosmosShell";
 const POWER_ACTION: &str = "power-menu";
+const CAFFEINE_ACTION: &str = "caffeine";
+const NIGHTLIGHT_ACTION: &str = "nightlight";
+const RECORD_REGION_ACTION: &str = "record-region";
+const RECORD_SCREEN_ACTION: &str = "record-screen";
+const RECORD_STOP_ACTION: &str = "record-stop";
 
 fn main() {
     let dev = std::env::var_os("COSMOS_SHELL_DEV").is_some();
-    match std::env::args().nth(1).as_deref() {
-        None if dev => run_dev(),
-        None => RelmApp::new(APP_ID).run::<Bar>(()),
-        Some("--dev") => run_dev(),
-        Some("power") => remote(POWER_ACTION),
-        Some(other) => {
-            eprintln!("unknown command {other:?}; usage: cosmos-shell [--dev | power]");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let strs: Vec<&str> = args.iter().map(String::as_str).collect();
+    match strs.as_slice() {
+        [] if dev => run_dev(),
+        [] => RelmApp::new(APP_ID).run::<Bar>(()),
+        ["--dev"] => run_dev(),
+        ["power"] => remote(POWER_ACTION),
+        ["caffeine"] => remote(CAFFEINE_ACTION),
+        ["nightlight"] => remote(NIGHTLIGHT_ACTION),
+        ["record", "region"] => remote(RECORD_REGION_ACTION),
+        ["record", "screen"] => remote(RECORD_SCREEN_ACTION),
+        ["record", "stop"] => remote(RECORD_STOP_ACTION),
+        other => {
+            eprintln!(
+                "unknown command {other:?}; usage: cosmos-shell [--dev | power | caffeine | nightlight | record region|screen|stop]"
+            );
             std::process::exit(2);
         }
     }

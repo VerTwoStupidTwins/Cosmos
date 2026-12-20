@@ -174,11 +174,19 @@
               gappsWrapperArgs+=(--prefix PATH : ${
                 lib.makeBinPath [
                   config.services.swaync.package
+                  config.programs.quickshell.package
                   osConfig.programs.niri.package
                   osConfig.systemd.package
                   pkgs.swayosd
                   pkgs.wireplumber
                   pkgs.pulseaudio # pactl subscribe for instant volume updates
+                  pkgs.pipewire # pw-mon and pw-dump for privacy capture indicators
+                  pkgs.gammastep
+                  pkgs.wf-recorder
+                  pkgs.slurp
+                  pkgs.ffmpeg
+                  pkgs.libnotify
+                  pkgs.xdg-utils
                   tuiPanel
                 ]
               })

@@ -2,7 +2,8 @@
 //! - Volume: PipeWire/WirePlumber via `pactl subscribe` + `wpctl get-volume` (falls back to 2 s polling without pactl).
 //! - Brightness: sysfs `/sys/class/backlight` watched with `gio::FileMonitor` (+ immediate refresh after scroll and a
 //!   lightweight 5 s sysfs fallback when a backlight exists; idle on desktops without one).
-//! - Battery: UPower's `DisplayDevice` over D-Bus (`gio::DBusProxy`).
+//! - Network: NetworkManager over D-Bus (`gio::DBusProxy`, including active AP signal strength).
+//! - Battery & Pen: UPower over D-Bus (`DisplayDevice` and pen devices).
 //! - Bluetooth: BlueZ's `ObjectManager` over D-Bus (`gio::DBusObjectManagerClient`).
 //!
 //! Changes go through swayosd-client, which shows its OSD as well.
@@ -28,7 +29,9 @@ pub struct Status {
     pub muted: bool,
     /// 0-100, or None without a backlight (brigid).
     pub brightness: Option<u32>,
+    pub network: Network,
     pub battery: Option<Battery>,
+    pub pen: Option<u32>,
     pub bluetooth: Bluetooth,
 }
 
@@ -40,7 +43,9 @@ impl Status {
                 self.muted = muted;
             }
             StatusUpdate::Brightness(brightness) => self.brightness = brightness,
+            StatusUpdate::Network(network) => self.network = network,
             StatusUpdate::Battery(battery) => self.battery = battery,
+            StatusUpdate::Pen(pen) => self.pen = pen,
             StatusUpdate::Bluetooth(bluetooth) => self.bluetooth = bluetooth,
         }
     }
@@ -50,8 +55,25 @@ impl Status {
 pub enum StatusUpdate {
     Volume { volume: Option<u32>, muted: bool },
     Brightness(Option<u32>),
+    Network(Network),
     Battery(Option<Battery>),
+    Pen(Option<u32>),
     Bluetooth(Bluetooth),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Network {
+    /// NetworkManager isn't answering.
+    #[default]
+    Missing,
+    Disconnected,
+    Wired {
+        name: String,
+    },
+    Wifi {
+        ssid: String,
+        strength: u8,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,12 +98,16 @@ pub enum Bluetooth {
 
 thread_local! {
     static REFRESH_BRIGHTNESS: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
+    static REFRESH_NETWORK: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
+    static REFRESH_PEN: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
 }
 
 pub fn follow<M: Send + 'static>(tx: Sender<M>, wrap: fn(StatusUpdate) -> M) {
     watch_volume(tx.clone(), wrap);
     watch_brightness(tx.clone(), wrap);
+    watch_network(tx.clone(), wrap);
     watch_battery(tx.clone(), wrap);
+    watch_pen(tx.clone(), wrap);
     watch_bluetooth(tx, wrap);
 }
 
@@ -439,6 +465,338 @@ fn read_bluez(manager: &gio::DBusObjectManagerClient) -> Bluetooth {
     } else {
         Bluetooth::On
     }
+}
+
+// ---- Network (NetworkManager over D-Bus) ---------------------------------------------------------------------
+
+fn watch_network<M: Send + 'static>(tx: Sender<M>, wrap: fn(StatusUpdate) -> M) {
+    glib::spawn_future_local(async move {
+        let nm = match gio::DBusProxy::for_bus_future(
+            gio::BusType::System,
+            gio::DBusProxyFlags::NONE,
+            None,
+            "org.freedesktop.NetworkManager",
+            "/org/freedesktop/NetworkManager",
+            "org.freedesktop.NetworkManager",
+        )
+        .await
+        {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("NetworkManager D-Bus proxy: {e}");
+                return;
+            }
+        };
+
+        let last: Arc<Mutex<Option<Network>>> = Arc::new(Mutex::new(None));
+        let ap_holder: Rc<RefCell<Option<gio::DBusProxy>>> = Rc::new(RefCell::new(None));
+        let emit_net: Arc<dyn Fn(Network) + Send + Sync> = Arc::new({
+            let last = last.clone();
+            move |now: Network| {
+                let mut guard = last.lock().unwrap();
+                if *guard != Some(now.clone()) {
+                    *guard = Some(now.clone());
+                    drop(guard);
+                    tx.emit(wrap(StatusUpdate::Network(now)));
+                }
+            }
+        });
+
+        let trigger: Rc<dyn Fn()> = {
+            let nm = nm.clone();
+            let ap_holder = ap_holder.clone();
+            let emit_net = emit_net.clone();
+            Rc::new(move || {
+                let nm = nm.clone();
+                let ap_holder = ap_holder.clone();
+                let emit_net = emit_net.clone();
+                glib::spawn_future_local(async move {
+                    refresh_network(&nm, &ap_holder, &emit_net).await;
+                });
+            })
+        };
+
+        trigger();
+        REFRESH_NETWORK.with(|slot| *slot.borrow_mut() = Some(trigger.clone()));
+
+        nm.connect_g_properties_changed(|_, _, _| {
+            glib::idle_add_once(|| {
+                REFRESH_NETWORK.with(|slot| {
+                    if let Some(f) = slot.borrow().as_ref() {
+                        f();
+                    }
+                });
+            });
+        });
+        nm.connect_notify_local(Some("g-name-owner"), move |_, _| {
+            trigger();
+        });
+        std::mem::forget(nm);
+    });
+}
+
+async fn refresh_network(
+    nm: &gio::DBusProxy,
+    ap_holder: &Rc<RefCell<Option<gio::DBusProxy>>>,
+    emit: &Arc<dyn Fn(Network) + Send + Sync>,
+) {
+    if nm.name_owner().is_none() {
+        *ap_holder.borrow_mut() = None;
+        emit(Network::Missing);
+        return;
+    }
+
+    let paths: Vec<String> = nm
+        .cached_property("ActiveConnections")
+        .map(|v| {
+            v.iter()
+                .filter_map(|c| c.str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut wired: Option<String> = None;
+    let mut wifi: Option<(String, String)> = None;
+    let mut fallback: Option<String> = None;
+
+    for path in paths {
+        let Ok(active) = gio::DBusProxy::for_bus_future(
+            gio::BusType::System,
+            gio::DBusProxyFlags::DO_NOT_CONNECT_SIGNALS,
+            None,
+            "org.freedesktop.NetworkManager",
+            &path,
+            "org.freedesktop.NetworkManager.Connection.Active",
+        )
+        .await
+        else {
+            continue;
+        };
+
+        // NM_ACTIVE_CONNECTION_STATE_ACTIVATED = 2.
+        let state = active
+            .cached_property("State")
+            .and_then(|v| v.get::<u32>())
+            .unwrap_or(0);
+        if state != 2 {
+            continue;
+        }
+        let kind = active
+            .cached_property("Type")
+            .and_then(|v| v.get::<String>())
+            .unwrap_or_default();
+        let id = active
+            .cached_property("Id")
+            .and_then(|v| v.get::<String>())
+            .unwrap_or_default();
+
+        match kind.as_str() {
+            "802-3-ethernet" => {
+                wired = Some(if id.is_empty() { "Wired".into() } else { id });
+                break;
+            }
+            "802-11-wireless" if wifi.is_none() => {
+                let ap_path = active
+                    .cached_property("SpecificObject")
+                    .and_then(|v| v.str().map(str::to_owned))
+                    .unwrap_or_default();
+                wifi = Some((id, ap_path));
+            }
+            // Skip VPNs / tunnels (NetBird wt0, WireGuard) and loopback so they don't shadow Wi-Fi/Ethernet.
+            "vpn" | "wireguard" | "tun" | "loopback" => {}
+            _ if fallback.is_none() => {
+                fallback = Some(if id.is_empty() { kind } else { id });
+            }
+            _ => {}
+        }
+    }
+
+    if let Some(name) = wired {
+        *ap_holder.borrow_mut() = None;
+        emit(Network::Wired { name });
+        return;
+    }
+
+    if let Some((id, ap_path)) = wifi {
+        if !ap_path.is_empty()
+            && ap_path != "/"
+            && let Ok(ap) = gio::DBusProxy::for_bus_future(
+                gio::BusType::System,
+                gio::DBusProxyFlags::NONE,
+                None,
+                "org.freedesktop.NetworkManager",
+                &ap_path,
+                "org.freedesktop.NetworkManager.AccessPoint",
+            )
+            .await
+        {
+            let read_ap = {
+                let fallback_id = id.clone();
+                move |p: &gio::DBusProxy| -> Network {
+                    let strength = p
+                        .cached_property("Strength")
+                        .and_then(|v| v.get::<u8>())
+                        .unwrap_or(0);
+                    let ssid = p
+                        .cached_property("Ssid")
+                        .and_then(|v| v.get::<Vec<u8>>())
+                        .and_then(|b| String::from_utf8(b).ok())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| fallback_id.clone());
+                    Network::Wifi { ssid, strength }
+                }
+            };
+            emit(read_ap(&ap));
+            let emit_ap = emit.clone();
+            ap.connect_g_properties_changed(move |p, _, _| emit_ap(read_ap(p)));
+            *ap_holder.borrow_mut() = Some(ap);
+            return;
+        }
+        *ap_holder.borrow_mut() = None;
+        emit(Network::Wifi {
+            ssid: id,
+            strength: 100,
+        });
+        return;
+    }
+
+    *ap_holder.borrow_mut() = None;
+    match fallback {
+        Some(name) => emit(Network::Wired { name }),
+        None => emit(Network::Disconnected),
+    }
+}
+
+// ---- Pen battery (UPower pen device over D-Bus, for 2-in-1s like tenjin) -------------------------------------
+
+fn watch_pen<M: Send + 'static>(tx: Sender<M>, wrap: fn(StatusUpdate) -> M) {
+    glib::spawn_future_local(async move {
+        let upower = match gio::DBusProxy::for_bus_future(
+            gio::BusType::System,
+            gio::DBusProxyFlags::NONE,
+            None,
+            "org.freedesktop.UPower",
+            "/org/freedesktop/UPower",
+            "org.freedesktop.UPower",
+        )
+        .await
+        {
+            Ok(p) => p,
+            Err(_) => return,
+        };
+
+        let last: Arc<Mutex<Option<Option<u32>>>> = Arc::new(Mutex::new(None));
+        let pen_holder: Rc<RefCell<Option<gio::DBusProxy>>> = Rc::new(RefCell::new(None));
+        let emit_pen: Arc<dyn Fn(Option<u32>) + Send + Sync> = Arc::new({
+            let last = last.clone();
+            move |now: Option<u32>| {
+                let mut guard = last.lock().unwrap();
+                if *guard != Some(now) {
+                    *guard = Some(now);
+                    drop(guard);
+                    tx.emit(wrap(StatusUpdate::Pen(now)));
+                }
+            }
+        });
+
+        let refresh: Rc<dyn Fn()> = {
+            let upower = upower.clone();
+            let pen_holder = pen_holder.clone();
+            let emit_pen = emit_pen.clone();
+            Rc::new(move || {
+                let upower = upower.clone();
+                let pen_holder = pen_holder.clone();
+                let emit_pen = emit_pen.clone();
+                glib::spawn_future_local(async move {
+                    refresh_pen(&upower, &pen_holder, &emit_pen).await;
+                });
+            })
+        };
+
+        refresh();
+        REFRESH_PEN.with(|slot| *slot.borrow_mut() = Some(refresh.clone()));
+
+        upower.connect_g_signal(None, |_, _, signal, _| {
+            if signal == "DeviceAdded" || signal == "DeviceRemoved" {
+                glib::idle_add_once(|| {
+                    REFRESH_PEN.with(|slot| {
+                        if let Some(f) = slot.borrow().as_ref() {
+                            f();
+                        }
+                    });
+                });
+            }
+        });
+        upower.connect_notify_local(Some("g-name-owner"), move |_, _| {
+            refresh();
+        });
+        std::mem::forget(upower);
+    });
+}
+
+async fn refresh_pen(
+    upower: &gio::DBusProxy,
+    pen_holder: &Rc<RefCell<Option<gio::DBusProxy>>>,
+    emit: &Arc<dyn Fn(Option<u32>) + Send + Sync>,
+) {
+    let Ok(reply) = upower
+        .call_future("EnumerateDevices", None, gio::DBusCallFlags::NONE, 2000)
+        .await
+    else {
+        *pen_holder.borrow_mut() = None;
+        emit(None);
+        return;
+    };
+
+    let paths: Vec<String> = reply
+        .child_value(0)
+        .iter()
+        .filter_map(|c| c.str().map(str::to_owned))
+        .collect();
+
+    for path in paths {
+        let Ok(dev) = gio::DBusProxy::for_bus_future(
+            gio::BusType::System,
+            gio::DBusProxyFlags::NONE,
+            None,
+            "org.freedesktop.UPower",
+            &path,
+            "org.freedesktop.UPower.Device",
+        )
+        .await
+        else {
+            continue;
+        };
+
+        // UP_DEVICE_KIND_PEN = 11.
+        let kind = dev
+            .cached_property("Type")
+            .and_then(|v| v.get::<u32>())
+            .unwrap_or(0);
+        if kind != 11 {
+            continue;
+        }
+        let read_pct = |p: &gio::DBusProxy| -> Option<u32> {
+            let present = p
+                .cached_property("IsPresent")
+                .and_then(|v| v.get::<bool>())
+                .unwrap_or(false);
+            if !present {
+                return None;
+            }
+            p.cached_property("Percentage")
+                .and_then(|v| v.get::<f64>())
+                .map(|pct| pct.round().clamp(0.0, 100.0) as u32)
+        };
+        emit(read_pct(&dev));
+        let emit_dev = emit.clone();
+        dev.connect_g_properties_changed(move |p, _, _| emit_dev(read_pct(p)));
+        *pen_holder.borrow_mut() = Some(dev);
+        return;
+    }
+
+    *pen_holder.borrow_mut() = None;
+    emit(None);
 }
 
 // ---- Actions -------------------------------------------------------------------------------------------------
