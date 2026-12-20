@@ -85,9 +85,11 @@ build_all() { # before|after
 		fi
 		echo "::group::$host: build log"
 		# The biggest names first would need sizes Nix doesn't know before building; these are in its own order.
+		# sed -n, not head: head stops reading after 40 lines, the sed before it dies of SIGPIPE, and with pipefail
+		# that ended the whole run (2026-12-20, on the first host with more than a screenful to build).
 		if [ -n "$n_build" ]; then
 			echo "To build:"
-			grep -E '^\s+/nix/store/.*\.drv$' <<<"$plan" | sed 's|.*/nix/store/[a-z0-9]*-|  |; s|\.drv$||' | head -40
+			grep -E '^\s+/nix/store/.*\.drv$' <<<"$plan" | sed 's|.*/nix/store/[a-z0-9]*-|  |; s|\.drv$||' | sed -n 1,40p
 		fi
 		t=$(date +%s)
 		path=$(nix build --no-link --print-out-paths --print-build-logs "$(attr "$host")")
