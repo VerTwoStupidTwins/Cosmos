@@ -74,6 +74,9 @@ window.cosmos-bar {
 }
 
 .start {
+  padding: 5px 6px;
+}
+.start.has-title {
   padding: 5px 16px 5px 6px;
 }
 
@@ -480,7 +483,7 @@ window.cosmos-power {
   min-width: 22px;
   padding: 2px 8px;
   border-radius: 999px;
-  background: @surface_container;
+  background: @surface_container_high;
   color: @on_surface_variant;
   font-family: "CaskaydiaCove Nerd Font", monospace;
   font-size: 11px;

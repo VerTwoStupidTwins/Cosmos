@@ -12,6 +12,7 @@ const CLIENT: &str = "swaync-client";
 
 pub fn follow<M: Send + 'static>(tx: Sender<M>, wrap: fn(u32, bool) -> M) {
     thread::spawn(move || {
+        let mut last = None;
         loop {
             match Command::new(CLIENT)
                 .arg("--subscribe")
@@ -24,7 +25,10 @@ pub fn follow<M: Send + 'static>(tx: Sender<M>, wrap: fn(u32, bool) -> M) {
                             if let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) {
                                 let count = v["count"].as_u64().unwrap_or(0) as u32;
                                 let dnd = v["dnd"].as_bool().unwrap_or(false);
-                                tx.emit(wrap(count, dnd));
+                                if last != Some((count, dnd)) {
+                                    last = Some((count, dnd));
+                                    tx.emit(wrap(count, dnd));
+                                }
                             }
                         }
                     }
@@ -37,20 +41,10 @@ pub fn follow<M: Send + 'static>(tx: Sender<M>, wrap: fn(u32, bool) -> M) {
     });
 }
 
-fn run(args: &[&str]) {
-    if let Err(e) = Command::new(CLIENT)
-        .args(args)
-        .spawn()
-        .and_then(|mut c| c.wait())
-    {
-        eprintln!("couldn't run {CLIENT}: {e}");
-    }
-}
-
 pub fn toggle_panel() {
-    run(&["--toggle-panel", "--skip-wait"]);
+    crate::spawn_detached(&[CLIENT, "--toggle-panel", "--skip-wait"]);
 }
 
 pub fn toggle_dnd() {
-    run(&["--toggle-dnd", "--skip-wait"]);
+    crate::spawn_detached(&[CLIENT, "--toggle-dnd", "--skip-wait"]);
 }

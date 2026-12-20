@@ -178,7 +178,7 @@
                   osConfig.systemd.package
                   pkgs.swayosd
                   pkgs.wireplumber
-                  pkgs.bluez
+                  pkgs.pulseaudio # pactl subscribe for instant volume updates
                   tuiPanel
                 ]
               })

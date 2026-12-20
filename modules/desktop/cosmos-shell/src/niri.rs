@@ -9,7 +9,7 @@ use niri_ipc::state::{EventStreamState, EventStreamStatePart};
 use niri_ipc::{Action, Request, WorkspaceReferenceArg};
 use relm4::Sender;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ws {
     pub id: u64,
     pub idx: u8,
@@ -21,7 +21,7 @@ pub struct Ws {
     pub occupied: bool,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NiriView {
     /// Every workspace, by output and then index.
     pub workspaces: Vec<Ws>,
@@ -89,20 +89,27 @@ fn stream<M>(tx: &Sender<M>, wrap: fn(NiriView) -> M) -> std::io::Result<()> {
         .map_err(std::io::Error::other)?;
     let mut next = socket.read_events();
     let mut state = EventStreamState::default();
+    let mut last: Option<NiriView> = None;
     loop {
         state.apply(next()?);
-        tx.emit(wrap(NiriView::from_state(&state)));
+        let view = NiriView::from_state(&state);
+        if last.as_ref() != Some(&view) {
+            tx.emit(wrap(view.clone()));
+            last = Some(view);
+        }
     }
 }
 
-/// Focuses a workspace, on a connection of its own (the event stream's takes no requests).
+/// Focuses a workspace, on a connection of its own (the event stream's takes no requests) and off the UI thread.
 pub fn focus_workspace(id: u64) {
-    let result = Socket::connect().and_then(|mut s| {
-        s.send(Request::Action(Action::FocusWorkspace {
-            reference: WorkspaceReferenceArg::Id(id),
-        }))
+    thread::spawn(move || {
+        let result = Socket::connect().and_then(|mut s| {
+            s.send(Request::Action(Action::FocusWorkspace {
+                reference: WorkspaceReferenceArg::Id(id),
+            }))
+        });
+        if let Err(e) = result {
+            eprintln!("couldn't focus workspace {id}: {e}");
+        }
     });
-    if let Err(e) = result {
-        eprintln!("couldn't focus workspace {id}: {e}");
-    }
 }

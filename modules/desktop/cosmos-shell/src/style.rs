@@ -58,7 +58,19 @@ fn watch(path: PathBuf, priority: u32) {
     {
         Ok(monitor) => {
             let name = path.file_name().map(|n| n.to_owned());
-            monitor.connect_changed(move |_, file, other, _| {
+            monitor.connect_changed(move |_, file, other, event| {
+                use gio::FileMonitorEvent as Ev;
+                if !matches!(
+                    event,
+                    Ev::ChangesDoneHint
+                        | Ev::Created
+                        | Ev::Deleted
+                        | Ev::MovedIn
+                        | Ev::MovedOut
+                        | Ev::Renamed
+                ) {
+                    return;
+                }
                 let hit = |f: Option<&gio::File>| {
                     f.and_then(|f| f.basename()).map(|b| b.into_os_string()) == name
                 };

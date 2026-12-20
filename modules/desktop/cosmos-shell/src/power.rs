@@ -2,8 +2,6 @@
 //! shut down arm on the first press and act on a second within three seconds. Arrows or Tab move, Enter or Space
 //! presses, each action's letter presses it, Esc or a click outside closes. It opens on the focused screen.
 
-use std::process::Command;
-use std::thread;
 use std::time::Duration;
 
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
@@ -286,13 +284,24 @@ impl SimpleComponent for PowerMenu {
             PowerMsg::Toggle => {
                 self.open = !self.open;
                 self.current = 0;
-                self.armed = None;
+                self.disarm();
             }
-            PowerMsg::Close => self.open = false,
-            PowerMsg::Select(i) => self.current = i,
+            PowerMsg::Close => {
+                self.open = false;
+                self.disarm();
+            }
+            PowerMsg::Select(i) => {
+                self.current = i;
+                if self.armed.is_some_and(|a| a != i) {
+                    self.disarm();
+                }
+            }
             PowerMsg::Step(forward) => {
                 let n = ACTIONS.len();
                 self.current = (self.current + if forward { 1 } else { n - 1 }) % n;
+                if self.armed.is_some_and(|a| a != self.current) {
+                    self.disarm();
+                }
             }
             PowerMsg::PressSelected => self.press(self.current, &sender),
             PowerMsg::Press(i) => self.press(i, &sender),
@@ -343,19 +352,25 @@ impl SimpleComponent for PowerMenu {
 }
 
 impl PowerMenu {
+    fn disarm(&mut self) {
+        if self.armed.take().is_some() {
+            self.arming = self.arming.wrapping_add(1);
+        }
+    }
+
     fn press(&mut self, i: usize, sender: &ComponentSender<Self>) {
         self.current = i;
         if ACTIONS[i].confirm && self.armed != Some(i) {
             self.armed = Some(i);
-            self.arming += 1;
+            self.arming = self.arming.wrapping_add(1);
             let n = self.arming;
             let s = sender.input_sender().clone();
             glib::timeout_add_local_once(ARM_TIME, move || s.emit(PowerMsg::Disarm(n)));
             return;
         }
         self.open = false;
-        self.armed = None;
-        run(ACTIONS[i].command);
+        self.disarm();
+        crate::spawn_detached(ACTIONS[i].command);
     }
 }
 
@@ -364,15 +379,5 @@ fn set_class(widget: &impl IsA<gtk::Widget>, class: &str, on: bool) {
         widget.add_css_class(class);
     } else {
         widget.remove_css_class(class);
-    }
-}
-
-fn run(command: &[&str]) {
-    let (cmd, args) = command.split_first().expect("an action has a command");
-    match Command::new(cmd).args(args).spawn() {
-        Ok(mut child) => {
-            thread::spawn(move || child.wait());
-        }
-        Err(e) => eprintln!("couldn't run {cmd}: {e}"),
     }
 }
