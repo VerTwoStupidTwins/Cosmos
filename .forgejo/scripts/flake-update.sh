@@ -66,38 +66,47 @@ finish_phase() { echo "$1|$(($(date +%s) - $2))" >>"$state/times"; }
 hosts() { nix eval --json .#nixosConfigurations --apply builtins.attrNames | jq -r '.[]'; }
 attr() { echo ".#nixosConfigurations.$1.config.system.build.toplevel"; }
 
-# Builds every host, saying for each what it has to do first: "[3/6] lugh: 35 to build, 12 to download (230 MiB)".
-build_all() { # before|after
-	local which=$1 started i=0 host plan n_build n_fetch size path t
-	started=$(date +%s)
+# Builds one host, saying first what it has to do: "[3/8] lugh: 35 to build, 12 to download (230 MiB)". Each host is
+# its own workflow step, so a host that fails is the red step with its name on it. The other hosts still build (their
+# steps say if: !cancelled()), so one run shows every host that's broken, and the failure notice names them.
+build_host() { # before|after, host
+	local which=$1 host=$2 i=0 n h plan n_build n_fetch size path t
 	mapfile -t list < <(hosts)
-	for host in "${list[@]}"; do
+	n=${#list[@]}
+	for h in "${list[@]}"; do
 		i=$((i + 1))
-		phase "building the $which lock: $host ($i of ${#list[@]})"
-		plan=$(nix build --dry-run --no-link "$(attr "$host")" 2>&1 || true)
-		n_build=$(sed -n 's/.*these \([0-9]*\) derivations\{0,1\} will be built.*/\1/p' <<<"$plan")
-		n_fetch=$(sed -n 's/.*these \([0-9]*\) paths\{0,1\} will be fetched.*/\1/p' <<<"$plan")
-		size=$(sed -n 's/.*will be fetched (\([0-9.]* [KMGT]iB\) download.*/\1/p' <<<"$plan")
-		if [ -z "$n_build$n_fetch" ]; then
-			echo "$(stamp) [$i/${#list[@]}] $host: already built"
-		else
-			echo "$(stamp) [$i/${#list[@]}] $host: ${n_build:-0} to build, ${n_fetch:-0} to download${size:+ ($size)}"
-		fi
-		echo "::group::$host: build log"
-		# The biggest names first would need sizes Nix doesn't know before building; these are in its own order.
-		# sed -n, not head: head stops reading after 40 lines, the sed before it dies of SIGPIPE, and with pipefail
-		# that ended the whole run (2026-12-20, on the first host with more than a screenful to build).
-		if [ -n "$n_build" ]; then
-			echo "To build:"
-			grep -E '^\s+/nix/store/.*\.drv$' <<<"$plan" | sed 's|.*/nix/store/[a-z0-9]*-|  |; s|\.drv$||' | sed -n 1,40p
-		fi
-		t=$(date +%s)
-		path=$(nix build --no-link --print-out-paths --print-build-logs "$(attr "$host")")
-		echo "::endgroup::"
-		echo "$path" >"$state/$which-$host"
-		echo "$(stamp) [$i/${#list[@]}] $host done in $(duration $(($(date +%s) - t)))"
+		[ "$h" = "$host" ] && break
 	done
-	finish_phase "Build the $which lock" "$started"
+	phase "building the $which lock: $host ($i of $n)"
+	t=$(date +%s)
+	plan=$(nix build --dry-run --no-link "$(attr "$host")" 2>&1 || true)
+	n_build=$(sed -n 's/.*these \([0-9]*\) derivations\{0,1\} will be built.*/\1/p' <<<"$plan")
+	n_fetch=$(sed -n 's/.*these \([0-9]*\) paths\{0,1\} will be fetched.*/\1/p' <<<"$plan")
+	size=$(sed -n 's/.*will be fetched (\([0-9.]* [KMGT]iB\) download.*/\1/p' <<<"$plan")
+	if [ -z "$n_build$n_fetch" ]; then
+		echo "$(stamp) [$i/$n] $host: already built"
+	else
+		echo "$(stamp) [$i/$n] $host: ${n_build:-0} to build, ${n_fetch:-0} to download${size:+ ($size)}"
+	fi
+	# The biggest names first would need sizes Nix doesn't know before building; these are in its own order.
+	# sed -n, not head: head stops reading after 40 lines, the sed before it dies of SIGPIPE, and with pipefail
+	# that ended the whole run (2026-12-20, on the first host with more than a screenful to build).
+	if [ -n "$n_build" ]; then
+		echo "To build:"
+		grep -E '^\s+/nix/store/.*\.drv$' <<<"$plan" | sed 's|.*/nix/store/[a-z0-9]*-|  |; s|\.drv$||' | sed -n 1,40p
+	fi
+	echo "::group::$host: build log"
+	if ! path=$(nix build --no-link --print-out-paths --print-build-logs "$(attr "$host")"); then
+		echo "::endgroup::"
+		echo "$host" >>"$state/failed-$which"
+		finish_phase "Build the $which lock" "$t"
+		echo "$(stamp) [$i/$n] $host failed after $(duration $(($(date +%s) - t))); its build log is folded above." >&2
+		exit 1
+	fi
+	echo "::endgroup::"
+	echo "$path" >"$state/$which-$host"
+	finish_phase "Build the $which lock" "$t"
+	echo "$(stamp) [$i/$n] $host done in $(duration $(($(date +%s) - t)))"
 }
 
 # The top-level inputs that moved, as table rows: old and new revision with their dates, and a link to the commits in
@@ -202,11 +211,23 @@ check)
 		exit 1
 	fi
 	echo "Hosts: $(hosts | xargs)"
-	echo "Steps: build the current lock, update the inputs, build the updated lock, compare and open the pull request."
+	# Each host is a step of its own in the workflow, written out by hand, so a host added to the flake but not there
+	# would never be built or compared. Stop now rather than open a pull request that leaves it out.
+	workflow=.forgejo/workflows/update.yml
+	for which in before after; do
+		missing=$(comm -23 <(hosts | sort) <(sed -n "s/.*flake-update\.sh build $which \([a-z0-9-]*\).*/\1/p" "$workflow" | sort))
+		extra=$(comm -13 <(hosts | sort) <(sed -n "s/.*flake-update\.sh build $which \([a-z0-9-]*\).*/\1/p" "$workflow" | sort))
+		if [ -n "$missing$extra" ]; then
+			echo "$workflow's '$which' steps don't match the flake's hosts.${missing:+ Missing: $(xargs <<<"$missing").}${extra:+ Not a host: $(xargs <<<"$extra").}" >&2
+			exit 1
+		fi
+	done
+	echo "Steps: build each host on the current lock, update the inputs, build each host on the updated lock, compare and open the pull request."
 	notify "Weekly update started" "Building every host before and after updating the inputs." "$run_url" "hourglass" low
 	;;
 
-build-before) build_all before ;;
+# One host at a time, each its own step: build before|after <host>.
+build) build_host "$2" "$3" ;;
 
 update)
 	started=$(date +%s)
@@ -233,8 +254,6 @@ update)
 		echo "moved=true" >>"$GITHUB_OUTPUT"
 	fi
 	;;
-
-build-after) build_all after ;;
 
 report)
 	started=$(date +%s)
@@ -364,8 +383,19 @@ $details"
 # The last two steps run whatever happened before them.
 failed)
 	where=$(cat "$state/phase" 2>/dev/null || echo "starting")
-	echo "Stopped while $where."
-	notify "Weekly update failed" "Stopped while $where. Tap for the log." "$run_url" "warning" high
+	broken=""
+	for which in before after; do
+		if [ -s "$state/failed-$which" ]; then
+			broken+="${broken:+; }$which the update: $(paste -sd, "$state/failed-$which" | sed 's/,/, /g')"
+		fi
+	done
+	if [ -n "$broken" ]; then
+		echo "Hosts that failed to build: $broken."
+		notify "Weekly update failed" "Failed to build ($broken). Tap for the log." "$run_url" "warning" high
+	else
+		echo "Stopped while $where."
+		notify "Weekly update failed" "Stopped while $where. Tap for the log." "$run_url" "warning" high
+	fi
 	;;
 
 summary)
@@ -374,7 +404,9 @@ summary)
 		echo "Total: $(duration $(($(date +%s) - $(<"$state/started"))))"
 	fi
 	if [ -f "$state/times" ]; then
-		while IFS='|' read -r name seconds; do printf '  %-36s %s\n' "$name" "$(duration "$seconds")"; done <"$state/times"
+		# Each host's build adds a line for its lock; one total per phase, in the order they ran.
+		awk -F'|' '!($1 in t) { order[++n] = $1 } { t[$1] += $2 } END { for (i = 1; i <= n; i++) print order[i] "|" t[order[i]] }' "$state/times" |
+			while IFS='|' read -r name seconds; do printf '  %-36s %s\n' "$name" "$(duration "$seconds")"; done
 	fi
 	[ -f "$state/inputs" ] && echo "Inputs moved: $(grep -c "Updated input" "$state/inputs" || true)"
 	[ -f "$state/pr" ] && echo "Pull request: $(<"$state/pr")"
@@ -382,7 +414,7 @@ summary)
 	;;
 
 *)
-	echo "usage: $0 check|build-before|update|build-after|report|failed|summary" >&2
+	echo "usage: $0 check|build before|after <host>|update|report|failed|summary" >&2
 	exit 2
 	;;
 esac

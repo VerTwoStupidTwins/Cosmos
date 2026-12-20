@@ -3,6 +3,11 @@
 # changes on each, with a summary to the phone (ntfy). Sunday is for reviewing and merging. Also runnable by hand
 # from the Actions tab. The script is .forgejo/scripts/flake-update.sh; each phase is a step here, so the run's page
 # shows where it is and how long each part took.
+#
+# Each host is a step of its own on each lock, so a host that fails to build is the red step with its name on it,
+# rather than somewhere inside one step for all of them. The host steps run even after another host failed (if:
+# !cancelled()), so one run shows every broken host; the update and the pull request don't run after a failure.
+# Adding a host means adding its two steps here: the credentials check stops the run if these don't match the flake.
 on:
   schedule:
     - cron: "CRON_TZ=America/Los_Angeles 0 0 * * 0"
@@ -16,17 +21,61 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
-      - name: Check credentials
+      - name: Check credentials and hosts
+        id: check
         run: bash .forgejo/scripts/flake-update.sh check
-      - name: Build the current lock
-        run: bash .forgejo/scripts/flake-update.sh build-before
+      - name: "Current lock: brigid"
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        run: bash .forgejo/scripts/flake-update.sh build before brigid
+      - name: "Current lock: kuebiko"
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        run: bash .forgejo/scripts/flake-update.sh build before kuebiko
+      - name: "Current lock: lugh"
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        run: bash .forgejo/scripts/flake-update.sh build before lugh
+      - name: "Current lock: macuil"
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        run: bash .forgejo/scripts/flake-update.sh build before macuil
+      - name: "Current lock: nabu"
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        run: bash .forgejo/scripts/flake-update.sh build before nabu
+      - name: "Current lock: nisaba"
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        run: bash .forgejo/scripts/flake-update.sh build before nisaba
+      - name: "Current lock: odin"
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        run: bash .forgejo/scripts/flake-update.sh build before odin
+      - name: "Current lock: tenjin"
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        run: bash .forgejo/scripts/flake-update.sh build before tenjin
       - name: Update the inputs
         id: inputs
         run: bash .forgejo/scripts/flake-update.sh update
       # Skipped when no input moved.
-      - name: Build the updated lock
-        if: steps.inputs.outputs.moved == 'true'
-        run: bash .forgejo/scripts/flake-update.sh build-after
+      - name: "Updated lock: brigid"
+        if: ${{ !cancelled() && steps.inputs.outputs.moved == 'true' }}
+        run: bash .forgejo/scripts/flake-update.sh build after brigid
+      - name: "Updated lock: kuebiko"
+        if: ${{ !cancelled() && steps.inputs.outputs.moved == 'true' }}
+        run: bash .forgejo/scripts/flake-update.sh build after kuebiko
+      - name: "Updated lock: lugh"
+        if: ${{ !cancelled() && steps.inputs.outputs.moved == 'true' }}
+        run: bash .forgejo/scripts/flake-update.sh build after lugh
+      - name: "Updated lock: macuil"
+        if: ${{ !cancelled() && steps.inputs.outputs.moved == 'true' }}
+        run: bash .forgejo/scripts/flake-update.sh build after macuil
+      - name: "Updated lock: nabu"
+        if: ${{ !cancelled() && steps.inputs.outputs.moved == 'true' }}
+        run: bash .forgejo/scripts/flake-update.sh build after nabu
+      - name: "Updated lock: nisaba"
+        if: ${{ !cancelled() && steps.inputs.outputs.moved == 'true' }}
+        run: bash .forgejo/scripts/flake-update.sh build after nisaba
+      - name: "Updated lock: odin"
+        if: ${{ !cancelled() && steps.inputs.outputs.moved == 'true' }}
+        run: bash .forgejo/scripts/flake-update.sh build after odin
+      - name: "Updated lock: tenjin"
+        if: ${{ !cancelled() && steps.inputs.outputs.moved == 'true' }}
+        run: bash .forgejo/scripts/flake-update.sh build after tenjin
       - name: Compare and open the pull request
         if: steps.inputs.outputs.moved == 'true'
         run: bash .forgejo/scripts/flake-update.sh report
