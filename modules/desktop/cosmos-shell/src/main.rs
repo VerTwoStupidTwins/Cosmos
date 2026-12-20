@@ -387,6 +387,11 @@ impl Component for Bar {
         notifications.connect_clicked(|_| notifications::toggle_panel());
         on_right_click(&notifications, notifications::toggle_dnd);
 
+        let (settings, _) = ctrl_button("tune", &["settings-btn"]);
+        settings.set_tooltip_text(Some("Quick Settings"));
+        let s = sender.clone();
+        settings.connect_clicked(move |_| s.input(Msg::QuickSettings(QsPage::Home)));
+
         let (power, _) = ctrl_button("power_settings_new", &["power-btn"]);
         power.set_tooltip_text(Some("Power"));
         let s = sender.clone();
@@ -395,6 +400,7 @@ impl Component for Bar {
         end.append(&controls);
         end.append(&battery);
         end.append(&notifications);
+        end.append(&settings);
         end.append(&power);
 
         end_area.append(&badges);
