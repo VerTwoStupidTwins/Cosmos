@@ -295,7 +295,10 @@ impl Component for QuickSettings {
             .valign(gtk::Align::Center)
             .css_classes(["qs-slider-static"])
             .build();
-        brt_icon_box.append(&sym("light_mode"));
+        let brt_glyph = sym("light_mode");
+        brt_glyph.set_hexpand(true);
+        brt_glyph.set_vexpand(true);
+        brt_icon_box.append(&brt_glyph);
         let brt_scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 5.0, 100.0, 1.0);
         brt_scale.set_draw_value(false);
         brt_scale.set_hexpand(true);
@@ -312,9 +315,12 @@ impl Component for QuickSettings {
             .xalign(1.0)
             .css_classes(["qs-pct"])
             .build();
+        // Matches the 32px chevron on the volume row so both sliders end at the same right edge.
+        let brt_spacer = gtk::Box::builder().width_request(32).build();
         brt_row.append(&brt_icon_box);
         brt_row.append(&brt_scale);
         brt_row.append(&brt_pct);
+        brt_row.append(&brt_spacer);
 
         sliders.append(&vol_row);
         sliders.append(&brt_row);

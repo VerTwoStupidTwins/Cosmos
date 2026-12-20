@@ -403,27 +403,32 @@
           stylix.targets.swaync.enable = false;
 
           # The OSD for volume, mic, brightness and the keyboard light: swayosd, a pill low in the middle of the screen.
-          # It only shows changes made through swayosd-client (niri's keys, the bar's VOL/BRT scroll, KbdLight).
-          # Colours are the GTK theme's, so the wallpaper's; theme.nix restarts it when they change.
+          # It only shows changes made through swayosd-client (niri's keys, the bar's scroll steps, KbdLight).
+          # Uses the wallpaper's Material 3 Expressive roles (cosmos-shell.css); theme.nix restarts it on wallpaper change.
           services.swayosd = {
             enable = true;
             stylePath = pkgs.writeText "swayosd.css" ''
               @import url("file://${config.services.swayosd.package}/etc/xdg/swayosd/style.css");
+              @import url("file://${theme}/cosmos-shell.css");
 
               window#osd {
-                background: alpha(@window_bg_color, 0.92);
+                border-radius: 999px;
+                border: 1px solid alpha(@outline_variant, 0.45);
+                background: alpha(@surface_container_low, 0.94);
               }
               window#osd image,
               window#osd label {
-                color: @window_fg_color;
+                color: @on_surface;
               }
               window#osd trough,
               window#osd segment {
-                background: alpha(@window_fg_color, 0.2);
+                border-radius: 999px;
+                background: @surface_container_highest;
               }
               window#osd progress,
               window#osd segment.active {
-                background: @accent_bg_color;
+                border-radius: 999px;
+                background: @primary;
               }
             '';
           };
@@ -434,8 +439,8 @@
             allowImages = true;
           };
 
-          # The lock screen, Material-ish: the wallpaper blurred, a large light clock and the date, and a pill-shaped
-          # password field. $base00…$base0f and $accent come from the theme's hyprlock.conf, sourced first.
+          # The lock screen, Material 3 Expressive: blurred wallpaper, bold Bricolage Grotesque clock and date,
+          # and a pill password field using the wallpaper's M3 roles from hyprlock.conf (theme.nix).
           programs.hyprlock = {
             enable = true;
             settings = {
@@ -446,7 +451,7 @@
               background = [
                 {
                   path = "${theme}/wallpaper";
-                  color = "$base00";
+                  color = "$surface";
                   blur_passes = 3;
                   blur_size = 8;
                   brightness = 0.6;
@@ -455,8 +460,8 @@
               label = [
                 {
                   text = "$TIME";
-                  color = "$base06";
-                  font_family = "${sans} Light";
+                  color = "$on_surface";
+                  font_family = "Bricolage Grotesque";
                   font_size = 96;
                   position = "0, 180";
                   halign = "center";
@@ -464,7 +469,7 @@
                 }
                 {
                   text = ''cmd[update:60000] date +"%A, %-d %B"'';
-                  color = "$base05";
+                  color = "$on_surface_variant";
                   font_family = sans;
                   font_size = 20;
                   position = "0, 90";
@@ -479,17 +484,16 @@
                   halign = "center";
                   valign = "center";
                   rounding = -1; # fully round ends
-                  # The outline matches the field until hyprlock colours it: checking, wrong password, caps lock.
                   outline_thickness = 2;
-                  outer_color = "$base01";
-                  inner_color = "$base01";
-                  font_color = "$base06";
+                  outer_color = "$outline_variant";
+                  inner_color = "$surface_container_low";
+                  font_color = "$on_surface";
                   font_family = sans;
                   placeholder_text = "Password";
                   fail_text = "$FAIL";
-                  check_color = "$accent";
-                  fail_color = "$base09";
-                  capslock_color = "$base0a";
+                  check_color = "$primary";
+                  fail_color = "$error";
+                  capslock_color = "$tertiary";
                   dots_size = 0.22;
                   dots_spacing = 0.35;
                   fade_on_empty = false;

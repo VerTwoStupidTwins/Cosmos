@@ -113,3 +113,18 @@ pub fn focus_workspace(id: u64) {
         }
     });
 }
+
+/// Steps up or down one workspace on the active output, off the UI thread.
+pub fn focus_workspace_delta(up: bool) {
+    thread::spawn(move || {
+        let action = if up {
+            Action::FocusWorkspaceUp {}
+        } else {
+            Action::FocusWorkspaceDown {}
+        };
+        let result = Socket::connect().and_then(|mut s| s.send(Request::Action(action)));
+        if let Err(e) = result {
+            eprintln!("couldn't step workspace: {e}");
+        }
+    });
+}

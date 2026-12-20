@@ -1,6 +1,7 @@
-// niri's config for Cosmos, written by hand (niri.nix validates it at build time). The look follows the
-// Quickshell bar: square corners, a thin accent border, tight gaps, quick animations. Colours here are
-// fallbacks; the wallpaper's palette replaces them through the include at the end (theme.nix).
+// niri's config for Cosmos, written by hand (niri.nix validates it at build time). The look follows
+// cosmos-shell's Material 3 Expressive styling: subtle 12 px rounded corners, a thin accent border, tight gaps,
+// quick animations. Colours here are fallbacks; the wallpaper's palette replaces them through the include at the
+// end (theme.nix).
 // Reference: https://niri-wm.github.io/niri/Configuration:-Introduction.html
 
 input {
@@ -51,7 +52,7 @@ layout {
         color "#00000088"
     }
 
-    // Tabbed columns (Mod+W): square strips along the top, inside the column.
+    // Tabbed columns (Mod+W): rounded strips along the top, inside the column.
     tab-indicator {
         hide-when-single-tab
         place-within-column
@@ -60,7 +61,7 @@ layout {
         width 3
         length total-proportion=1.0
         gaps-between-tabs 2
-        corner-radius 0
+        corner-radius 4
         active-color "#7fc8ff"
         inactive-color "#3a3a3a"
     }
@@ -94,7 +95,7 @@ output "DP-1" {
     variable-refresh-rate on-demand=true
 }
 
-// The bar is Quickshell, started as a systemd user service.
+// cosmos-shell and Quickshell run as systemd user services.
 spawn-at-startup "1password" "--silent"
 spawn-at-startup "wallpaper" "--restore"
 
@@ -140,9 +141,9 @@ workspace "web"
 workspace "notes"
 workspace "chat"
 
-// Every window square, CSD corners clipped off.
+// Subtle Material 3 rounding across every window, CSD corners clipped to match.
 window-rule {
-    geometry-corner-radius 0
+    geometry-corner-radius 12
     clip-to-geometry true
 }
 
@@ -182,11 +183,6 @@ window-rule {
     match app-id=r#"^kitty-float$"#
     match app-id=r#"(?i)soteria"#
     open-floating true
-}
-// The polkit prompt is the one rounded window: it's an interruption, not a tile.
-window-rule {
-    match app-id=r#"(?i)soteria"#
-    geometry-corner-radius 12
 }
 // Full GUI fallbacks opened from cosmos-shell's Quick Settings (Audio, Bluetooth, Network).
 window-rule {

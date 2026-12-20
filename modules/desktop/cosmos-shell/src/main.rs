@@ -1,7 +1,8 @@
 //! cosmos-shell: the desktop's bar, in Rust (GTK4 + relm4 + gtk4-layer-shell), on its way to replacing the
-//! Quickshell one piece by piece. Top bar with niri workspaces & window title, media readout, centered clock,
-//! contextual badges (recorder, privacy, caffeine, night light, removable drives, pen battery), system tray,
-//! status controls (volume, brightness, network, Bluetooth), battery, swaync notifications, and power menu.
+//! Quickshell one piece by piece. Spawns a top bar on every connected monitor with that output's niri workspaces &
+//! focused window title, media readout, centered clock, contextual badges (recorder, privacy, caffeine, night light,
+//! removable drives, pen battery), system tray (on the primary bar), unified Quick Settings status cluster, battery,
+//! swaync notifications, Quick Settings drawer, and power menu.
 //!
 //! Styling is CSS, reloaded whenever its files change, so looks can be tuned without a rebuild:
 //! - style.css, built in, or the file named by $COSMOS_SHELL_STYLE (point it at the repo copy while working on it);
@@ -59,9 +60,6 @@ enum Msg {
 }
 
 struct Bar {
-    /// The monitor this bar is pinned to, and its connector name (eDP-1) for picking workspaces.
-    monitor: Option<gdk::Monitor>,
-    output: Option<String>,
     niri: NiriView,
     date: String,
     time: String,
@@ -77,7 +75,12 @@ struct Bar {
     power: Controller<PowerMenu>,
 }
 
-struct Widgets {
+/// One monitor's top bar window and its widgets.
+struct BarSurface {
+    window: gtk::Window,
+    monitor: Option<gdk::Monitor>,
+    /// Connector name (e.g. eDP-1, DP-1) used to filter niri workspaces for this output.
+    output: Option<String>,
     start: gtk::Box,
     workspaces: gtk::Box,
     /// Persistent workspace buttons keyed by niri workspace id so CSS transitions animate in place.
@@ -102,6 +105,7 @@ struct Widgets {
     drives_label: gtk::Label,
     pen: gtk::Button,
     pen_label: gtk::Label,
+    tray_box: gtk::Box,
     notifications: gtk::Button,
     bell: gtk::Label,
     count: gtk::Label,
@@ -118,25 +122,12 @@ struct Widgets {
     battery_label: gtk::Label,
 }
 
-impl Component for Bar {
-    type CommandOutput = ();
-    type Input = Msg;
-    type Output = ();
-    type Init = ();
-    type Root = gtk::Window;
-    type Widgets = Widgets;
-
-    fn init_root() -> Self::Root {
-        gtk::Window::builder().css_classes(["cosmos-bar"]).build()
-    }
-
-    fn init(_: (), window: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
-        let display = gdk::Display::default();
-        let monitor = display
-            .as_ref()
-            .and_then(|d| d.monitors().item(0))
-            .and_downcast::<gdk::Monitor>();
-
+impl BarSurface {
+    fn build(
+        window: gtk::Window,
+        monitor: Option<gdk::Monitor>,
+        sender: &ComponentSender<Bar>,
+    ) -> Self {
         window.init_layer_shell();
         window.set_namespace(Some("cosmos-shell"));
         window.set_layer(Layer::Top);
@@ -144,16 +135,8 @@ impl Component for Bar {
             window.set_anchor(edge, true);
         }
         window.auto_exclusive_zone_enable();
-        if let Some(monitor) = &monitor {
-            window.set_monitor(Some(monitor));
-        }
-
-        if let Some(display) = &display {
-            let monitors = display.monitors();
-            let s = sender.input_sender().clone();
-            monitors.connect_items_changed(move |_, _, _, _| s.emit(Msg::MonitorsChanged));
-            // Keep the ListModel alive so the signal keeps firing on monitor hotplug.
-            std::mem::forget(monitors);
+        if let Some(m) = &monitor {
+            window.set_monitor(Some(m));
         }
 
         let bar = gtk::CenterBox::builder().css_classes(["bar"]).build();
@@ -170,6 +153,7 @@ impl Component for Bar {
             .valign(gtk::Align::Center)
             .css_classes(["workspaces"])
             .build();
+        on_scroll(&workspaces, niri::focus_workspace_delta);
         let title = gtk::Label::builder()
             .css_classes(["title"])
             .ellipsize(gtk::pango::EllipsizeMode::End)
@@ -198,7 +182,7 @@ impl Component for Bar {
         media_box.append(&media_label);
         media.set_child(Some(&media_box));
         media.connect_clicked(|_| {
-            spawn_detached(&["qs", "-c", "bar", "ipc", "call", "media", "toggle"])
+            spawn_detached(&["qs", "-c", "bar", "ipc", "call", "media", "toggle"]);
         });
         let s = sender.clone();
         on_right_click_cb(&media, move || s.input(Msg::MediaPlayPause));
@@ -293,7 +277,7 @@ impl Component for Bar {
         drives_box.append(&drives_label);
         drives.set_child(Some(&drives_box));
         drives.connect_clicked(|_| {
-            spawn_detached(&["qs", "-c", "bar", "ipc", "call", "drives", "toggle"])
+            spawn_detached(&["qs", "-c", "bar", "ipc", "call", "drives", "toggle"]);
         });
 
         let pen = gtk::Button::builder()
@@ -310,7 +294,9 @@ impl Component for Bar {
         pen_box.append(&pen_icon);
         pen_box.append(&pen_label);
         pen.set_child(Some(&pen_box));
-        pen.connect_clicked(|_| spawn_detached(&["qs", "-c", "bar", "ipc", "call", "pen", "menu"]));
+        pen.connect_clicked(|_| {
+            spawn_detached(&["qs", "-c", "bar", "ipc", "call", "pen", "menu"]);
+        });
 
         badges.append(&rec);
         badges.append(&privacy);
@@ -401,16 +387,117 @@ impl Component for Bar {
         bar.set_end_widget(Some(&end_area));
         window.set_child(Some(&bar));
 
+        let output = monitor
+            .as_ref()
+            .and_then(|m| m.connector())
+            .map(|c| c.to_string());
+
+        BarSurface {
+            window,
+            monitor,
+            output,
+            start,
+            workspaces,
+            ws_buttons: HashMap::new(),
+            ws_order: Vec::new(),
+            title,
+            media,
+            media_icon,
+            media_label,
+            clock_date,
+            clock_time,
+            badges,
+            rec,
+            rec_label,
+            privacy,
+            privacy_mic,
+            privacy_cam,
+            privacy_scr,
+            caffeine,
+            night_light,
+            drives,
+            drives_label,
+            pen,
+            pen_label,
+            tray_box,
+            notifications,
+            bell,
+            count,
+            controls,
+            volume,
+            volume_icon,
+            brightness,
+            network,
+            network_icon,
+            bluetooth,
+            bluetooth_icon,
+            battery,
+            battery_icon,
+            battery_label,
+        }
+    }
+}
+
+struct Widgets {
+    primary: BarSurface,
+    /// Additional bars created automatically for secondary connected monitors.
+    extras: Vec<BarSurface>,
+}
+
+impl Widgets {
+    fn all_surfaces_mut(&mut self) -> impl Iterator<Item = &mut BarSurface> {
+        std::iter::once(&mut self.primary).chain(self.extras.iter_mut())
+    }
+
+    fn all_surfaces(&self) -> impl Iterator<Item = &BarSurface> {
+        std::iter::once(&self.primary).chain(self.extras.iter())
+    }
+}
+
+impl Component for Bar {
+    type CommandOutput = ();
+    type Input = Msg;
+    type Output = ();
+    type Init = ();
+    type Root = gtk::Window;
+    type Widgets = Widgets;
+
+    fn init_root() -> Self::Root {
+        gtk::Window::builder().css_classes(["cosmos-bar"]).build()
+    }
+
+    fn init(_: (), window: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
+        let display = gdk::Display::default();
+        let monitors = connected_monitors();
+        let primary_monitor = monitors.first().cloned();
+
+        if let Some(display) = &display {
+            let list = display.monitors();
+            let s = sender.input_sender().clone();
+            list.connect_items_changed(move |_, _, _, _| s.emit(Msg::MonitorsChanged));
+            // Keep the ListModel alive so the signal keeps firing on monitor hotplug.
+            std::mem::forget(list);
+        }
+
         style::load();
 
-        // Start background watchers and the system tray host.
+        let primary = BarSurface::build(window, primary_monitor, &sender);
+        let mut extras = Vec::new();
+        for mon in monitors.into_iter().skip(1) {
+            let win = gtk::Window::builder().css_classes(["cosmos-bar"]).build();
+            let surface = BarSurface::build(win, Some(mon), &sender);
+            surface.window.present();
+            extras.push(surface);
+        }
+
+        // Start background watchers and mount the system tray host on the primary bar.
         niri::follow(sender.input_sender().clone(), Msg::Niri);
         notifications::follow(sender.input_sender().clone(), |count, dnd| {
             Msg::Notifications { count, dnd }
         });
         status::follow(sender.input_sender().clone(), Msg::Status);
         activity::follow(sender.input_sender().clone(), Msg::Activity);
-        tray::mount(&tray_box);
+        tray::mount(&primary.tray_box);
 
         let tick = sender.input_sender().clone();
         glib::timeout_add_local(Duration::from_secs(1), move || {
@@ -440,10 +527,6 @@ impl Component for Bar {
         });
         register_action(RECORD_STOP_ACTION, &sender, || Msg::RecordStop);
 
-        let output = monitor
-            .as_ref()
-            .and_then(|m| m.connector())
-            .map(|c| c.to_string());
         let night_light_mgr = NightLight::restore();
         let recorder = Recorder::new(sender.input_sender().clone(), Msg::Rec);
         let qs =
@@ -457,8 +540,6 @@ impl Component for Bar {
                 });
 
         let mut model = Bar {
-            monitor,
-            output,
             niri: NiriView::default(),
             date: String::new(),
             time: String::new(),
@@ -473,49 +554,15 @@ impl Component for Bar {
             qs,
             power: PowerMenu::builder().launch(()).detach(),
         };
-        let widgets = Widgets {
-            start,
-            workspaces,
-            ws_buttons: HashMap::new(),
-            ws_order: Vec::new(),
-            title,
-            media,
-            media_icon,
-            media_label,
-            clock_date,
-            clock_time,
-            badges,
-            rec,
-            rec_label,
-            privacy,
-            privacy_mic,
-            privacy_cam,
-            privacy_scr,
-            caffeine,
-            night_light,
-            drives,
-            drives_label,
-            pen,
-            pen_label,
-            notifications,
-            bell,
-            count,
-            controls,
-            volume,
-            volume_icon,
-            brightness,
-            network,
-            network_icon,
-            bluetooth,
-            bluetooth_icon,
-            battery,
-            battery_icon,
-            battery_label,
-        };
-        model.draw_clock(&widgets);
+        let mut widgets = Widgets { primary, extras };
+        model.draw_clock(&widgets, true);
         model.draw_badges(&widgets);
+        model.draw_notifications(&widgets);
+        model.draw_status(&widgets);
+        model.draw_media(&widgets);
+        model.draw_niri(&mut widgets);
         model.sync_qs();
-        window.present();
+        widgets.primary.window.present();
         ComponentParts { model, widgets }
     }
 
@@ -523,8 +570,8 @@ impl Component for Bar {
         &mut self,
         widgets: &mut Widgets,
         msg: Msg,
-        _: ComponentSender<Self>,
-        window: &Self::Root,
+        sender: ComponentSender<Self>,
+        _: &Self::Root,
     ) {
         match msg {
             Msg::Niri(view) => {
@@ -552,12 +599,8 @@ impl Component for Bar {
                 self.draw_badges(widgets);
                 self.sync_qs();
             }
-            Msg::Tick => self.draw_clock(widgets),
-            Msg::MonitorsChanged => {
-                if self.sync_monitor(window) {
-                    self.draw_niri(widgets);
-                }
-            }
+            Msg::Tick => self.draw_clock(widgets, false),
+            Msg::MonitorsChanged => self.sync_monitors(widgets, &sender),
             Msg::PowerMenu => {
                 self.qs.emit(QuickSettingsMsg::Close);
                 self.power.emit(PowerMsg::Toggle);
@@ -604,133 +647,155 @@ impl Bar {
         });
     }
 
-    /// Re-pins the bar if its monitor disappeared or none was present at startup.
-    fn sync_monitor(&mut self, window: &gtk::Window) -> bool {
-        let Some(display) = gdk::Display::default() else {
-            return false;
-        };
-        let monitors = display.monitors();
-        let still_present = self.monitor.as_ref().is_some_and(|cur| {
-            (0..monitors.n_items())
-                .filter_map(|i| monitors.item(i).and_downcast::<gdk::Monitor>())
-                .any(|m| &m == cur)
-        });
-        let next = if still_present {
-            self.monitor.clone()
+    /// Reconciles bar windows across all connected monitors on hotplug/unplug.
+    fn sync_monitors(&mut self, widgets: &mut Widgets, sender: &ComponentSender<Self>) {
+        let monitors = connected_monitors();
+        let primary_still_present = widgets
+            .primary
+            .monitor
+            .as_ref()
+            .is_some_and(|cur| monitors.iter().any(|m| m == cur));
+        let next_primary = if primary_still_present {
+            widgets.primary.monitor.clone()
         } else {
-            monitors.item(0).and_downcast::<gdk::Monitor>()
+            monitors.first().cloned()
         };
-        let next_output = next
+        let next_output = next_primary
             .as_ref()
             .and_then(|m| m.connector())
             .map(|c| c.to_string());
-        if next == self.monitor && next_output == self.output {
-            return false;
+        if next_primary != widgets.primary.monitor || next_output != widgets.primary.output {
+            widgets.primary.window.set_monitor(next_primary.as_ref());
+            widgets.primary.monitor = next_primary.clone();
+            widgets.primary.output = next_output;
         }
-        window.set_monitor(next.as_ref());
-        self.monitor = next;
-        self.output = next_output;
-        true
+
+        let secondary_monitors: Vec<gdk::Monitor> = monitors
+            .into_iter()
+            .filter(|m| next_primary.as_ref() != Some(m))
+            .collect();
+
+        // Close bars whose monitor disappeared.
+        widgets.extras.retain(|bar| {
+            let keep = bar
+                .monitor
+                .as_ref()
+                .is_some_and(|m| secondary_monitors.iter().any(|s| s == m));
+            if !keep {
+                bar.window.close();
+            }
+            keep
+        });
+
+        // Open bars for newly connected secondary monitors.
+        let mut added = false;
+        for mon in secondary_monitors {
+            let exists = widgets
+                .extras
+                .iter()
+                .any(|bar| bar.monitor.as_ref() == Some(&mon));
+            if !exists {
+                let win = gtk::Window::builder().css_classes(["cosmos-bar"]).build();
+                let surface = BarSurface::build(win, Some(mon), sender);
+                surface.window.present();
+                widgets.extras.push(surface);
+                added = true;
+            }
+        }
+
+        if added {
+            self.draw_clock(widgets, true);
+            self.draw_media(widgets);
+            self.draw_badges(widgets);
+            self.draw_notifications(widgets);
+            self.draw_status(widgets);
+        }
+        self.draw_niri(widgets);
     }
 
     fn draw_niri(&self, widgets: &mut Widgets) {
-        let desired = self.niri.workspaces_on(self.output.as_deref());
-        let desired_ids: Vec<u64> = desired.iter().map(|w| w.id).collect();
-
-        if widgets.ws_order != desired_ids {
-            widgets.ws_buttons.retain(|id, btn| {
-                let keep = desired_ids.contains(id);
-                if !keep {
-                    widgets.workspaces.remove(btn);
-                }
-                keep
-            });
-
-            let mut prev: Option<gtk::Button> = None;
-            for ws in &desired {
-                let id = ws.id;
-                let btn = widgets
-                    .ws_buttons
-                    .entry(id)
-                    .or_insert_with(|| {
-                        let pill = gtk::Button::builder()
-                            .css_classes(["ws"])
-                            .valign(gtk::Align::Center)
-                            .build();
-                        pill.connect_clicked(move |_| niri::focus_workspace(id));
-                        widgets.workspaces.append(&pill);
-                        pill
-                    })
-                    .clone();
-                widgets.workspaces.reorder_child_after(&btn, prev.as_ref());
-                prev = Some(btn);
-            }
-            widgets.ws_order = desired_ids;
-        }
-
-        for ws in desired {
-            if let Some(pill) = widgets.ws_buttons.get(&ws.id) {
-                set_class(pill, "focused", ws.focused);
-                set_class(pill, "active", !ws.focused && ws.active);
-                set_class(pill, "urgent", ws.urgent);
-                set_class(pill, "occupied", ws.occupied);
-                pill.set_tooltip_text(Some(&ws.label));
-            }
-        }
-
         let has_title = !self.niri.title.is_empty();
-        widgets.title.set_label(&self.niri.title);
-        widgets.title.set_visible(has_title);
-        set_class(&widgets.start, "has-title", has_title);
+        for w in widgets.all_surfaces_mut() {
+            let desired = self.niri.workspaces_on(w.output.as_deref());
+            let desired_ids: Vec<u64> = desired.iter().map(|ws| ws.id).collect();
+
+            if w.ws_order != desired_ids {
+                w.ws_buttons.retain(|id, btn| {
+                    let keep = desired_ids.contains(id);
+                    if !keep {
+                        w.workspaces.remove(btn);
+                    }
+                    keep
+                });
+
+                let mut prev: Option<gtk::Button> = None;
+                for ws in &desired {
+                    let id = ws.id;
+                    let btn = w
+                        .ws_buttons
+                        .entry(id)
+                        .or_insert_with(|| {
+                            let pill = gtk::Button::builder()
+                                .css_classes(["ws"])
+                                .valign(gtk::Align::Center)
+                                .build();
+                            pill.connect_clicked(move |_| niri::focus_workspace(id));
+                            w.workspaces.append(&pill);
+                            pill
+                        })
+                        .clone();
+                    w.workspaces.reorder_child_after(&btn, prev.as_ref());
+                    prev = Some(btn);
+                }
+                w.ws_order = desired_ids;
+            }
+
+            for ws in desired {
+                if let Some(pill) = w.ws_buttons.get(&ws.id) {
+                    set_class(pill, "focused", ws.focused);
+                    set_class(pill, "active", !ws.focused && ws.active);
+                    set_class(pill, "urgent", ws.urgent);
+                    set_class(pill, "occupied", ws.occupied);
+                    pill.set_tooltip_text(Some(&ws.label));
+                }
+            }
+
+            w.title.set_label(&self.niri.title);
+            w.title.set_visible(has_title);
+            set_class(&w.start, "has-title", has_title);
+        }
     }
 
-    fn draw_media(&self, w: &Widgets) {
-        match &self.activity.media {
-            Some(m) => {
-                w.media.set_visible(true);
-                w.title.set_max_width_chars(24);
-                w.media_icon
-                    .set_label(if m.playing { "pause" } else { "play_arrow" });
-                let text = m.summary();
-                w.media_label.set_label(&text);
-                w.media.set_tooltip_text(Some(&format!(
-                    "{text}\nClick: media panel · Right-click: play/pause · Scroll: track"
-                )));
-                set_class(&w.media, "playing", m.playing);
-            }
-            None => {
-                w.media.set_visible(false);
-                w.title.set_max_width_chars(36);
+    fn draw_media(&self, widgets: &Widgets) {
+        for w in widgets.all_surfaces() {
+            match &self.activity.media {
+                Some(m) => {
+                    w.media.set_visible(true);
+                    w.title.set_max_width_chars(24);
+                    w.media_icon
+                        .set_label(if m.playing { "pause" } else { "play_arrow" });
+                    let text = m.summary();
+                    w.media_label.set_label(&text);
+                    w.media.set_tooltip_text(Some(&format!(
+                        "{text}\nClick: media panel · Right-click: play/pause · Scroll: track"
+                    )));
+                    set_class(&w.media, "playing", m.playing);
+                }
+                None => {
+                    w.media.set_visible(false);
+                    w.title.set_max_width_chars(36);
+                }
             }
         }
     }
 
-    fn draw_badges(&self, w: &Widgets) {
-        // Screen recorder badge.
-        let rec_on = match self.rec_state {
-            RecState::Recording { elapsed_secs } => {
-                w.rec_label.set_label(&format!(
-                    "{:02}:{:02}",
-                    elapsed_secs / 60,
-                    elapsed_secs % 60
-                ));
-                true
-            }
-            _ => false,
-        };
-        w.rec.set_visible(rec_on);
-
-        // Privacy indicators (mic / camera / screen share).
+    fn draw_badges(&self, widgets: &Widgets) {
         let p = &self.activity.privacy;
         let has_mic = !p.mic.is_empty();
         let has_cam = !p.camera.is_empty();
         let has_scr = !p.screen.is_empty();
         let priv_on = has_mic || has_cam || has_scr;
-        w.privacy.set_visible(priv_on);
-        w.privacy_mic.set_visible(has_mic);
-        w.privacy_cam.set_visible(has_cam);
-        w.privacy_scr.set_visible(has_scr);
-        if priv_on {
+        let priv_tip = if priv_on {
             let mut lines = Vec::new();
             if has_mic {
                 lines.push(format!("Mic: {}", p.mic.join(", ")));
@@ -741,88 +806,97 @@ impl Bar {
             if has_scr {
                 lines.push(format!("Screen: {}", p.screen.join(", ")));
             }
-            w.privacy.set_tooltip_text(Some(&lines.join("\n")));
-        }
+            Some(lines.join("\n"))
+        } else {
+            None
+        };
 
-        // Caffeine & Night Light.
         let caf_on = self.caffeine.is_active();
-        w.caffeine.set_visible(caf_on);
         let nl_on = self.night_light.is_active();
-        w.night_light.set_visible(nl_on);
-
-        // Removable drives.
         let d = &self.activity.drives;
         let drv_on = d.total > 0;
-        w.drives.set_visible(drv_on);
-        if drv_on {
-            w.drives_label.set_visible(d.total > 1);
-            w.drives_label.set_label(&d.total.to_string());
-            set_class(&w.drives, "mounted", d.mounted > 0);
-            let tip = if d.mounted > 0 {
+        let drv_tip = if drv_on {
+            Some(if d.mounted > 0 {
                 format!("Drives ({} mounted): {}", d.mounted, d.names.join(", "))
             } else {
                 format!("Drives: {}", d.names.join(", "))
-            };
-            w.drives.set_tooltip_text(Some(&tip));
-        }
-
-        // Stylus pen battery (2-in-1s like tenjin).
+            })
+        } else {
+            None
+        };
         let pen_on = self.status.pen.is_some();
-        w.pen.set_visible(pen_on);
-        if let Some(pct) = self.status.pen {
-            w.pen_label.set_label(&format!("{pct}%"));
-            set_class(&w.pen, "low", pct <= 15);
-            w.pen
-                .set_tooltip_text(Some(&format!("Stylus {pct}% · click for pen menu")));
-        }
 
-        w.badges
-            .set_visible(rec_on || priv_on || caf_on || nl_on || drv_on || pen_on);
+        for w in widgets.all_surfaces() {
+            let rec_on = match self.rec_state {
+                RecState::Recording { elapsed_secs } => {
+                    w.rec_label.set_label(&format!(
+                        "{:02}:{:02}",
+                        elapsed_secs / 60,
+                        elapsed_secs % 60
+                    ));
+                    true
+                }
+                _ => false,
+            };
+            w.rec.set_visible(rec_on);
+
+            w.privacy.set_visible(priv_on);
+            w.privacy_mic.set_visible(has_mic);
+            w.privacy_cam.set_visible(has_cam);
+            w.privacy_scr.set_visible(has_scr);
+            if let Some(tip) = &priv_tip {
+                w.privacy.set_tooltip_text(Some(tip));
+            }
+
+            w.caffeine.set_visible(caf_on);
+            w.night_light.set_visible(nl_on);
+
+            w.drives.set_visible(drv_on);
+            if drv_on {
+                w.drives_label.set_visible(d.total > 1);
+                w.drives_label.set_label(&d.total.to_string());
+                set_class(&w.drives, "mounted", d.mounted > 0);
+                if let Some(tip) = &drv_tip {
+                    w.drives.set_tooltip_text(Some(tip));
+                }
+            }
+
+            w.pen.set_visible(pen_on);
+            if let Some(pct) = self.status.pen {
+                w.pen_label.set_label(&format!("{pct}%"));
+                set_class(&w.pen, "low", pct <= 15);
+                w.pen
+                    .set_tooltip_text(Some(&format!("Stylus {pct}% · click for pen menu")));
+            }
+
+            w.badges
+                .set_visible(rec_on || priv_on || caf_on || nl_on || drv_on || pen_on);
+        }
     }
 
     fn draw_notifications(&self, widgets: &Widgets) {
-        widgets.bell.set_label(if self.dnd {
+        let bell_icon = if self.dnd {
             "notifications_off"
         } else {
             "notifications"
-        });
-        widgets.count.set_label(&self.count.to_string());
-        widgets.count.set_visible(self.count > 0);
-        set_class(
-            &widgets.notifications,
-            "has-unread",
-            self.count > 0 && !self.dnd,
-        );
-        set_class(&widgets.notifications, "dnd", self.dnd);
+        };
+        let count_str = self.count.to_string();
+        for w in widgets.all_surfaces() {
+            w.bell.set_label(bell_icon);
+            w.count.set_label(&count_str);
+            w.count.set_visible(self.count > 0);
+            set_class(&w.notifications, "has-unread", self.count > 0 && !self.dnd);
+            set_class(&w.notifications, "dnd", self.dnd);
+        }
     }
 
-    fn draw_status(&self, w: &Widgets) {
+    fn draw_status(&self, widgets: &Widgets) {
         let s = &self.status;
+        let any_control = s.volume.is_some()
+            || s.brightness.is_some()
+            || s.network != Network::Missing
+            || s.bluetooth != Bluetooth::Missing;
 
-        w.volume.set_visible(s.volume.is_some());
-        if let Some(v) = s.volume {
-            let icon = match (s.muted, v) {
-                (true, _) => "volume_off",
-                (_, 0) => "volume_mute",
-                (_, ..=45) => "volume_down",
-                _ => "volume_up",
-            };
-            w.volume_icon.set_label(icon);
-            set_class(&w.volume, "muted", s.muted || v == 0);
-            w.volume.set_tooltip_text(Some(&if s.muted {
-                format!("Volume {v}% (muted)")
-            } else {
-                format!("Volume {v}%")
-            }));
-        }
-
-        w.brightness.set_visible(s.brightness.is_some());
-        if let Some(b) = s.brightness {
-            w.brightness
-                .set_tooltip_text(Some(&format!("Brightness {b}%")));
-        }
-
-        w.network.set_visible(s.network != Network::Missing);
         let (net_icon, net_tip, net_off, net_on) = match &s.network {
             Network::Missing => ("wifi_off", String::new(), false, false),
             Network::Disconnected => ("wifi_off", "Disconnected".into(), true, false),
@@ -838,13 +912,8 @@ impl Bar {
                 (icon, format!("{ssid} · {strength}%"), false, true)
             }
         };
-        w.network_icon.set_label(net_icon);
-        w.network.set_tooltip_text(Some(&net_tip));
-        set_class(&w.network, "muted", net_off);
-        set_class(&w.network, "on", net_on);
 
-        w.bluetooth.set_visible(s.bluetooth != Bluetooth::Missing);
-        let (icon, tip) = match &s.bluetooth {
+        let (bt_icon, bt_tip) = match &s.bluetooth {
             Bluetooth::Off => ("bluetooth_disabled", "Bluetooth off".to_string()),
             Bluetooth::Connected(names) if names.len() == 1 => {
                 ("bluetooth_connected", format!("Bluetooth · {}", names[0]))
@@ -855,71 +924,113 @@ impl Bar {
             ),
             _ => ("bluetooth", "Bluetooth on".to_string()),
         };
-        w.bluetooth_icon.set_label(icon);
-        w.bluetooth.set_tooltip_text(Some(&tip));
-        set_class(
-            &w.bluetooth,
-            "on",
-            matches!(s.bluetooth, Bluetooth::Connected(_)),
-        );
 
-        // Unified Quick Settings cluster: visible whenever at least one status indicator exists on this host.
-        let any_control = s.volume.is_some()
-            || s.brightness.is_some()
-            || s.network != Network::Missing
-            || s.bluetooth != Bluetooth::Missing;
-        w.controls.set_visible(any_control);
+        for w in widgets.all_surfaces() {
+            w.volume.set_visible(s.volume.is_some());
+            if let Some(v) = s.volume {
+                let icon = match (s.muted, v) {
+                    (true, _) => "volume_off",
+                    (_, 0) => "volume_mute",
+                    (_, ..=45) => "volume_down",
+                    _ => "volume_up",
+                };
+                w.volume_icon.set_label(icon);
+                set_class(&w.volume, "muted", s.muted || v == 0);
+                w.volume.set_tooltip_text(Some(&if s.muted {
+                    format!("Volume {v}% (muted)")
+                } else {
+                    format!("Volume {v}%")
+                }));
+            }
 
-        w.battery.set_visible(s.battery.is_some());
-        if let Some(b) = &s.battery {
-            let icon = if b.full {
-                "battery_full"
-            } else if b.charging {
-                "battery_charging_full"
-            } else {
-                match b.percent {
-                    0..=15 => "battery_alert",
-                    16..=28 => "battery_1_bar",
-                    29..=42 => "battery_2_bar",
-                    43..=57 => "battery_3_bar",
-                    58..=72 => "battery_4_bar",
-                    73..=86 => "battery_5_bar",
-                    87..=96 => "battery_6_bar",
-                    _ => "battery_full",
-                }
-            };
-            w.battery_icon.set_label(icon);
-            w.battery_label.set_label(&format!("{}%", b.percent));
-            let tip = match (
-                b.full,
-                b.charging,
-                b.time_remaining.and_then(status::format_duration),
-            ) {
-                (true, _, _) => format!("Battery {}% · full", b.percent),
-                (_, true, Some(d)) => format!("Charging · {}% · full in {d}", b.percent),
-                (_, true, None) => format!("Charging · {}%", b.percent),
-                (_, false, Some(d)) => format!("Battery {}% · {d} left", b.percent),
-                (_, false, None) => format!("Battery {}%", b.percent),
-            };
-            w.battery.set_tooltip_text(Some(&tip));
-            set_class(&w.battery, "charging", b.charging || b.full);
-            set_class(&w.battery, "low", b.percent <= 15 && !b.charging);
+            w.brightness.set_visible(s.brightness.is_some());
+            if let Some(b) = s.brightness {
+                w.brightness
+                    .set_tooltip_text(Some(&format!("Brightness {b}%")));
+            }
+
+            w.network.set_visible(s.network != Network::Missing);
+            w.network_icon.set_label(net_icon);
+            w.network.set_tooltip_text(Some(&net_tip));
+            set_class(&w.network, "muted", net_off);
+            set_class(&w.network, "on", net_on);
+
+            w.bluetooth.set_visible(s.bluetooth != Bluetooth::Missing);
+            w.bluetooth_icon.set_label(bt_icon);
+            w.bluetooth.set_tooltip_text(Some(&bt_tip));
+            set_class(
+                &w.bluetooth,
+                "on",
+                matches!(s.bluetooth, Bluetooth::Connected(_)),
+            );
+
+            w.controls.set_visible(any_control);
+
+            w.battery.set_visible(s.battery.is_some());
+            if let Some(b) = &s.battery {
+                let icon = if b.full {
+                    "battery_full"
+                } else if b.charging {
+                    "battery_charging_full"
+                } else {
+                    match b.percent {
+                        0..=15 => "battery_alert",
+                        16..=28 => "battery_1_bar",
+                        29..=42 => "battery_2_bar",
+                        43..=57 => "battery_3_bar",
+                        58..=72 => "battery_4_bar",
+                        73..=86 => "battery_5_bar",
+                        87..=96 => "battery_6_bar",
+                        _ => "battery_full",
+                    }
+                };
+                w.battery_icon.set_label(icon);
+                w.battery_label.set_label(&format!("{}%", b.percent));
+                let tip = match (
+                    b.full,
+                    b.charging,
+                    b.time_remaining.and_then(status::format_duration),
+                ) {
+                    (true, _, _) => format!("Battery {}% · full", b.percent),
+                    (_, true, Some(d)) => format!("Charging · {}% · full in {d}", b.percent),
+                    (_, true, None) => format!("Charging · {}%", b.percent),
+                    (_, false, Some(d)) => format!("Battery {}% · {d} left", b.percent),
+                    (_, false, None) => format!("Battery {}%", b.percent),
+                };
+                w.battery.set_tooltip_text(Some(&tip));
+                set_class(&w.battery, "charging", b.charging || b.full);
+                set_class(&w.battery, "low", b.percent <= 15 && !b.charging);
+            }
         }
     }
 
-    fn draw_clock(&mut self, widgets: &Widgets) {
+    fn draw_clock(&mut self, widgets: &Widgets, force: bool) {
         let now = chrono::Local::now();
         let date = now.format("%a %-d %b").to_string();
-        if date != self.date {
-            widgets.clock_date.set_label(&date);
+        if force || date != self.date {
+            for w in widgets.all_surfaces() {
+                w.clock_date.set_label(&date);
+            }
             self.date = date;
         }
         let time = now.format("%H:%M").to_string();
-        if time != self.time {
-            widgets.clock_time.set_label(&time);
+        if force || time != self.time {
+            for w in widgets.all_surfaces() {
+                w.clock_time.set_label(&time);
+            }
             self.time = time;
         }
     }
+}
+
+fn connected_monitors() -> Vec<gdk::Monitor> {
+    let Some(display) = gdk::Display::default() else {
+        return Vec::new();
+    };
+    let list = display.monitors();
+    (0..list.n_items())
+        .filter_map(|i| list.item(i).and_downcast::<gdk::Monitor>())
+        .collect()
 }
 
 fn register_action(name: &str, sender: &ComponentSender<Bar>, make: impl Fn() -> Msg + 'static) {

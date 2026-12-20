@@ -52,14 +52,33 @@ window.cosmos-bar {
   background: transparent;
 }
 
-/* Floating tonal islands over a transparent bar; margins leave room for soft elevation shadows. */
+/* Floating tonal islands over a transparent bar; bottom margin + niri's 8px gap stays close to the 8px top gap. */
 .bar {
-  margin: 8px 12px 10px;
+  margin: 8px 12px 2px;
   min-height: 40px;
   background: transparent;
   color: @on_surface;
   font-family: "Plus Jakarta Sans", "Symbols Nerd Font", sans-serif;
   font-size: 13.5px;
+}
+
+/* Material 3 tooltips instead of Stylix's base16 GTK defaults. */
+tooltip,
+tooltip.background {
+  border-radius: 12px;
+  border: 1px solid alpha(@outline_variant, 0.5);
+  background: @surface_container_highest;
+  color: @on_surface;
+  box-shadow: 0 8px 24px alpha(@scrim, 0.4);
+}
+tooltip > box {
+  padding: 6px 10px;
+}
+tooltip label {
+  color: @on_surface;
+  font-family: "Plus Jakarta Sans", "Symbols Nerd Font", sans-serif;
+  font-size: 12.5px;
+  font-weight: 600;
 }
 
 .start,
@@ -684,7 +703,7 @@ window.cosmos-qs {
   padding: 18px;
   border-radius: 28px;
   border: 1px solid alpha(@outline_variant, 0.45);
-  background: alpha(@surface_container_low, 0.97);
+  background: @surface_container_low;
   color: @on_surface;
   font-family: "Plus Jakarta Sans", "Symbols Nerd Font", sans-serif;
   font-size: 13.5px;

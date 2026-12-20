@@ -194,8 +194,21 @@ in
                   ++ [ "accent" ];
 
                 m3 = name: "{{colors.${name}.dark.hex}}";
+                m3Bare = name: "{{colors.${name}.dark.hex_stripped}}";
                 m3Rgb =
                   name: "{{colors.${name}.dark.red}}, {{colors.${name}.dark.green}}, {{colors.${name}.dark.blue}}";
+                m3LockRoles = [
+                  "surface"
+                  "surface_container_low"
+                  "surface_container"
+                  "on_surface"
+                  "on_surface_variant"
+                  "outline_variant"
+                  "primary"
+                  "secondary"
+                  "tertiary"
+                  "error"
+                ];
 
                 templates = {
                   # The Quickshell bar watches this file and recolours itself.
@@ -401,9 +414,11 @@ in
                       '';
                   };
 
-                  # hyprlock reads this each time it starts.
+                  # hyprlock reads this each time it starts (both base16 and Material 3 roles).
                   "hyprlock.conf" = {
-                    text = lib.concatMapStrings (b: "\$${b} = rgb(${bare b})\n") bases;
+                    text =
+                      lib.concatMapStrings (b: "\$${b} = rgb(${bare b})\n") bases
+                      + lib.concatMapStrings (r: "\$${r} = rgb(${m3Bare r})\n") m3LockRoles;
                   };
 
                   # niri watches included files and reloads them itself.
