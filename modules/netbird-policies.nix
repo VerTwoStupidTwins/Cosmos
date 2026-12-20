@@ -358,7 +358,7 @@ in
         to = [ "CosmosNas" ];
         protocol = "tcp";
         ports = [ "22" ];
-        why = "lugh, nabu, tenjin and brigid push their nightly restic backups to nisaba over SFTP (backup.nix); nisaba never connects back";
+        why = "lugh, nabu, tenjin, brigid and odin push their nightly restic backups to nisaba over SFTP (backup.nix); nisaba never connects back";
       };
       CosmosSitesShared = {
         from = [ "Olympus" ];

@@ -1,7 +1,8 @@
 # modules/hosts/odin/disko.nix
 #
-# odin's one NVMe: LVM inside LUKS, opened by a passphrase at boot. Linux sees no TPM (Intel PTT is likely off in the
-# BIOS), so there's nothing to unlock it with yet; once PTT is on, enrol the TPM as on macuil (README.md). The swap sits
+# odin's one NVMe: LVM inside LUKS, opened by a passphrase at boot. Never by the TPM: odin travels every day, and a TPM
+# that unlocks the disk on its own hands a stolen laptop's data to whoever boots it (PCR 7 only, with Secure Boot off,
+# guards against little more than taking the disk out). The swap sits
 # inside the same LUKS volume as the root, so one unlock opens both and the hibernation image is encrypted. bcachefs
 # can't hold a swapfile, hence the separate logical volume.
 { inputs, ... }:
