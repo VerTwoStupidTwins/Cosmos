@@ -181,15 +181,8 @@ impl Component for Launcher {
         window.set_child(Some(&card));
 
         // Click outside closes.
-        let swallow = gtk::GestureClick::new();
-        swallow.connect_pressed(|g, _, _, _| {
-            g.set_state(gtk::EventSequenceState::Claimed);
-        });
-        card.add_controller(swallow);
-        let outside = gtk::GestureClick::new();
         let s = sender.clone();
-        outside.connect_released(move |_, _, _, _| s.input(LauncherMsg::Close));
-        window.add_controller(outside);
+        crate::on_click_outside(&window, &card, move || s.input(LauncherMsg::Close));
 
         // Capture navigation keys ahead of the Entry.
         let keys = gtk::EventControllerKey::new();

@@ -290,15 +290,15 @@ impl Component for QuickSettings {
             .valign(gtk::Align::Center)
             .visible(false)
             .build();
-        let brt_icon_box = gtk::Box::builder()
+        let brt_icon_box = gtk::CenterBox::builder()
+            .width_request(32)
+            .height_request(32)
             .halign(gtk::Align::Center)
             .valign(gtk::Align::Center)
             .css_classes(["qs-slider-static"])
             .build();
         let brt_glyph = sym("light_mode");
-        brt_glyph.set_hexpand(true);
-        brt_glyph.set_vexpand(true);
-        brt_icon_box.append(&brt_glyph);
+        brt_icon_box.set_center_widget(Some(&brt_glyph));
         let brt_scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 5.0, 100.0, 1.0);
         brt_scale.set_draw_value(false);
         brt_scale.set_hexpand(true);
@@ -502,15 +502,8 @@ impl Component for QuickSettings {
         });
 
         // Click outside the card closes Quick Settings.
-        let swallow = gtk::GestureClick::new();
-        swallow.connect_pressed(|g, _, _, _| {
-            g.set_state(gtk::EventSequenceState::Claimed);
-        });
-        card.add_controller(swallow);
-        let outside = gtk::GestureClick::new();
         let s = sender.clone();
-        outside.connect_released(move |_, _, _, _| s.input(QuickSettingsMsg::Close));
-        window.add_controller(outside);
+        crate::on_click_outside(&window, &card, move || s.input(QuickSettingsMsg::Close));
 
         // Esc closes the panel (or cancels password prompt if open).
         let keys = gtk::EventControllerKey::new();

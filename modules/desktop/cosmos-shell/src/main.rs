@@ -1398,6 +1398,23 @@ fn set_class(widget: &impl IsA<gtk::Widget>, class: &str, on: bool) {
     }
 }
 
+/// Calls `on_outside` when the user presses outside `card` on a full-screen overlay `window`,
+/// without stealing or cancelling button/slider events inside `card`.
+pub fn on_click_outside(window: &gtk::Window, card: &gtk::Box, on_outside: impl Fn() + 'static) {
+    let click = gtk::GestureClick::new();
+    let win_ref = window.clone();
+    let card_ref = card.clone();
+    click.connect_pressed(move |_, _, x, y| {
+        let inside = card_ref
+            .compute_bounds(&win_ref)
+            .is_some_and(|b| b.contains_point(&gtk::graphene::Point::new(x as f32, y as f32)));
+        if !inside {
+            on_outside();
+        }
+    });
+    window.add_controller(click);
+}
+
 fn on_right_click(widget: &impl IsA<gtk::Widget>, run: fn()) {
     on_right_click_cb(widget, run);
 }

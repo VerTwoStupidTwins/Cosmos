@@ -240,6 +240,15 @@
             cosmosShell
           ];
 
+          # networkmanagerapplet ships nm-connection-editor (used as Quick Settings' GUI fallback) along with an
+          # XDG autostart entry for nm-applet; mask the autostart so nm-applet doesn't add a duplicate Wi-Fi tray icon.
+          xdg.configFile."autostart/nm-applet.desktop".text = ''
+            [Desktop Entry]
+            Type=Application
+            Name=Network
+            Hidden=true
+          '';
+
           # The bar, on the first screen. Restarted when its build changes.
           systemd.user.services.cosmos-shell = {
             Unit = {

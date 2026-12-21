@@ -224,16 +224,9 @@ impl SimpleComponent for PowerMenu {
         card.append(&hint);
         window.set_child(Some(&card));
 
-        // A click outside the card closes. The card swallows its own clicks, so only the dimmed part reaches this.
-        let swallow = gtk::GestureClick::new();
-        swallow.connect_pressed(|g, _, _, _| {
-            g.set_state(gtk::EventSequenceState::Claimed);
-        });
-        card.add_controller(swallow);
-        let outside = gtk::GestureClick::new();
+        // A click outside the card closes.
         let s = sender.clone();
-        outside.connect_released(move |_, _, _, _| s.input(PowerMsg::Close));
-        window.add_controller(outside);
+        crate::on_click_outside(&window, &card, move || s.input(PowerMsg::Close));
 
         // In the capture phase, ahead of GTK's own Tab and arrow navigation.
         let keys = gtk::EventControllerKey::new();

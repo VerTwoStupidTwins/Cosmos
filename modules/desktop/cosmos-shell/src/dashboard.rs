@@ -385,6 +385,7 @@ impl Component for Dashboard {
         let lab_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(10)
+            .width_request(896)
             .build();
         let lab_empty = gtk::Label::builder()
             .label("Checking homelab…")
@@ -414,16 +415,9 @@ impl Component for Dashboard {
         card.append(&stack);
         window.set_child(Some(&card));
 
-        // Click outside closes.
-        let swallow = gtk::GestureClick::new();
-        swallow.connect_pressed(|g, _, _, _| {
-            g.set_state(gtk::EventSequenceState::Claimed);
-        });
-        card.add_controller(swallow);
-        let outside = gtk::GestureClick::new();
+        // Click outside closes without interfering with buttons inside the card.
         let s = sender.clone();
-        outside.connect_released(move |_, _, _, _| s.input(DashboardMsg::Close));
-        window.add_controller(outside);
+        crate::on_click_outside(&window, &card, move || s.input(DashboardMsg::Close));
 
         // Keyboard shortcuts while open: Esc closes, Tab/1/2 switches tabs, R refreshes Homelab.
         let keys = gtk::EventControllerKey::new();
