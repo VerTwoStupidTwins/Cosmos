@@ -171,33 +171,47 @@
               pkgs.gtk4-layer-shell
             ];
             preFixup = ''
-              gappsWrapperArgs+=(--prefix PATH : ${
-                lib.makeBinPath [
-                  config.services.swaync.package
-                  config.programs.quickshell.package
-                  config.programs.kitty.package
-                  config.services.cliphist.package
-                  config.cosmos.wallpaper
-                  osConfig.programs.niri.package
-                  osConfig.systemd.package
-                  pkgs.swayosd
-                  pkgs.brightnessctl
-                  pkgs.wireplumber
-                  pkgs.pulseaudio # pactl subscribe and JSON device/stream snapshots
-                  pkgs.pipewire # pw-mon and pw-dump for privacy capture indicators
-                  pkgs.networkmanager # nmcli for Wi-Fi scan and connect
-                  pkgs.pwvucontrol # full audio mixer fallback
-                  pkgs.overskride # full Bluetooth GUI fallback
-                  pkgs.networkmanagerapplet # nm-connection-editor fallback
-                  pkgs.gammastep
-                  pkgs.wf-recorder
-                  pkgs.slurp
-                  pkgs.ffmpeg
-                  pkgs.libnotify
-                  pkgs.wl-clipboard
-                  pkgs.xdg-utils
-                ]
-              })
+              gappsWrapperArgs+=(
+                --set COSMOS_CONVERTIBLE ${if convertible then "1" else "0"}
+                --set COSMOS_SANS_FONT ${lib.escapeShellArg sans}
+                --prefix PATH : ${
+                  lib.makeBinPath (
+                    [
+                      config.services.swaync.package
+                      config.programs.quickshell.package
+                      config.programs.kitty.package
+                      config.services.cliphist.package
+                      config.cosmos.wallpaper
+                      osConfig.programs.niri.package
+                      osConfig.systemd.package
+                      pkgs.coreutils
+                      pkgs.swayosd
+                      pkgs.brightnessctl
+                      pkgs.wireplumber
+                      pkgs.pulseaudio # pactl subscribe and JSON device/stream snapshots
+                      pkgs.pipewire # pw-mon and pw-dump for privacy capture indicators
+                      pkgs.networkmanager # nmcli for Wi-Fi scan and connect
+                      pkgs.pwvucontrol # full audio mixer fallback
+                      pkgs.overskride # full Bluetooth GUI fallback
+                      pkgs.networkmanagerapplet # nm-connection-editor fallback
+                      pkgs.gammastep
+                      pkgs.wf-recorder
+                      pkgs.slurp
+                      pkgs.grim
+                      pkgs.satty
+                      pkgs.ffmpeg
+                      pkgs.libnotify
+                      pkgs.wl-clipboard
+                      pkgs.xdg-utils
+                    ]
+                    ++ lib.optionals convertible [
+                      pkgs.evtest
+                      pkgs.iio-niri
+                      pkgs.wvkbd
+                    ]
+                  )
+                }
+              )
             '';
             meta.mainProgram = "cosmos-shell";
           };
@@ -517,6 +531,11 @@
                 before_sleep_cmd = "loginctl lock-session";
               };
               listener = [
+                {
+                  timeout = 60;
+                  on-timeout = "${lib.getExe cosmosShell} kbdlight idle-on";
+                  on-resume = "${lib.getExe cosmosShell} kbdlight idle-off";
+                }
                 {
                   timeout = 300;
                   on-timeout = "loginctl lock-session";

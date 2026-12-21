@@ -14,14 +14,18 @@
 mod activity;
 mod backends;
 mod clipboard;
+mod kbdlight;
 mod launcher;
 mod niri;
 mod notifications;
+mod pen;
 mod power;
 mod quick_settings;
 mod recorder;
+mod screenshots;
 mod status;
 mod style;
+mod tablet;
 mod toggles;
 mod tray;
 mod wallpaper;
@@ -36,22 +40,34 @@ use relm4::{Component, ComponentController, ComponentParts, ComponentSender, Con
 
 use crate::activity::{Activity, ActivityUpdate};
 use crate::clipboard::{Clipboard, ClipboardMsg};
+use crate::kbdlight::{KbdLight, KbdLightAction};
 use crate::launcher::{Launcher, LauncherMsg};
-use crate::niri::NiriView;
+use crate::niri::{NiriEvent, NiriView};
+use crate::pen::{PenMenu, PenMsg, PenOutput};
 use crate::power::{PowerMenu, PowerMsg};
 use crate::quick_settings::{Page as QsPage, QuickSettings, QuickSettingsMsg, QuickSettingsOutput};
 use crate::recorder::{Mode as RecMode, RecState, Recorder};
 use crate::status::{Bluetooth, Network, Status, StatusUpdate};
+use crate::tablet::{TabletAction, TabletManager};
 use crate::toggles::{Caffeine, NightLight};
 use crate::wallpaper::{WallpaperMsg, WallpaperPicker};
 
 #[derive(Debug)]
 enum Msg {
-    Niri(NiriView),
+    Niri(NiriEvent),
     Notifications { count: u32, dnd: bool },
     Status(StatusUpdate),
     Activity(ActivityUpdate),
     Rec(RecState),
+    KbdLightInit(u8),
+    KbdLight(KbdLightAction),
+    TabletSwitch(bool),
+    Tablet(TabletAction),
+    PenGarage(bool),
+    PenMenu,
+    PenNote,
+    PenVisible(bool),
+    ThemeChanged,
     Tick,
     MonitorsChanged,
     PowerMenu,
@@ -80,6 +96,9 @@ struct Bar {
     caffeine: Caffeine,
     night_light: NightLight,
     recorder: Recorder,
+    kbdlight: KbdLight,
+    tablet: TabletManager,
+    pen: Controller<PenMenu>,
     qs: Controller<QuickSettings>,
     power: Controller<PowerMenu>,
     launcher: Controller<Launcher>,
@@ -117,6 +136,9 @@ struct BarSurface {
     drives_label: gtk::Label,
     pen: gtk::Button,
     pen_label: gtk::Label,
+    tablet_rot: gtk::Button,
+    tablet_rot_icon: gtk::Label,
+    tablet_kbd: gtk::Button,
     tray_box: gtk::Box,
     notifications: gtk::Button,
     bell: gtk::Label,
@@ -306,9 +328,21 @@ impl BarSurface {
         pen_box.append(&pen_icon);
         pen_box.append(&pen_label);
         pen.set_child(Some(&pen_box));
-        pen.connect_clicked(|_| {
-            spawn_detached(&["qs", "-c", "bar", "ipc", "call", "pen", "menu"]);
-        });
+        let s = sender.clone();
+        pen.connect_clicked(move |_| s.input(Msg::PenMenu));
+
+        let (tablet_rot, tablet_rot_icon) =
+            ctrl_button("screen_rotation", &["badge", "tablet-ctrl"]);
+        tablet_rot.set_visible(false);
+        tablet_rot.set_tooltip_text(Some("Auto-rotate · click to lock rotation"));
+        let s = sender.clone();
+        tablet_rot.connect_clicked(move |_| s.input(Msg::Tablet(TabletAction::RotationLock)));
+
+        let (tablet_kbd, _) = ctrl_button("keyboard", &["badge", "tablet-ctrl"]);
+        tablet_kbd.set_visible(false);
+        tablet_kbd.set_tooltip_text(Some("Toggle on-screen keyboard"));
+        let s = sender.clone();
+        tablet_kbd.connect_clicked(move |_| s.input(Msg::Tablet(TabletAction::Keyboard)));
 
         badges.append(&rec);
         badges.append(&privacy);
@@ -316,6 +350,8 @@ impl BarSurface {
         badges.append(&night_light);
         badges.append(&drives);
         badges.append(&pen);
+        badges.append(&tablet_rot);
+        badges.append(&tablet_kbd);
 
         let tray_box = gtk::Box::builder()
             .spacing(4)
@@ -431,6 +467,9 @@ impl BarSurface {
             drives_label,
             pen,
             pen_label,
+            tablet_rot,
+            tablet_rot_icon,
+            tablet_kbd,
             tray_box,
             notifications,
             bell,
@@ -491,7 +530,8 @@ impl Component for Bar {
             std::mem::forget(list);
         }
 
-        style::load();
+        let s = sender.input_sender().clone();
+        style::load(move || s.emit(Msg::ThemeChanged));
 
         let primary = BarSurface::build(window, primary_monitor, &sender);
         let mut extras = Vec::new();
@@ -509,6 +549,9 @@ impl Component for Bar {
         });
         status::follow(sender.input_sender().clone(), Msg::Status);
         activity::follow(sender.input_sender().clone(), Msg::Activity);
+        KbdLight::probe(sender.input_sender().clone(), Msg::KbdLightInit);
+        TabletManager::follow(sender.input_sender().clone(), Msg::TabletSwitch);
+        PenMenu::watch_garage(sender.input_sender().clone(), Msg::PenGarage);
         tray::mount(&primary.tray_box);
 
         let tick = sender.input_sender().clone();
@@ -541,9 +584,38 @@ impl Component for Bar {
             Msg::RecordToggle(RecMode::Screen)
         });
         register_action(RECORD_STOP_ACTION, &sender, || Msg::RecordStop);
+        register_action(KBDLIGHT_UP_ACTION, &sender, || {
+            Msg::KbdLight(KbdLightAction::Up)
+        });
+        register_action(KBDLIGHT_DOWN_ACTION, &sender, || {
+            Msg::KbdLight(KbdLightAction::Down)
+        });
+        register_action(KBDLIGHT_IDLE_ON_ACTION, &sender, || {
+            Msg::KbdLight(KbdLightAction::IdleOn)
+        });
+        register_action(KBDLIGHT_IDLE_OFF_ACTION, &sender, || {
+            Msg::KbdLight(KbdLightAction::IdleOff)
+        });
+        register_action(PEN_MENU_ACTION, &sender, || Msg::PenMenu);
+        register_action(PEN_NOTE_ACTION, &sender, || Msg::PenNote);
+        register_action(TABLET_TOGGLE_ACTION, &sender, || {
+            Msg::Tablet(TabletAction::Toggle)
+        });
+        register_action(TABLET_ROTATION_ACTION, &sender, || {
+            Msg::Tablet(TabletAction::RotationLock)
+        });
+        register_action(TABLET_KEYBOARD_ACTION, &sender, || {
+            Msg::Tablet(TabletAction::Keyboard)
+        });
 
         let night_light_mgr = NightLight::restore();
         let recorder = Recorder::new(sender.input_sender().clone(), Msg::Rec);
+        let tablet = TabletManager::new(sender.input_sender().clone(), Msg::Tablet);
+        let pen = PenMenu::builder()
+            .launch(())
+            .forward(sender.input_sender(), |out| match out {
+                PenOutput::VisibleChanged(open) => Msg::PenVisible(open),
+            });
         let qs =
             QuickSettings::builder()
                 .launch(())
@@ -566,6 +638,9 @@ impl Component for Bar {
             caffeine: Caffeine::default(),
             night_light: night_light_mgr,
             recorder,
+            kbdlight: KbdLight::default(),
+            tablet,
+            pen,
             qs,
             power: PowerMenu::builder().launch(()).detach(),
             launcher: Launcher::builder().launch(()).detach(),
@@ -592,10 +667,11 @@ impl Component for Bar {
         _: &Self::Root,
     ) {
         match msg {
-            Msg::Niri(view) => {
+            Msg::Niri(NiriEvent::View(view)) => {
                 self.niri = view;
                 self.draw_niri(widgets);
             }
+            Msg::Niri(NiriEvent::Screenshot(path)) => screenshots::announce(path),
             Msg::Notifications { count, dnd } => {
                 (self.count, self.dnd) = (count, dnd);
                 self.draw_notifications(widgets);
@@ -605,6 +681,7 @@ impl Component for Bar {
                 self.status.apply(update);
                 self.draw_status(widgets);
                 self.draw_badges(widgets);
+                self.pen.emit(PenMsg::SetBattery(self.status.pen));
                 self.sync_qs();
             }
             Msg::Activity(update) => {
@@ -617,6 +694,25 @@ impl Component for Bar {
                 self.draw_badges(widgets);
                 self.sync_qs();
             }
+            Msg::KbdLightInit(level) => self.kbdlight.set_available(level),
+            Msg::KbdLight(action) => self.kbdlight.handle(action),
+            Msg::TabletSwitch(active) => {
+                if self.tablet.set_active(active) {
+                    self.kbdlight.set_tablet(active);
+                    self.draw_badges(widgets);
+                }
+            }
+            Msg::Tablet(action) => {
+                if self.tablet.handle(action) {
+                    self.kbdlight.set_tablet(self.tablet.is_active());
+                    self.draw_badges(widgets);
+                }
+            }
+            Msg::PenGarage(out) => self.pen.emit(PenMsg::GarageChanged(out)),
+            Msg::PenMenu => self.pen.emit(PenMsg::Toggle),
+            Msg::PenNote => pen::open_note(),
+            Msg::PenVisible(open) => self.tablet.set_pen_menu_open(open),
+            Msg::ThemeChanged => self.tablet.on_theme_changed(),
             Msg::Tick => self.draw_clock(widgets, false),
             Msg::MonitorsChanged => self.sync_monitors(widgets, &sender),
             Msg::PowerMenu => {
@@ -624,6 +720,7 @@ impl Component for Bar {
                 self.launcher.emit(LauncherMsg::Close);
                 self.wallpaper.emit(WallpaperMsg::Close);
                 self.clipboard.emit(ClipboardMsg::Close);
+                self.pen.emit(PenMsg::Close);
                 self.power.emit(PowerMsg::Toggle);
             }
             Msg::QuickSettings(page) => {
@@ -631,6 +728,7 @@ impl Component for Bar {
                 self.launcher.emit(LauncherMsg::Close);
                 self.wallpaper.emit(WallpaperMsg::Close);
                 self.clipboard.emit(ClipboardMsg::Close);
+                self.pen.emit(PenMsg::Close);
                 self.qs.emit(QuickSettingsMsg::TogglePage(page));
             }
             Msg::Launcher => {
@@ -638,6 +736,7 @@ impl Component for Bar {
                 self.qs.emit(QuickSettingsMsg::Close);
                 self.wallpaper.emit(WallpaperMsg::Close);
                 self.clipboard.emit(ClipboardMsg::Close);
+                self.pen.emit(PenMsg::Close);
                 self.launcher.emit(LauncherMsg::Toggle);
             }
             Msg::Wallpaper => {
@@ -645,6 +744,7 @@ impl Component for Bar {
                 self.qs.emit(QuickSettingsMsg::Close);
                 self.launcher.emit(LauncherMsg::Close);
                 self.clipboard.emit(ClipboardMsg::Close);
+                self.pen.emit(PenMsg::Close);
                 self.wallpaper.emit(WallpaperMsg::Toggle);
             }
             Msg::Clipboard => {
@@ -652,6 +752,7 @@ impl Component for Bar {
                 self.qs.emit(QuickSettingsMsg::Close);
                 self.launcher.emit(LauncherMsg::Close);
                 self.wallpaper.emit(WallpaperMsg::Close);
+                self.pen.emit(PenMsg::Close);
                 self.clipboard.emit(ClipboardMsg::Toggle);
             }
             Msg::ToggleCaffeine => {
@@ -914,8 +1015,27 @@ impl Bar {
                     .set_tooltip_text(Some(&format!("Stylus {pct}% · click for pen menu")));
             }
 
+            let tab_on = self.tablet.is_active();
+            let rot_locked = self.tablet.is_rotation_locked();
+            set_class(&w.window, "tablet", tab_on);
+            w.tablet_rot.set_visible(tab_on);
+            w.tablet_kbd.set_visible(tab_on);
+            if tab_on {
+                w.tablet_rot_icon.set_label(if rot_locked {
+                    "screen_lock_rotation"
+                } else {
+                    "screen_rotation"
+                });
+                set_class(&w.tablet_rot, "locked", rot_locked);
+                w.tablet_rot.set_tooltip_text(Some(if rot_locked {
+                    "Rotation locked · click to unlock"
+                } else {
+                    "Auto-rotate · click to lock rotation"
+                }));
+            }
+
             w.badges
-                .set_visible(rec_on || priv_on || caf_on || nl_on || drv_on || pen_on);
+                .set_visible(rec_on || priv_on || caf_on || nl_on || drv_on || pen_on || tab_on);
         }
     }
 
@@ -1190,6 +1310,15 @@ const NIGHTLIGHT_ACTION: &str = "nightlight";
 const RECORD_REGION_ACTION: &str = "record-region";
 const RECORD_SCREEN_ACTION: &str = "record-screen";
 const RECORD_STOP_ACTION: &str = "record-stop";
+const KBDLIGHT_UP_ACTION: &str = "kbdlight-up";
+const KBDLIGHT_DOWN_ACTION: &str = "kbdlight-down";
+const KBDLIGHT_IDLE_ON_ACTION: &str = "kbdlight-idle-on";
+const KBDLIGHT_IDLE_OFF_ACTION: &str = "kbdlight-idle-off";
+const PEN_MENU_ACTION: &str = "pen-menu";
+const PEN_NOTE_ACTION: &str = "pen-note";
+const TABLET_TOGGLE_ACTION: &str = "tablet-toggle";
+const TABLET_ROTATION_ACTION: &str = "tablet-rotation";
+const TABLET_KEYBOARD_ACTION: &str = "tablet-keyboard";
 
 fn main() {
     let dev = std::env::var_os("COSMOS_SHELL_DEV").is_some();
@@ -1212,9 +1341,18 @@ fn main() {
         ["record", "region"] => remote(RECORD_REGION_ACTION),
         ["record", "screen"] => remote(RECORD_SCREEN_ACTION),
         ["record", "stop"] => remote(RECORD_STOP_ACTION),
+        ["kbdlight", "up"] => remote(KBDLIGHT_UP_ACTION),
+        ["kbdlight", "down"] => remote(KBDLIGHT_DOWN_ACTION),
+        ["kbdlight", "idle-on"] => remote(KBDLIGHT_IDLE_ON_ACTION),
+        ["kbdlight", "idle-off"] => remote(KBDLIGHT_IDLE_OFF_ACTION),
+        ["pen", "menu"] => remote(PEN_MENU_ACTION),
+        ["pen", "note"] => remote(PEN_NOTE_ACTION),
+        ["tablet", "toggle"] => remote(TABLET_TOGGLE_ACTION),
+        ["tablet", "rotation"] => remote(TABLET_ROTATION_ACTION),
+        ["tablet", "keyboard"] => remote(TABLET_KEYBOARD_ACTION),
         other => {
             eprintln!(
-                "unknown command {other:?}; usage: cosmos-shell [--dev | power | launcher | wallpaper | clipboard | settings | audio | network | bluetooth | caffeine | nightlight | record region|screen|stop]"
+                "unknown command {other:?}; usage: cosmos-shell [--dev | power | launcher | wallpaper | clipboard | settings | audio | network | bluetooth | caffeine | nightlight | record region|screen|stop | kbdlight up|down|idle-on|idle-off | pen menu|note | tablet toggle|rotation|keyboard]"
             );
             std::process::exit(2);
         }

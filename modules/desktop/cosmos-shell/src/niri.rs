@@ -6,8 +6,14 @@ use std::time::Duration;
 
 use niri_ipc::socket::Socket;
 use niri_ipc::state::{EventStreamState, EventStreamStatePart};
-use niri_ipc::{Action, Request, WorkspaceReferenceArg};
+use niri_ipc::{Action, Event, Request, WorkspaceReferenceArg};
 use relm4::Sender;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NiriEvent {
+    View(NiriView),
+    Screenshot(String),
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ws {
@@ -71,7 +77,7 @@ impl NiriView {
     }
 }
 
-pub fn follow<M: Send + 'static>(tx: Sender<M>, wrap: fn(NiriView) -> M) {
+pub fn follow<M: Send + 'static>(tx: Sender<M>, wrap: fn(NiriEvent) -> M) {
     thread::spawn(move || {
         loop {
             if let Err(e) = stream(&tx, wrap) {
@@ -82,7 +88,7 @@ pub fn follow<M: Send + 'static>(tx: Sender<M>, wrap: fn(NiriView) -> M) {
     });
 }
 
-fn stream<M>(tx: &Sender<M>, wrap: fn(NiriView) -> M) -> std::io::Result<()> {
+fn stream<M>(tx: &Sender<M>, wrap: fn(NiriEvent) -> M) -> std::io::Result<()> {
     let mut socket = Socket::connect()?;
     socket
         .send(Request::EventStream)?
@@ -91,10 +97,14 @@ fn stream<M>(tx: &Sender<M>, wrap: fn(NiriView) -> M) -> std::io::Result<()> {
     let mut state = EventStreamState::default();
     let mut last: Option<NiriView> = None;
     loop {
-        state.apply(next()?);
+        let ev = next()?;
+        if let Event::ScreenshotCaptured { path: Some(path) } = &ev {
+            tx.emit(wrap(NiriEvent::Screenshot(path.clone())));
+        }
+        state.apply(ev);
         let view = NiriView::from_state(&state);
         if last.as_ref() != Some(&view) {
-            tx.emit(wrap(view.clone()));
+            tx.emit(wrap(NiriEvent::View(view.clone())));
             last = Some(view);
         }
     }

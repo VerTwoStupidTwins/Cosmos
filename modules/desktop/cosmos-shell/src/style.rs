@@ -9,13 +9,14 @@ use relm4::gtk::{self, gdk, gio, glib};
 
 const BUILT_IN: &str = include_str!("style.css");
 
-pub fn load() {
+pub fn load(on_theme_change: impl Fn() + 'static) {
     let state = glib::user_state_dir().join("theme/cosmos-shell.css");
     let local = glib::user_config_dir().join("cosmos-shell/style.css");
     match std::env::var_os("COSMOS_SHELL_STYLE") {
         Some(path) => watch(
             PathBuf::from(path),
             gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            None,
         ),
         None => {
             let provider = gtk::CssProvider::new();
@@ -23,8 +24,12 @@ pub fn load() {
             add(&provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
         }
     }
-    watch(state, gtk::STYLE_PROVIDER_PRIORITY_USER);
-    watch(local, gtk::STYLE_PROVIDER_PRIORITY_USER + 1);
+    watch(
+        state,
+        gtk::STYLE_PROVIDER_PRIORITY_USER,
+        Some(Box::new(on_theme_change)),
+    );
+    watch(local, gtk::STYLE_PROVIDER_PRIORITY_USER + 1, None);
 }
 
 fn add(provider: &gtk::CssProvider, priority: u32) {
@@ -35,7 +40,7 @@ fn add(provider: &gtk::CssProvider, priority: u32) {
 
 /// Loads `path` (nothing if it doesn't exist yet) and again on every change. matugen replaces its files rather
 /// than writing them in place, so the directory is watched, not the file.
-fn watch(path: PathBuf, priority: u32) {
+fn watch(path: PathBuf, priority: u32, on_reload: Option<Box<dyn Fn()>>) {
     let provider = gtk::CssProvider::new();
     provider.connect_parsing_error(|_, section, error| {
         eprintln!("css {}: {error}", section.to_str());
@@ -76,6 +81,9 @@ fn watch(path: PathBuf, priority: u32) {
                 };
                 if hit(Some(file)) || hit(other) {
                     reload();
+                    if let Some(cb) = &on_reload {
+                        cb();
+                    }
                 }
             });
             // The monitor stops when dropped; it lives as long as the bar.

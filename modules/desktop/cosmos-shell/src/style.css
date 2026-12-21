@@ -984,9 +984,11 @@ window.cosmos-qs {
   border: 1px solid alpha(@outline_variant, 0.5);
   background: @surface_container_highest;
   color: @on_surface;
+  outline: none;
 }
 .cosmos-qs .qs-entry:focus-within {
   border-color: @primary;
+  outline: none;
 }
 
 /* ---- Shared M3 Expressive overlays (Launcher, Wallpaper Picker, Clipboard) ----------------------------------- */
@@ -1073,10 +1075,13 @@ window.cosmos-overlay {
   color: @primary;
   font-size: 20px;
 }
-.cosmos-overlay entry.search-entry {
+.cosmos-overlay entry.search-entry,
+.cosmos-overlay entry.search-entry:focus-within {
   background: transparent;
   border: none;
   box-shadow: none;
+  outline: none;
+  outline-width: 0;
   color: @on_surface;
   font-family: "Plus Jakarta Sans", "Symbols Nerd Font", sans-serif;
   font-size: 15px;
@@ -1231,4 +1236,126 @@ window.cosmos-overlay {
   color: @on_tertiary_container;
   font-size: 10.5px;
   font-weight: 700;
+}
+
+/* ---- 2-in-1 Tablet Mode, Edge Swipes, and Stylus Pen Menu ---------------------------------------------------- */
+
+window.cosmos-bar.tablet .start,
+window.cosmos-bar.tablet .clock,
+window.cosmos-bar.tablet .end,
+window.cosmos-bar.tablet .media-island,
+window.cosmos-bar.tablet .badges {
+  min-height: 44px;
+}
+window.cosmos-bar.tablet .pill,
+window.cosmos-bar.tablet .badge,
+window.cosmos-bar.tablet .power-btn {
+  min-height: 36px;
+}
+window.cosmos-bar.tablet .power-btn {
+  min-width: 36px;
+}
+window.cosmos-bar .badge.tablet-ctrl {
+  background: @surface_container_high;
+  color: @on_surface_variant;
+}
+window.cosmos-bar .badge.tablet-ctrl.locked {
+  background: @tertiary_container;
+  color: @on_tertiary_container;
+}
+
+window.cosmos-edge {
+  background: transparent;
+}
+.cosmos-edge .edge-fill {
+  background: @primary;
+}
+
+window.cosmos-pen {
+  background: transparent;
+}
+.cosmos-pen .pen-card {
+  padding: 18px;
+  border-radius: 28px;
+  border: 1px solid alpha(@outline_variant, 0.45);
+  background: @surface_container_low;
+  color: @on_surface;
+  font-family: "Plus Jakarta Sans", "Symbols Nerd Font", sans-serif;
+  box-shadow:
+    0 20px 52px alpha(@scrim, 0.5),
+    0 4px 12px alpha(@scrim, 0.28);
+}
+.cosmos-pen .pen-card.shown {
+  animation: power-in 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.cosmos-pen .pen-title {
+  font-family: "Bricolage Grotesque", "Plus Jakarta Sans", sans-serif;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.4px;
+  color: @on_surface;
+}
+.cosmos-pen .pen-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: @secondary_container;
+  color: @on_secondary_container;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-feature-settings: "tnum";
+}
+.cosmos-pen .pen-pill.low {
+  background: @error_container;
+  color: @on_error_container;
+}
+.cosmos-pen button.pen-action {
+  all: unset;
+  min-height: 54px;
+  padding: 8px 12px;
+  border-radius: 20px;
+  border: 1px solid alpha(@outline_variant, 0.3);
+  background: @surface_container;
+  color: @on_surface;
+  transition:
+    border-radius 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+}
+.cosmos-pen button.pen-action:hover {
+  border-radius: 28px;
+  border-color: alpha(@primary, 0.45);
+  background: @primary_container;
+  color: @on_primary_container;
+}
+.cosmos-pen .pen-icon-badge {
+  min-width: 38px;
+  min-height: 38px;
+  border-radius: 14px;
+  background: @surface_container_highest;
+  color: @primary;
+  transition:
+    border-radius 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 160ms ease,
+    color 160ms ease;
+}
+.cosmos-pen button.pen-action:hover .pen-icon-badge {
+  border-radius: 999px;
+  background: @primary;
+  color: @on_primary;
+}
+.cosmos-pen .pen-icon-badge .symbol {
+  font-size: 20px;
+}
+.cosmos-pen .pen-action-title {
+  font-size: 14px;
+  font-weight: 700;
+}
+.cosmos-pen .pen-action-hint {
+  font-size: 12px;
+  color: @on_surface_variant;
+}
+.cosmos-pen button.pen-action:hover .pen-action-hint {
+  color: inherit;
+  opacity: 0.85;
 }

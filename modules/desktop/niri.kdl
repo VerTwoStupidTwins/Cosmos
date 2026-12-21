@@ -282,7 +282,7 @@ binds {
     Mod+Alt+B hotkey-overlay-title="Bluetooth" { spawn "cosmos-shell" "bluetooth"; }
     Mod+Alt+M hotkey-overlay-title="Media" { spawn "qs" "-c" "bar" "ipc" "call" "media" "toggle"; }
     Mod+Alt+D hotkey-overlay-title="Drives" { spawn "qs" "-c" "bar" "ipc" "call" "drives" "toggle"; }
-    Mod+Alt+P hotkey-overlay-title="Pen Menu" { spawn "qs" "-c" "bar" "ipc" "call" "pen" "menu"; }
+    Mod+Alt+P hotkey-overlay-title="Pen Menu" { spawn "cosmos-shell" "pen" "menu"; }
     Mod+Alt+C hotkey-overlay-title="Caffeine" { spawn "cosmos-shell" "caffeine"; }
     Mod+Alt+N hotkey-overlay-title="Night Light" { spawn "cosmos-shell" "nightlight"; }
     Mod+N hotkey-overlay-title="Do Not Disturb" { spawn "swaync-client" "--toggle-dnd" "--skip-wait"; }
@@ -315,8 +315,8 @@ binds {
     XF86AudioNext        allow-when-locked=true { spawn-sh "playerctl next"; }
     XF86MonBrightnessUp   allow-when-locked=true { spawn "swayosd-client" "--brightness" "+10"; }
     XF86MonBrightnessDown allow-when-locked=true { spawn "swayosd-client" "--brightness" "-10"; }
-    Alt+XF86MonBrightnessUp   allow-when-locked=true { spawn "qs" "-c" "bar" "ipc" "call" "kbdlight" "up"; }
-    Alt+XF86MonBrightnessDown allow-when-locked=true { spawn "qs" "-c" "bar" "ipc" "call" "kbdlight" "down"; }
+    Alt+XF86MonBrightnessUp   allow-when-locked=true { spawn "cosmos-shell" "kbdlight" "up"; }
+    Alt+XF86MonBrightnessDown allow-when-locked=true { spawn "cosmos-shell" "kbdlight" "down"; }
 
     // Windows.
     Mod+Q repeat=false { close-window; }
