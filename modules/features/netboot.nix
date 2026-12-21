@@ -25,6 +25,23 @@ let
         { lib, pkgs, ... }:
         {
           nixpkgs.hostPlatform = "x86_64-linux";
+          # nixpkgs' make-initrd-ng.nix took an optional `symlinks ? { }` (2026-11-29, for systemd's initrd), but
+          # makeInitrdNG is a callPackage, which fills it with the `symlinks` package instead; the netboot image doesn't
+          # pass it, so its initrd failed ("invalid type: string ...-symlinks-1.4.3, expected a map") and lugh with it
+          # (weekly update, 2026-12-20). Passing the default by hand fixes it; drop this once nixpkgs does.
+          nixpkgs.overlays = [
+            (_: prev: {
+              makeInitrdNG =
+                args:
+                prev.makeInitrdNG (
+                  lib.optionalAttrs (
+                    (lib.functionArgs (import "${inputs.nixpkgs}/pkgs/build-support/kernel/make-initrd-ng.nix"))
+                      ? symlinks
+                  ) { symlinks = { }; }
+                  // args
+                );
+            })
+          ];
           networking.hostName = "installer";
           # The hosts' disks are bcachefs (disko.nix in each host).
           boot.supportedFilesystems.bcachefs = true;
