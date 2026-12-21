@@ -356,11 +356,14 @@ $units
 $details"
 
 	existing=$(forgejo "$api/pulls?state=open&limit=50" | jq -r --arg b "$branch" '.[] | select(.head.ref == $b) | .number' | head -1)
-	payload=$(jq -n --arg t "$title" --arg b "$body" --arg h "$branch" '{title: $t, body: $b, head: $h, base: "main"}')
+	# The body goes through files, not arguments: with every host changing it outgrew Linux's 128 KiB limit on one
+	# argument ("jq: Argument list too long", 2026-12-20). --data-binary keeps its newlines, which -d @file drops.
+	printf '%s' "$body" >"$state/body"
+	jq -n --arg t "$title" --rawfile b "$state/body" --arg h "$branch" '{title: $t, body: $b, head: $h, base: "main"}' >"$state/payload"
 	if [ -n "$existing" ]; then
-		pr=$(forgejo -X PATCH -d "$payload" "$api/pulls/$existing" | jq -r .html_url)
+		pr=$(forgejo -X PATCH --data-binary @"$state/payload" "$api/pulls/$existing" | jq -r .html_url)
 	else
-		pr=$(forgejo -X POST -d "$payload" "$api/pulls" | jq -r .html_url)
+		pr=$(forgejo -X POST --data-binary @"$state/payload" "$api/pulls" | jq -r .html_url)
 	fi
 	echo "Pull request: $pr"
 	echo "$pr" >"$state/pr"
