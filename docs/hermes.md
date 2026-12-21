@@ -2,7 +2,7 @@
 
 Hermes Agent is the homelab's agent: a chat gateway, scheduled jobs, MCP tools and a memory service, all running on lugh, the infrastructure server (Ryzen 9 5900X, 128 GB, Arc B580). It comes from the `github:NousResearch/hermes-agent` flake input, pinned in `flake.lock`; the input keeps its own nixpkgs because its patchelf fix only applies to the patchelf in the revision it locks.
 
-The flake builds Hermes without a version, so it calls itself 0.0.0 and plugins that check a minimum version (VCC, the Claude provider, plan mode) are skipped. The repo pins the package as version 0.23.4 (`modules/features/hermes.nix`) — the release the pinned commit builds on — and updates it with the flake input.
+The flake builds Hermes without a version, so it calls itself 0.0.0 and plugins that check a minimum version (VCC, the Claude provider, plan mode) are skipped. The repo pins the package as version 1.0.8 (`modules/features/hermes.nix`) — the release the pinned commit builds on — and updates it with the flake input.
 
 Two units run on lugh:
 

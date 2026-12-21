@@ -154,8 +154,8 @@ in
         name = "hermes-vcc-engine";
         owner = "danbiocchi";
         repo = "hermes-vcc-engine";
-        rev = "4d8add79395c56b785fd730bbc78c5fcd7194b59";
-        hash = "sha256-FxsUoK/LulPO6LLHoKoFdC3lYmytNyhMMD+0pSyJDSw=";
+        rev = "d9a16fecde6f276c378a00a484bc5c285e2ba621";
+        hash = "sha256-x+84Ifpcy0iivXUz6xG9Vjtf2zN7wsdUeNpa3qXxd5E=";
       };
       # Plan mode: Hermes explores read-only and writes a plan; its writes, terminal and MCP tools wait until the owner
       # approves it.
@@ -710,8 +710,8 @@ in
 
         # The flake builds Hermes without a version, so it calls itself 0.0.0, and plugins that ask for a minimum
         # Hermes (VCC, the Claude provider, plan mode) are skipped. This is the release the pinned commit builds on:
-        # `git describe --tags --match 'v0.*' <rev>` in Hermes' repo. Update it with the flake input.
-        package = options.services.hermes-agent.package.default.override { version = "0.23.4"; };
+        # `git describe --tags --match 'v[0-9]*' <rev>` in Hermes' repo. Update it with the flake input.
+        package = options.services.hermes-agent.package.default.override { version = "1.0.8"; };
 
         # The dashboard (with everything Hermes Desktop and the phone app use), on loopback behind nginx.
         # dashboard.public_url below makes Hermes trust that name and ask for sign-in.
