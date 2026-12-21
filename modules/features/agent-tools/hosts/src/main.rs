@@ -1,9 +1,9 @@
-//! The homelab agent's way onto the hosts, as an MCP server over stdio, run as its own user (pi-hosts): the only
-//! holder of the key to each host's pi-diag account (base/pi-remote.nix), so the agent can't go around the rules
+//! Hermes' way onto the hosts, as an MCP server over stdio, run as its own user (hermes-hosts): the only holder of the
+//! key to each host's hermes-diag account (base/hermes-remote.nix), so Hermes can't go around the rules
 //! here even with a shell of its own. The approval ladder:
 //!
 //! - Named checks and file reads run at once (the allow-list).
-//! - Any other command, run as the unprivileged pi-run, goes to the decision model: APPROVE runs it, DENY refuses,
+//! - Any other command, run as the unprivileged hermes-run, goes to the decision model: APPROVE runs it, DENY refuses,
 //!   ESCALATE (or no answer) asks the owner.
 //! - Fixing a failed unit (restart, which reruns a timer's job, or reset-failed): the decision model may approve it
 //!   alone, twice per unit per day and never for the units in `policy`; otherwise the owner decides.
@@ -33,8 +33,8 @@ use tokio::io::AsyncWriteExt;
 
 #[derive(Parser)]
 struct Args {
-    /// This tool's database (approvals, commands), as pi-hosts over the local socket.
-    #[arg(long, default_value = "host=/run/postgresql dbname=pi_hosts")]
+    /// This tool's database (approvals, commands), as hermes-hosts over the local socket.
+    #[arg(long, default_value = "host=/run/postgresql dbname=hermes_hosts")]
     database: String,
     /// The incident log, for steps.
     #[arg(long, default_value = "host=/run/postgresql dbname=incidents")]
@@ -51,9 +51,9 @@ struct Args {
     /// Appended to a host's name to reach it.
     #[arg(long, default_value = ".netbird.cloud")]
     domain: String,
-    #[arg(long, default_value = "pi-diag")]
+    #[arg(long, default_value = "hermes-diag")]
     user: String,
-    /// The key to pi-diag.
+    /// The key to hermes-diag.
     #[arg(long)]
     key: Option<String>,
     /// The decision model's OpenAI-style endpoint (the approval adapter on nabu).
@@ -164,11 +164,11 @@ impl Hosts {
         Ok(host)
     }
 
-    /// One request to a host's pi-remote over SSH.
+    /// One request to a host's hermes-remote over SSH.
     async fn send(&self, host: &str, request: &Value) -> Result<Value> {
         let mut ssh = tokio::process::Command::new("ssh");
-        // IPv4 only: NetBird gives each peer an IPv6 address too, and pi-diag's key accepts only lugh's NetBird IPv4
-        // address (base/pi-remote.nix), so a connection over IPv6 is refused.
+        // IPv4 only: NetBird gives each peer an IPv6 address too, and hermes-diag's key accepts only lugh's NetBird IPv4
+        // address (base/hermes-remote.nix), so a connection over IPv6 is refused.
         ssh.args([
             "-4",
             "-F",
@@ -205,14 +205,14 @@ impl Hosts {
         let mut stdin = child.stdin.take().unwrap();
         stdin.write_all(&serde_json::to_vec(request)?).await?;
         drop(stdin);
-        // pi-remote stops a root command at 300 s.
+        // hermes-remote stops a root command at 300 s.
         let output = tokio::time::timeout(Duration::from_secs(360), child.wait_with_output())
             .await
             .with_context(|| format!("{host} didn't answer in 6 minutes"))??;
         if output.status.code() == Some(255) {
             let why = String::from_utf8_lossy(&output.stderr);
             bail!(
-                "{host} is unreachable (off, asleep, or not rebuilt with pi-remote yet): {}",
+                "{host} is unreachable (off, asleep, or not rebuilt with hermes-remote yet): {}",
                 why.trim()
             );
         }
@@ -385,7 +385,7 @@ impl Hosts {
             "command": command,
             "reason": reason,
             "decision_model": decision,
-            "next": format!("Tell the owner request #{id} is waiting (they answer with pi-approve {id}), then call \
+            "next": format!("Tell the owner request #{id} is waiting (they answer with hermes-approve {id}), then call \
                              approval with id {id} to see the decision; once approved, that call runs it."),
         }))
     }
@@ -418,7 +418,7 @@ impl Hosts {
 
 #[derive(Deserialize, schemars::JsonSchema)]
 struct CheckRequest {
-    /// The host: lugh, nabu, nisaba, kuebiko, brigid or tenjin.
+    /// The host: lugh, nabu, nisaba, kuebiko, brigid, tenjin or odin.
     host: String,
     /// overview (uptime, failed units, disks, memory: start here), failed, status, show, cat (a unit's file), logs,
     /// errors (this boot's, or since), kernel, boots, timers, services, disk, mounts, memory, processes, network,
@@ -575,7 +575,7 @@ impl Hosts {
                 let host = self.host(&req.host)?;
                 let request = json!({ "op": "run", "command": req.command });
                 let flag = format!(
-                    "a read-only diagnostic command the homelab agent wants to run on {host} as an unprivileged user \
+                    "a read-only diagnostic command Hermes wants to run on {host} as an unprivileged user \
                      who can read the system journal. Its reason: {}",
                     req.why
                 );
@@ -621,7 +621,7 @@ impl Hosts {
                     return self.ask_owner(host, "fix", &request, &req.why, id, "not asked", reason).await;
                 }
                 let flag = format!(
-                    "the homelab agent wants to {} the failed systemd unit {unit} on {host}. Its reason: {}",
+                    "Hermes wants to {} the failed systemd unit {unit} on {host}. Its reason: {}",
                     if req.action == "restart" { "restart" } else { "clear the failed state of" },
                     req.why
                 );
@@ -671,7 +671,7 @@ impl Hosts {
                 let request = json!({ "op": "root", "command": req.command });
                 let id = Some(req.incident_id);
                 let flag = format!(
-                    "a command the homelab agent wants to run as root on {host}; the owner approves it after you. Its \
+                    "a command Hermes wants to run as root on {host}; the owner approves it after you. Its \
                      reason: {}",
                     req.why
                 );
@@ -751,7 +751,7 @@ impl ServerHandler for Hosts {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("hosts", env!("CARGO_PKG_VERSION")))
             .with_instructions(
-                "The homelab's hosts: lugh, nabu, nisaba, kuebiko, brigid, tenjin (the desktops are often off). Look \
+                "The homelab's hosts: lugh, nabu, nisaba, kuebiko, brigid, tenjin, odin (the desktops are often off). Look \
                  with check (start with overview) and read_file; they always run. run_command runs other read-only \
                  commands if the decision model approves. fix_unit restarts or resets a failed unit. run_as_root is \
                  for any other change, and always waits for the owner. A request that waits gets a number: tell the \

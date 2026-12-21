@@ -76,9 +76,29 @@ Hermes names each tool `mcp__<server>__<tool>`. The in-repo Rust tools (`modules
 | figures | SVG diagrams Hermes draws, web images, and pictures the owner sent (or the art tool drew before 2026-12-15, still in stateDir `art/`), saved into a vault's `_attachments/Figures` |
 | memory | the memory service (above) |
 
+| hosts | every host: named checks, file reads, commands and fixes, with the approval ladder (Hosts and incidents, below) |
+| incidents | the incident log: open, record steps, close, search past ones |
+
 From nixpkgs: `mcp-nixos` (NixOS packages and options), `mcp-grafana` (`--disable-write --disable-admin`, `GRAFANA_URL=https://grafana.gatica.one`, service-account token from sops `secrets/lugh.yaml`), `forgejo-mcp` (git.gatica.one as Hermes' own account), `context7-mcp` (current library docs — an Upstash service, so what's looked up leaves the house). Plus the vault tools over sockets (above).
 
 The `web` agent-tool (`modules/features/agent-tools/web`) is kept as source but nothing builds or registers it; Hermes' web search is the built-in backend, set to tavily (`web.backend = "tavily"`, `TAVILY_API_KEY` from sops).
+
+## Hosts and incidents
+
+`modules/features/hermes-hosts.nix` lets Hermes diagnose and fix every host, within the approvals the owner set:
+
+| Request | Who allows it |
+|---|---|
+| named checks, reading files under /etc and /var/lib (secrets redacted) | always runs |
+| any other read-only command, as an unprivileged user | the decision model, else the owner |
+| restarting or resetting a failed unit | the decision model, twice per unit per day; the owner for what keeps a host reachable or holds data (`agent-tools/hosts/src/policy.rs`) |
+| a root command | the owner, always, unless the decision model denies it first |
+
+The hosts tool runs as its own user, `hermes-hosts`, behind `/run/hermes-hosts/hosts.sock`. It alone holds the SSH key and writes the record of approvals and commands (the `hermes_hosts` database), so Hermes can't approve its own requests from its shell. On each host it signs in as `hermes-diag`, whose only command is `hermes-remote` (`modules/base/hermes-remote.nix`); NetBird's CosmosAgentSSH policy allows it.
+
+The owner answers a request with `hermes-approve` on lugh (`hermes-approve` lists them, `hermes-approve 12`, `hermes-approve 12 deny`) or with the buttons the `hermes-telegram` bridge posts in their Telegram group. The bridge also gives each incident a topic, and carries no conversation. A request lapses after a day.
+
+The incident log is the `incidents` PostgreSQL database, which Grafana can read too; a closed incident's summary goes into memory. Nothing opens an incident on its own yet: Hermes does when asked about a problem or when it finds one.
 
 ## Forgejo and the code profile
 
@@ -86,7 +106,7 @@ Hermes has its own Forgejo account (`hermes`), so the pull requests it opens are
 
 `hermes-cosmos-clone` (oneshot, retries until the account is a collaborator) clones the repo over HTTPS as that account into `/var/lib/hermes/workspace/Cosmos`, commits as "Hermes" (`hermes@git.gatica.one`), unsigned, and loads the dev shell so the Git hooks install.
 
-The `code` profile is a second Hermes profile served by the same gateway (Hermes multiplexes every profile in `profiles/`). Its `terminal.cwd` is the clone, which also makes it a trusted LSP workspace — nixd, rust-analyzer, ty and shellcheck check each edit. Checkpoints are enabled (`/rollback` from snapshots). The vault and figures MCP servers are disabled and the obsidian plugin removed (coding has no use for them). Delegation runs on the coder model at `http://127.0.0.1:8080/v1` (Ornith on lugh's B580, two at once). It shares memory (the provider), the Claude login and the MCP servers with the everyday profile; its skills, sessions and state are its own. The everyday profile hands it work through the code route (`research-routing`), and Desktop can open it directly. Workflow per the repo's AGENTS.md: branch `agent/<topic>`, PR against main, owner reviews and merges.
+The `code` profile is a second Hermes profile served by the same gateway (Hermes multiplexes every profile in `profiles/`). Its `terminal.cwd` is the clone, which also makes it a trusted LSP workspace — nixd, rust-analyzer, ty and shellcheck check each edit. Checkpoints are enabled (`/rollback` from snapshots). The vault, figures, hosts and incidents MCP servers are disabled and the obsidian plugin removed (coding has no use for them). Delegation runs on the coder model at `http://127.0.0.1:8080/v1` (Ornith on lugh's B580, two at once). It shares memory (the provider), the Claude login and the MCP servers with the everyday profile; its skills, sessions and state are its own. The everyday profile hands it work through the code route (`research-routing`), and Desktop can open it directly. Workflow per the repo's AGENTS.md: branch `agent/<topic>`, PR against main, owner reviews and merges.
 
 ## Plugins
 
@@ -113,6 +133,8 @@ Skills the repo carries: none. Hermes' own skills live in its state dir (`${herm
 
 ## Approvals and trust
 
+The hosts and incidents servers are trusted, so Hermes doesn't ask on top of the hosts tool's own approvals.
+
 The vault tools `notes` and `campaigns` are marked "untrusted", so Hermes asks the owner before every tool on them that isn't read-only; reading is free. Editing and moving ask first, since nothing in a vault has an undo. Nothing in a vault is deleted: to merge two notes, edit the one to keep so it holds both, then move the other to the vault's Archive folder.
 
 ## Voice and browser
@@ -121,7 +143,7 @@ Voice messages go to nabu's Whisper through Hermes' OpenAI-style transcription (
 
 ## Secrets
 
-Secrets live in sops. `secrets/common.yaml`: `hermes-desktop-token`, `tavily-api-key`, `netbird-api-token`. `secrets/lugh.yaml`: `grafana-mcp-token`, `qdrant-api-key`, `hermes-dashboard-password`, `hermes-dashboard-secret`, `hermes-oidc-secret`. Name the files and keys, never values.
+Secrets live in sops. `secrets/common.yaml`: `hermes-desktop-token`, `tavily-api-key`, `netbird-api-token`. `secrets/lugh.yaml`: `grafana-mcp-token`, `qdrant-api-key`, `hermes-dashboard-password`, `hermes-dashboard-secret`, `hermes-oidc-secret`, `pi-hosts-ssh-key` (the hosts tool's). The Telegram bridge's are in common.yaml: `telegram-bot-token`, `telegram-allowed-users`, `pi-telegram-chat`. The two named pi were made for the Pi agent this was first built for. Name the files and keys, never values.
 
 ## Deployment
 
@@ -140,6 +162,7 @@ The owner deploys, not agents: each host runs a commit from main. Changes to Her
 | Research routing | `modules/features/hermes/research-routing` |
 | Design skills | `modules/features/hermes/design-skills` |
 | otel dashboard patch | `modules/features/hermes/otel-dashboard-import.patch` |
+| Hosts, incidents, Telegram | `modules/features/hermes-hosts.nix`, `modules/base/hermes-remote.nix`, `modules/features/agent-tools/` (hosts, incidents, telegram, hermes-remote) |
 | MCP tools | `modules/features/agent-tools/` (observe, netbird, figures, memory, notes), `modules/features/monitor.nix` (monitor) |
 | nabu's models | `modules/hosts/nabu/llm.nix` |
 | lugh's coder model | `modules/hosts/lugh/llm.nix` |

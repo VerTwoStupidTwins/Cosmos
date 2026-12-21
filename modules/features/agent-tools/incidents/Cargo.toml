@@ -2,7 +2,7 @@
 name = "incidents"
 version = "0.1.0"
 edition = "2024"
-description = "The homelab agent's incident log in PostgreSQL, as an MCP server over stdio"
+description = "Hermes' incident log in PostgreSQL, as an MCP server over stdio"
 publish = false
 
 [dependencies]

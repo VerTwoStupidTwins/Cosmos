@@ -1,10 +1,10 @@
-//! What the homelab agent may do on a host. Two halves of one program:
+//! What Hermes may do on a host. Two halves of one program:
 //!
-//! - Without arguments it is the forced command of the `pi-diag` SSH account: it passes one request, read from
+//! - Without arguments it is the forced command of the `hermes-diag` SSH account: it passes one request, read from
 //!   standard input, to the root helper's socket and prints the answer. It runs nothing itself, so the account can
 //!   do nothing the helper doesn't allow.
-//! - With `--root` it is that helper, one instance per connection (pi-remote-root@.service). It checks the request
-//!   and carries it out: named checks and approved commands as `pi-run` (who may read the journal and nothing
+//! - With `--root` it is that helper, one instance per connection (hermes-remote-root@.service). It checks the request
+//!   and carries it out: named checks and approved commands as `hermes-run` (who may read the journal and nothing
 //!   privileged, and can't reach the socket, so a command can't climb back to root), file reads, the decision
 //!   model's short list of fixes and the owner's approved commands as root.
 //!
@@ -27,12 +27,12 @@ use anyhow::{Context, Result, bail};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-const SOCKET: &str = "/run/pi-remote/root.sock";
+const SOCKET: &str = "/run/hermes-remote/root.sock";
 const MAX_REQUEST: u64 = 64 * 1024;
 /// What one answer may carry: enough for a long log or a config file, little enough for the model's context.
 const MAX_OUTPUT: usize = 64 * 1024;
 const PATH: &str = "/run/wrappers/bin:/run/current-system/sw/bin";
-const RUN_USER: &str = "pi-run";
+const RUN_USER: &str = "hermes-run";
 const CHECK_TIME: Duration = Duration::from_secs(60);
 const ROOT_TIME: Duration = Duration::from_secs(300);
 
@@ -51,7 +51,7 @@ enum Request {
     },
     /// A file under /etc or /var/lib, or a folder's listing.
     Read { path: String },
-    /// A shell command the decision model or the owner approved, as `pi-run`.
+    /// A shell command the decision model or the owner approved, as `hermes-run`.
     Run { command: String },
     /// The decision model's short list: restart (or rerun) or reset a unit that has failed.
     Fix { action: String, unit: String },
@@ -74,7 +74,7 @@ struct Response {
 fn main() {
     let root = std::env::args().nth(1).as_deref() == Some("--root");
     if let Err(e) = if root { serve() } else { relay() } {
-        eprintln!("pi-remote: {e:#}");
+        eprintln!("hermes-remote: {e:#}");
         std::process::exit(1);
     }
 }

@@ -2,7 +2,7 @@
 name = "hosts"
 version = "0.1.0"
 edition = "2024"
-description = "The homelab agent's way onto the hosts, with the approval ladder, as an MCP server over stdio"
+description = "Hermes' way onto the hosts, with the approval ladder, as an MCP server over stdio"
 publish = false
 
 [dependencies]

@@ -1,4 +1,4 @@
-//! The homelab agent's incident log, as an MCP server over stdio: each problem it looks into is an incident, with what
+//! Hermes' incident log, as an MCP server over stdio: each problem it looks into is an incident, with what
 //! it saw, what it found, every step it took and who allowed each, and how it ended. The log is a PostgreSQL database
 //! on lugh, which Grafana reads too. A closed incident's summary also goes into the shared memory service, so "this
 //! happened before" turns up in recall without a search here.
@@ -144,7 +144,7 @@ struct OpenRequest {
     source: String,
     /// info, warning (default) or critical.
     severity: Option<String>,
-    /// The host it's on (lugh, nabu, nisaba, kuebiko, brigid, tenjin), if one.
+    /// The host it's on (lugh, nabu, nisaba, kuebiko, brigid, tenjin, odin), if one.
     host: Option<String>,
     /// The service or unit, such as sonarr.service, if one.
     service: Option<String>,

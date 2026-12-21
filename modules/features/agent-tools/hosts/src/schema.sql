@@ -1,4 +1,4 @@
--- The hosts tool's own record, which only it (pi-hosts) writes: the agent, as pi, can't change an approval or the
+-- The hosts tool's own record, which only it (hermes-hosts) writes: the agent, as hermes, can't change an approval or the
 -- history of what ran.
 
 -- Requests waiting for, or decided by, the owner. The owner decides through decide() alone (granted to their login
@@ -8,7 +8,7 @@ CREATE TABLE approvals (
     asked_at timestamptz NOT NULL DEFAULT now(),
     host text NOT NULL,
     kind text NOT NULL CHECK (kind IN ('run', 'fix', 'root')),
-    -- Exactly what runs once approved: the request pi-remote receives.
+    -- Exactly what runs once approved: the request hermes-remote receives.
     request jsonb NOT NULL,
     -- The same, as the owner reads it.
     command text NOT NULL,

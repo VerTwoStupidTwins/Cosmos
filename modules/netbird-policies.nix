@@ -344,7 +344,7 @@ in
         to = [ "CosmosWatched" ];
         protocol = "tcp";
         ports = [ "22" ];
-        why = "the homelab agent's hosts tool on lugh logs into each host's pi-diag account for checks and approved fixes (base/pi-remote.nix); that account takes only lugh's NetBird address and one key";
+        why = "Hermes' hosts tool on lugh logs into each host's hermes-diag account for checks and approved fixes (base/hermes-remote.nix); that account takes only lugh's NetBird address and one key";
       };
       CosmosNasDirect = {
         from = [ "CosmosAdmin" ];

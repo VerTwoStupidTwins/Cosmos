@@ -329,6 +329,8 @@ in
               "campaign_figures"
               "blender"
               "freecad"
+              "hosts"
+              "incidents"
             ]
             (_: {
               enabled = false;
@@ -341,6 +343,8 @@ in
         # 2026-12-12, which Wolf stopped mid-task whenever a game streamed. Planning stays on Claude; it never hands
         # work to itself.
         agent.reasoning_overrides.main = "low";
+        # No cap on rounds: a change to the repo can take many, and the caps below stop the loops it has had.
+        agent.max_turns = null;
         # Its own name for nabu, for two request settings only coding gets. On 2026-12-12 a homepage change ran 80
         # minutes: past about 65K of context main began thinking in circles (40,571 tokens in one 587 s step) until
         # Hermes' repetition guard cut it, 10 minutes into a loop. The cap ends any one step after 8,192 tokens
@@ -901,6 +905,10 @@ in
           # A chat can still ask for more with /reasoning xhigh. Set for main only, so the Claude routes keep their own
           # defaults; the code profile sets its own.
           agent.reasoning_overrides.main = "high";
+          # A message stops after this many model calls, so a loop can't run on unseen. The longest whole chat up to
+          # 2026-12-21 took 199, so real work stays under it. Hermes warns the model at three quarters.
+          agent.max_turns = 250;
+          agent.budget_warning_ratio = 0.75;
 
           # Subagents run on main too, so no model swap. Research and UI design go to Claude instead (research-routing).
           delegation = {

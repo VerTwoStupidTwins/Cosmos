@@ -2,7 +2,7 @@
 name = "telegram"
 version = "0.1.0"
 edition = "2024"
-description = "The homelab agent's Telegram bridge: approvals with buttons, and messages both ways"
+description = "Hermes' approvals, with buttons, and incidents on Telegram"
 publish = false
 
 [dependencies]
@@ -12,7 +12,7 @@ clap = { version = "4", features = ["derive"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time", "sync", "fs"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync", "fs"] }
 # Over the local socket (peer authentication): no TLS.
 tokio-postgres = "0.7"
 

@@ -1,22 +1,19 @@
-//! The homelab agent's Telegram bridge, run as its own user (pi-telegram), the only holder of the bot's token. It
-//! works in the owner's group, which has topics:
+//! Hermes' approvals and incidents on Telegram, run as its own user (hermes-telegram), the only holder of the bot's
+//! token. It works in the owner's group, which has topics:
 //!
 //! - Each incident gets a topic of its own, opened when the incident is (the bridge watches the incident log): what
-//!   was seen, the agent's messages about it, the approvals it needs, the owner's replies, and, once it closes, how
-//!   it ended, with the topic marked and closed.
-//! - Approvals outside any incident go to the approvals topic; the agent's other messages to the general topic.
+//!   was seen, the approvals it needs and, once it closes, how it ended, with the topic marked and closed.
+//! - Approvals outside any incident go to the approvals topic.
 //! - It watches the hosts tool's approvals itself and posts each new request with Approve and Deny buttons. A press
-//!   calls decide() as this bridge's own database login, which the agent (pi) can't use, so the agent can neither
-//!   press a button nor answer for the owner. The message is then rewritten with the outcome, however the request was
-//!   answered (here, pi-approve, or a day's silence), so no stale buttons are left.
+//!   calls decide() as this bridge's own database login, which Hermes can't use, so Hermes can neither press a button
+//!   nor answer for the owner. The message is then rewritten with the outcome, however the request was answered
+//!   (here, hermes-approve, or a day's silence), so no stale buttons are left.
 //! - Only the owner's account counts: anyone else's messages and presses are ignored.
-//! - The agent writes through a socket the bridge listens on (systemd passes it in; only pi may write to it), and the
-//!   owner's messages go to the agent's own socket, tagged with their incident when written in its topic.
 //!
-//! The Bot API is used directly, by long polling: nothing listens on the internet.
+//! It carries no conversation: the owner talks with Hermes in Hermes' own apps, and a message here is answered with
+//! that. The Bot API is used directly, by long polling: nothing listens on the internet.
 
 use std::collections::BTreeMap;
-use std::os::fd::FromRawFd;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -25,8 +22,6 @@ use anyhow::{Context, Result, bail};
 use clap::Parser;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::Mutex;
 use tokio_postgres::{Client, NoTls};
 
@@ -42,18 +37,15 @@ struct Args {
     #[arg(long)]
     chat_file: PathBuf,
     /// The hosts tool's database, as this bridge's login (an approver there).
-    #[arg(long, default_value = "host=/run/postgresql dbname=pi_hosts")]
+    #[arg(long, default_value = "host=/run/postgresql dbname=hermes_hosts")]
     database: String,
     /// The incident log, read-only.
     #[arg(long, default_value = "host=/run/postgresql dbname=incidents")]
     incidents: String,
     /// Where the bridge keeps its place in Telegram's updates, the messages it sent for requests, and the incidents'
     /// topics.
-    #[arg(long, default_value = "/var/lib/pi-telegram/state.json")]
+    #[arg(long, default_value = "/var/lib/hermes-telegram/state.json")]
     state: PathBuf,
-    /// The agent's socket for the owner's messages.
-    #[arg(long, default_value = "/run/pi-agent/inbox.sock")]
-    agent_socket: PathBuf,
     /// How often to look for new requests and incidents.
     #[arg(long, default_value_t = 5)]
     poll_seconds: u64,
@@ -82,16 +74,13 @@ struct State {
     /// Incidents up to here are known: older ones never get a topic (those before the bridge, or closed unseen).
     #[serde(default)]
     seen_incident: i64,
-    /// The topics the bridge made for itself at its first start: requests outside incidents, and the rest.
+    /// The topic the bridge made for itself at its first start, for requests outside incidents.
     #[serde(default)]
     approvals_topic: Option<i64>,
-    #[serde(default)]
-    general_topic: Option<i64>,
 }
 
-/// The topics the bridge makes for itself, with their names.
+/// The name of the topic the bridge makes for itself.
 const APPROVALS: &str = "Approvals";
-const GENERAL: &str = "Hermes";
 
 struct Bridge {
     args: Args,
@@ -202,8 +191,8 @@ fn settled(r: &Request) -> String {
     // No time: the database's would be UTC, the owner's time zone isn't in the repository, and the press is the
     // moment of the decision anyway.
     let by = match r.decided_by.as_deref() {
-        Some("pi-telegram") => " here".to_string(),
-        Some(user) => format!(" with pi-approve ({user})"),
+        Some("hermes-telegram") => " here".to_string(),
+        Some(user) => format!(" with hermes-approve ({user})"),
         None => String::new(),
     };
     let outcome = match r.status.as_str() {
@@ -280,20 +269,6 @@ fn chunks(text: &str) -> Vec<String> {
         out.push(current);
     }
     out
-}
-
-/// What the owner wrote, for the agent: in an incident's topic, tagged with the incident.
-fn for_agent(text: &str, thread: Option<i64>, topics: &BTreeMap<i64, Topic>) -> Value {
-    let incident = thread.and_then(|t| {
-        topics
-            .iter()
-            .find(|(_, topic)| topic.thread == t)
-            .map(|(id, _)| *id)
-    });
-    match incident {
-        Some(id) => json!({ "text": text, "incident": id }),
-        None => json!({ "text": text }),
-    }
 }
 
 impl Bridge {
@@ -448,36 +423,23 @@ impl Bridge {
             .or(state.approvals_topic)
     }
 
-    /// Its own topics, made at the first start (a topic deleted by hand is made again after a restart, once the
-    /// state file forgets it).
-    async fn ensure_topics(&self) -> Result<()> {
+    /// The approvals topic, made at the first start (deleted by hand, it is made again after a restart, once the state
+    /// file forgets it).
+    async fn ensure_topic(&self) -> Result<()> {
         let mut state = self.state.lock().await;
-        let mut changed = false;
-        let fields = &mut *state;
-        for (name, slot) in [
-            (APPROVALS, &mut fields.approvals_topic),
-            (GENERAL, &mut fields.general_topic),
-        ] {
-            if slot.is_none() {
-                let made = self
-                    .call(
-                        "createForumTopic",
-                        json!({ "chat_id": self.chat.chat, "name": name }),
-                    )
-                    .await?;
-                *slot = Some(
-                    made["message_thread_id"]
-                        .as_i64()
-                        .context("no topic made")?,
-                );
-                changed = true;
-            }
-        }
-        if changed {
-            let general = state.general_topic;
+        if state.approvals_topic.is_none() {
+            let made = self
+                .call(
+                    "createForumTopic",
+                    json!({ "chat_id": self.chat.chat, "name": APPROVALS }),
+                )
+                .await?;
+            state.approvals_topic = Some(
+                made["message_thread_id"]
+                    .as_i64()
+                    .context("no topic made")?,
+            );
             self.save(&state).await?;
-            drop(state);
-            self.post(general, "Hermes here: incidents get topics of their own, requests outside them go to Approvals, and the rest is here.", None).await?;
         }
         Ok(())
     }
@@ -588,7 +550,7 @@ impl Bridge {
         self.sync().await
     }
 
-    /// A message from the owner in the group: to the agent, if it is listening.
+    /// A message from the owner in the group: nobody reads it here, so say where Hermes is.
     async fn message(&self, message: &Value) -> Result<()> {
         let from = message["from"]["id"].as_i64().unwrap_or(0);
         // In a group, Telegram passes the bot its own posts too (topic openings and the like): nothing to report.
@@ -605,47 +567,14 @@ impl Bridge {
             return Ok(());
         }
         // Topic housekeeping (a topic made, renamed, closed) arrives as messages without text.
-        let Some(text) = message["text"].as_str() else {
+        if message["text"].as_str().is_none() {
             return Ok(());
-        };
+        }
         let thread = message["message_thread_id"]
             .as_i64()
             .filter(|_| message["is_topic_message"] == true);
-        if thread.is_some() && thread == self.state.lock().await.approvals_topic {
-            return Ok(());
-        }
-        let mut line = {
-            let state = self.state.lock().await;
-            for_agent(text, thread, &state.topics)
-        };
-        // So a message Telegram delivers twice is taken once.
-        line["message_id"] = message["message_id"].clone();
-        let Ok(mut agent) = UnixStream::connect(&self.args.agent_socket).await else {
-            let note = "The agent isn't running. Approvals still work here; for anything else, use pi-lugh.";
-            self.post(thread, note, None).await?;
-            return Ok(());
-        };
-        let delivered = async {
-            agent.write_all(format!("{line}\n").as_bytes()).await?;
-            agent.shutdown().await?;
-            let mut reply = String::new();
-            agent.read_to_string(&mut reply).await?;
-            let reply: Value = serde_json::from_str(reply.trim()).context("no answer")?;
-            if reply["ok"] != true {
-                bail!("{}", reply["error"].as_str().unwrap_or("refused"));
-            }
-            anyhow::Ok(())
-        }
-        .await;
-        if let Err(e) = delivered {
-            eprintln!("the agent didn't take a message: {e:#}");
-            self.post(
-                thread,
-                &format!("The agent couldn't take that: {e:#}"),
-                None,
-            )
-            .await?;
-        }
+        let note = "Only approvals and incidents are here: Hermes doesn't read this group. Talk to it in its own app.";
+        self.post(thread, note, None).await?;
         Ok(())
     }
 
@@ -689,63 +618,6 @@ impl Bridge {
             tokio::time::sleep(Duration::from_secs(self.args.poll_seconds)).await;
         }
     }
-
-    /// The agent's messages: one JSON object per connection, {"text": ..., "incident": N (optional)}.
-    async fn outbox(self: Arc<Self>, listener: UnixListener) {
-        loop {
-            let Ok((mut stream, _)) = listener.accept().await else {
-                continue;
-            };
-            let bridge = self.clone();
-            tokio::spawn(async move {
-                let mut raw = Vec::new();
-                let reply = match (&mut stream).take(256 * 1024).read_to_end(&mut raw).await {
-                    Err(e) => json!({ "ok": false, "error": e.to_string() }),
-                    Ok(_) => bridge
-                        .from_agent(&raw)
-                        .await
-                        .unwrap_or_else(|e| json!({ "ok": false, "error": format!("{e:#}") })),
-                };
-                let _ = stream.write_all(format!("{reply}\n").as_bytes()).await;
-            });
-        }
-    }
-
-    async fn from_agent(&self, raw: &[u8]) -> Result<Value> {
-        let v: Value =
-            serde_json::from_slice(raw).context("send {\"text\": ..., \"incident\": N}")?;
-        let text = v["text"].as_str().context("no text")?;
-        let thread = match v["incident"].as_i64() {
-            Some(id) => {
-                // A message about an incident opened a moment ago: its topic may not be made yet.
-                if !self.state.lock().await.topics.contains_key(&id) {
-                    self.sync().await?;
-                }
-                let state = self.state.lock().await;
-                Some(
-                    state
-                        .topics
-                        .get(&id)
-                        .map(|t| t.thread)
-                        .with_context(|| format!("incident #{id} has no topic"))?,
-                )
-            }
-            None => self.state.lock().await.general_topic,
-        };
-        let id = self.post(thread, text, None).await?;
-        Ok(json!({ "ok": true, "message_id": id }))
-    }
-}
-
-/// The socket systemd opened for the agent (pi-telegram.socket), as fd 3.
-fn passed_socket() -> Result<UnixListener> {
-    if std::env::var("LISTEN_FDS").ok().as_deref() != Some("1") {
-        bail!("expects one socket from systemd (LISTEN_FDS=1)");
-    }
-    // SAFETY: systemd passes the listening socket as fd 3, and nothing else owns it.
-    let listener = unsafe { std::os::unix::net::UnixListener::from_raw_fd(3) };
-    listener.set_nonblocking(true)?;
-    Ok(UnixListener::from_std(listener)?)
 }
 
 #[tokio::main]
@@ -767,7 +639,6 @@ async fn main() -> Result<()> {
         Ok(raw) => serde_json::from_slice(&raw).unwrap_or_default(),
         Err(_) => State::default(),
     };
-    let listener = passed_socket()?;
     let bridge = Arc::new(Bridge {
         api: format!("https://api.telegram.org/bot{token}"),
         http: reqwest::Client::builder().build()?,
@@ -777,15 +648,11 @@ async fn main() -> Result<()> {
         args,
     });
     bridge
-        .ensure_topics()
+        .ensure_topic()
         .await
-        .context("making its topics (is the bot an admin that may manage topics?)")?;
+        .context("making its topic (is the bot an admin that may manage topics?)")?;
     eprintln!("started");
-    tokio::join!(
-        bridge.clone().poll_updates(),
-        bridge.clone().watch(),
-        bridge.clone().outbox(listener)
-    );
+    tokio::join!(bridge.clone().poll_updates(), bridge.clone().watch());
     Ok(())
 }
 
@@ -814,11 +681,11 @@ mod tests {
             "Request #7 waiting for you\nnisaba · root command\n\nnix-collect-garbage -d\n\nWhy: the disk is full\n\
              Decision model: APPROVE · Incident #3"
         );
-        let done = settled(&r("done", Some("pi-telegram")));
+        let done = settled(&r("done", Some("hermes-telegram")));
         assert!(done.starts_with("Request #7\nnisaba"), "{done}");
         assert!(done.ends_with("✅ Approved here"), "{done}");
         assert!(
-            settled(&r("denied", Some("twins"))).ends_with("❌ Denied with pi-approve (twins)")
+            settled(&r("denied", Some("twins"))).ends_with("❌ Denied with hermes-approve (twins)")
         );
     }
 
@@ -850,27 +717,17 @@ mod tests {
         assert_eq!(topic_name(&i, "✅ ").chars().count(), 128);
     }
 
+    /// The state file the bridge kept as pi-telegram, with a topic it no longer uses, still reads.
     #[test]
-    fn the_owner_in_a_topic_reaches_the_agent_tagged() {
-        let topics = BTreeMap::from([(
-            12,
-            Topic {
-                thread: 55,
-                closed: false,
-            },
-        )]);
-        assert_eq!(
-            for_agent("why?", Some(55), &topics),
-            json!({ "text": "why?", "incident": 12 })
-        );
-        assert_eq!(
-            for_agent("hello", Some(9), &topics),
-            json!({ "text": "hello" })
-        );
-        assert_eq!(
-            for_agent("hello", None, &topics),
-            json!({ "text": "hello" })
-        );
+    fn reads_the_older_state() {
+        let state: State = serde_json::from_str(
+            r#"{"offset":5,"announced":{"7":70},"topics":{"12":{"thread":55,"closed":false}},"seen_incident":12,
+                "approvals_topic":2,"general_topic":3}"#,
+        )
+        .unwrap();
+        assert_eq!(state.approvals_topic, Some(2));
+        assert_eq!(state.announced[&7], 70);
+        assert_eq!(state.topics[&12].thread, 55);
     }
 
     #[test]
