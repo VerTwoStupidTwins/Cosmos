@@ -29,6 +29,11 @@ jobs:
           echo "Hosts: $(echo $hosts)"
           nix build --no-link --print-build-logs --keep-going \
             $(for host in $hosts; do echo ".#nixosConfigurations.$host.config.system.build.toplevel"; done)
+      # Hermes and its plugins are pinned apart, so an update can break every chat while every host still builds. This
+      # has Hermes answer once with the pinned plugins (modules/features/hermes/plugin-check.py). It's a step here
+      # rather than a job of its own because main's protection requires jobs by name.
+      - name: Hermes answers with its plugins
+        run: nix build --no-link --print-build-logs .#checks.x86_64-linux.hermes-plugins
       # Main's builds are kept from lugh's garbage collection (nh clean) by a link each in the runner's home, replaced
       # every run, so the weekly update's "before" builds and the next rebuild never have to start over.
       - name: Keep main's builds

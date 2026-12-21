@@ -7,6 +7,7 @@ let
   site = "hermes";
   domain = "gatica.one";
   publicUrl = "https://${site}.${domain}";
+  inherit (config.flake) nixosConfigurations;
 in
 {
   # Hermes Agent (github:NousResearch/hermes-agent) on lugh: the gateway that runs the agent, its scheduled jobs and
@@ -369,6 +370,53 @@ in
       # Hermes' own merge (Nix's keys win, keys Hermes wrote are kept), as for the default profile's config.yaml.
       configMerge = import "${inputs.hermes-agent}/nix/configMergeScript.nix" { inherit pkgs; };
 
+      # Hermes' home as the activation leaves it, for the check below: every plugin under the name it has there.
+      pluginsDir = pkgs.linkFarm "hermes-plugins" (
+        map (plugin: {
+          name = "nix-managed-${lib.getName plugin}";
+          path = plugin;
+        }) cfg.extraPlugins
+        ++ [
+          {
+            name = claudePlugin.name;
+            path = claudePlugin;
+          }
+          {
+            name = "obsidian";
+            path = obsidianPlugin;
+          }
+          {
+            name = "design-skills";
+            path = designSkillsPlugin;
+          }
+        ]
+      );
+      # One real turn with these settings and plugins against a stand-in for nabu (hermes/plugin-check.py). No MCP
+      # servers (they need this host), and no dashboard address (it needs the sign-in secrets). CI builds it
+      # (checks.x86_64-linux.hermes-plugins, below).
+      pluginCheck =
+        pkgs.runCommand "hermes-plugin-check"
+          {
+            nativeBuildInputs = [
+              cfg.package
+              cfg.package.hermesVenv
+            ];
+            settings = builtins.toJSON (
+              removeAttrs cfg.settings [
+                "mcp_servers"
+                "dashboard"
+              ]
+            );
+            passAsFile = [ "settings" ];
+          }
+          ''
+            export HOME=$TMPDIR/home HERMES_HOME=$TMPDIR/home/.hermes
+            mkdir -p $HERMES_HOME/plugins
+            cp -rL --no-preserve=mode ${pluginsDir}/. $HERMES_HOME/plugins/
+            python3 ${./hermes/plugin-check.py} $settingsPath ${models}
+            touch $out
+          '';
+
       # Git asks this for the clone's credentials: Hermes' Forgejo account and its token.
       forgejoCredentials = pkgs.writeShellScript "forgejo-credentials" ''
         [ "$1" = get ] || exit 0
@@ -379,6 +427,8 @@ in
     in
     {
       imports = [ inputs.hermes-agent.nixosModules.default ];
+
+      system.build.hermesPluginCheck = pluginCheck;
 
       sops.secrets = {
         # Hermes Desktop on tenjin presents it, so it's shared (common.yaml).
@@ -1007,6 +1057,11 @@ in
         };
       };
     };
+
+  # Whether Hermes still answers with the plugins pinned here, on lugh's own settings: CI runs it on every change, so an
+  # update of Hermes that breaks one fails its pull request (pluginCheck, above).
+  flake.checks.x86_64-linux.hermes-plugins =
+    nixosConfigurations.lugh.config.system.build.hermesPluginCheck;
 
   # Hermes Desktop on a workstation, connected to lugh's backend.
   flake.modules.nixos.hermes-desktop =

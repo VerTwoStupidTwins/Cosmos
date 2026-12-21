@@ -4,6 +4,8 @@ Hermes Agent is the homelab's agent: a chat gateway, scheduled jobs, MCP tools a
 
 The flake builds Hermes without a version, so it calls itself 0.0.0 and plugins that check a minimum version (VCC, the Claude provider, plan mode) are skipped. The repo pins the package as version 1.0.8 (`modules/features/hermes.nix`) — the release the pinned commit builds on — and updates it with the flake input.
 
+The plugins are pinned apart from Hermes, so CI has Hermes answer one message with them on lugh's own settings, against a stand-in for nabu (`modules/features/hermes/plugin-check.py`): an update that breaks a plugin fails its pull request. To run it by hand: `nix build -L .#checks.x86_64-linux.hermes-plugins`.
+
 Two units run on lugh:
 
 - `hermes-agent.service` — the gateway that runs the agent, its scheduled jobs and tools.
