@@ -77,7 +77,10 @@
             ALLOW_ONLY_EXTERNAL_REGISTRATION = true;
             SHOW_REGISTRATION_BUTTON = false;
             ENABLE_INTERNAL_SIGNIN = false;
-            REQUIRE_SIGNIN_VIEW = true;
+            # Off so public repositories (Cosmos) can be read without an account; private ones still need one. Forgejo
+            # 15 reads this as a plain boolean: Gitea's "expensive" (sign-in only for archives, blame and history) isn't
+            # there and would silently count as false.
+            REQUIRE_SIGNIN_VIEW = false;
             ENABLE_NOTIFY_MAIL = false;
           };
           oauth2_client = {
