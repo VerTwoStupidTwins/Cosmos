@@ -16,6 +16,7 @@ in
       # Deployed from the desktops (rebuild-nisaba, deploy.nix), built on lugh.
       nixos.build-target
       nixos.observed
+      nixos.monitor
       nixos.gpu-intel
       nixos.media
       nixos.media-av1
@@ -23,6 +24,12 @@ in
       nixos.backup-target
       nixos.backup
     ];
+
+    # The desktop bar's homelab overlay reads nisaba's monitor, including the /tank NAS array.
+    monitor = {
+      allowStation = true;
+      extraDisks = [ "/tank" ];
+    };
 
     # To itself nightly, from the NVMe to the array: every app's database and settings, and home. Not what's big and
     # comes back on its own (container images, unfinished downloads, transcodes, metrics). The media itself isn't

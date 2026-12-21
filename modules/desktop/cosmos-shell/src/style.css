@@ -2023,3 +2023,74 @@ window.cosmos-dash {
   font-size: 11.5px;
   font-weight: 600;
 }
+
+/* Homelab 2-host switcher bar (all-hosts health chips + pair pager). */
+.cosmos-dash .lab-bar {
+  padding: 6px 8px;
+  border-radius: 999px;
+  border: 1px solid alpha(@outline_variant, 0.3);
+  background: @surface_container;
+}
+.cosmos-dash button.lab-host-chip {
+  all: unset;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: transparent;
+  color: @on_surface_variant;
+  font-size: 12.5px;
+  font-weight: 700;
+  transition:
+    background 160ms ease,
+    color 160ms ease;
+}
+.cosmos-dash button.lab-host-chip:hover {
+  background: @surface_container_high;
+  color: @on_surface;
+}
+.cosmos-dash button.lab-host-chip.active {
+  background: @primary_container;
+  color: @on_primary_container;
+}
+.cosmos-dash .lab-dot {
+  border-radius: 999px;
+  background: @on_surface_variant;
+}
+.cosmos-dash .lab-dot.tone-good {
+  background: @tertiary;
+}
+.cosmos-dash .lab-dot.tone-warn {
+  background: @secondary;
+}
+.cosmos-dash .lab-dot.tone-error {
+  background: @error;
+}
+.cosmos-dash .lab-pager {
+  padding-left: 6px;
+  border-left: 1px solid alpha(@outline_variant, 0.3);
+}
+.cosmos-dash button.lab-page-btn {
+  all: unset;
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: 999px;
+  background: @surface_container_high;
+  color: @on_surface_variant;
+  transition:
+    background 160ms ease,
+    color 160ms ease;
+}
+.cosmos-dash button.lab-page-btn:hover {
+  background: @surface_container_highest;
+  color: @on_surface;
+}
+.cosmos-dash button.lab-page-btn .symbol {
+  font-size: 18px;
+}
+.cosmos-dash .lab-page-label {
+  min-width: 34px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: @on_surface_variant;
+  font-feature-settings: "tnum";
+}

@@ -21,6 +21,12 @@
           description = "TCP ports that should be listening, by what listens on them.";
         };
 
+        extraDisks = mkOption {
+          type = types.listOf types.str;
+          default = [ ];
+          description = "Additional mount points beyond / and /boot for the monitor to report.";
+        };
+
         command = mkOption {
           type = types.listOf types.str;
           readOnly = true;

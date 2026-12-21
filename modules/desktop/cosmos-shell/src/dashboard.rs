@@ -44,6 +44,8 @@ pub enum DashboardMsg {
     LabCheck,
     LabLoaded(Vec<LabHost>),
     LabPollTick,
+    LabPickHost(String),
+    LabStepPage(isize),
     ThemeChanged,
 }
 
@@ -115,6 +117,8 @@ pub struct Dashboard {
     system: SystemSnapshot,
     row1_layout: (bool, bool),
     lab_hosts: Vec<LabHost>,
+    /// Up to 2 hostnames currently displayed side-by-side on the Homelab tab.
+    lab_selected: Vec<String>,
     lab_checking: bool,
     lab_checked_at: Option<Instant>,
     lab_checked_wall: Option<DateTime<Local>>,
@@ -165,6 +169,9 @@ pub struct DashboardWidgets {
     dsk_pill: gtk::Label,
     dsk_list: gtk::Box,
     // Homelab tab widgets
+    lab_bar: gtk::Box,
+    lab_chips: gtk::Box,
+    lab_page_label: gtk::Label,
     lab_empty: gtk::Label,
     lab_grid: gtk::Grid,
 }
@@ -384,9 +391,45 @@ impl Component for Dashboard {
         // ==== Tab 2: Homelab ====
         let lab_box = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
-            .spacing(10)
+            .spacing(12)
             .width_request(896)
             .build();
+
+        // Host switcher strip (shown when >2 servers exist): clickable server pills with live health dots
+        // on the left, plus ‹ / › pair-paging controls on the right so at most 2 hosts are shown at once.
+        let lab_bar = gtk::Box::builder()
+            .spacing(10)
+            .valign(gtk::Align::Center)
+            .visible(false)
+            .css_classes(["lab-bar"])
+            .build();
+        let lab_chips = gtk::Box::builder()
+            .spacing(6)
+            .hexpand(true)
+            .valign(gtk::Align::Center)
+            .build();
+        let lab_pager = gtk::Box::builder()
+            .spacing(4)
+            .valign(gtk::Align::Center)
+            .css_classes(["lab-pager"])
+            .build();
+        let prev_page = icon_btn("chevron_left", &["lab-page-btn"]);
+        prev_page.set_tooltip_text(Some("Previous pair (←)"));
+        let s = sender.clone();
+        prev_page.connect_clicked(move |_| s.input(DashboardMsg::LabStepPage(-1)));
+        let lab_page_label = gtk::Label::builder()
+            .css_classes(["lab-page-label"])
+            .build();
+        let next_page = icon_btn("chevron_right", &["lab-page-btn"]);
+        next_page.set_tooltip_text(Some("Next pair (→)"));
+        let s = sender.clone();
+        next_page.connect_clicked(move |_| s.input(DashboardMsg::LabStepPage(1)));
+        lab_pager.append(&prev_page);
+        lab_pager.append(&lab_page_label);
+        lab_pager.append(&next_page);
+        lab_bar.append(&lab_chips);
+        lab_bar.append(&lab_pager);
+
         let lab_empty = gtk::Label::builder()
             .label("Checking homelab…")
             .halign(gtk::Align::Center)
@@ -400,6 +443,7 @@ impl Component for Dashboard {
             .column_homogeneous(true)
             .visible(false)
             .build();
+        lab_box.append(&lab_bar);
         lab_box.append(&lab_empty);
         lab_box.append(&lab_grid);
 
@@ -431,6 +475,8 @@ impl Component for Dashboard {
                 gdk::Key::_1 => s.input(DashboardMsg::SelectTab(DashTab::System)),
                 gdk::Key::_2 if has_lab => s.input(DashboardMsg::SelectTab(DashTab::Homelab)),
                 gdk::Key::Tab if has_lab => s.input(DashboardMsg::SwitchTab),
+                gdk::Key::Left if has_lab => s.input(DashboardMsg::LabStepPage(-1)),
+                gdk::Key::Right if has_lab => s.input(DashboardMsg::LabStepPage(1)),
                 _ => return glib::Propagation::Proceed,
             }
             glib::Propagation::Stop
@@ -445,6 +491,7 @@ impl Component for Dashboard {
             system: SystemSnapshot::default(),
             row1_layout: (true, true),
             lab_hosts: Vec::new(),
+            lab_selected: Vec::new(),
             lab_checking: false,
             lab_checked_at: None,
             lab_checked_wall: None,
@@ -492,6 +539,9 @@ impl Component for Dashboard {
             net_addrs,
             dsk_pill,
             dsk_list,
+            lab_bar,
+            lab_chips,
+            lab_page_label,
             lab_empty,
             lab_grid,
         };
@@ -522,6 +572,7 @@ impl Component for Dashboard {
                     self.render_system(w);
                     if tab == DashTab::Homelab {
                         self.maybe_check_lab(&sender, false);
+                        self.render_lab(w, &sender);
                     }
                     self.sync_lab_timer(&sender);
                 }
@@ -558,17 +609,18 @@ impl Component for Dashboard {
                 self.maybe_check_lab(&sender, true);
                 if self.open && self.tab == DashTab::Homelab {
                     self.render_header(w);
-                    self.render_lab(w);
+                    self.render_lab(w, &sender);
                 }
             }
             DashboardMsg::LabLoaded(hosts) => {
                 self.lab_checking = false;
                 self.lab_hosts = hosts;
+                self.ensure_lab_selection();
                 self.lab_checked_at = Some(Instant::now());
                 self.lab_checked_wall = Some(Local::now());
                 if self.open && self.tab == DashTab::Homelab {
                     self.render_header(w);
-                    self.render_lab(w);
+                    self.render_lab(w, &sender);
                 }
             }
             DashboardMsg::LabPollTick => {
@@ -576,6 +628,48 @@ impl Component for Dashboard {
                     self.maybe_check_lab(&sender, true);
                     self.render_header(w);
                 }
+            }
+            DashboardMsg::LabPickHost(name) => {
+                if self.lab_hosts.len() <= 2 {
+                    return;
+                }
+                if !self.lab_selected.contains(&name) {
+                    if self.lab_selected.len() >= 2 {
+                        self.lab_selected.remove(0);
+                    }
+                    self.lab_selected.push(name);
+                    if self.open && self.tab == DashTab::Homelab {
+                        self.render_lab(w, &sender);
+                    }
+                }
+            }
+            DashboardMsg::LabStepPage(delta) => {
+                if !self.open || self.tab != DashTab::Homelab || self.lab_hosts.len() <= 2 {
+                    return;
+                }
+                let n = self.lab_hosts.len();
+                let pages = n.div_ceil(2);
+                let cur_first = self
+                    .lab_selected
+                    .first()
+                    .and_then(|name| self.lab_hosts.iter().position(|h| &h.host == name))
+                    .unwrap_or(0);
+                let cur_page = cur_first / 2;
+                let next_page = (cur_page as isize + delta).rem_euclid(pages as isize) as usize;
+                let start = next_page * 2;
+                self.lab_selected = self
+                    .lab_hosts
+                    .iter()
+                    .skip(start)
+                    .take(2)
+                    .map(|h| h.host.clone())
+                    .collect();
+                // If the final page has only 1 host (odd server count), pair it with the previous host.
+                if self.lab_selected.len() == 1 && n >= 2 {
+                    self.lab_selected
+                        .insert(0, self.lab_hosts[n - 2].host.clone());
+                }
+                self.render_lab(w, &sender);
             }
             DashboardMsg::ThemeChanged => {
                 self.charts.borrow_mut().palette = Some(ChartPalette::load());
@@ -605,7 +699,7 @@ impl Dashboard {
                 self.render_system(w);
             } else {
                 self.maybe_check_lab(sender, false);
-                self.render_lab(w);
+                self.render_lab(w, sender);
             }
             self.sync_lab_timer(sender);
         }
@@ -999,11 +1093,28 @@ impl Dashboard {
         }
     }
 
-    fn render_lab(&self, w: &DashboardWidgets) {
+    fn ensure_lab_selection(&mut self) {
+        self.lab_selected
+            .retain(|name| self.lab_hosts.iter().any(|h| &h.host == name));
+        for h in &self.lab_hosts {
+            if self.lab_selected.len() >= 2 {
+                break;
+            }
+            if !self.lab_selected.contains(&h.host) {
+                self.lab_selected.push(h.host.clone());
+            }
+        }
+    }
+
+    fn render_lab(&self, w: &DashboardWidgets, sender: &ComponentSender<Self>) {
         while let Some(c) = w.lab_grid.first_child() {
             w.lab_grid.remove(&c);
         }
+        while let Some(c) = w.lab_chips.first_child() {
+            w.lab_chips.remove(&c);
+        }
         if self.lab_hosts.is_empty() {
+            w.lab_bar.set_visible(false);
             w.lab_empty.set_label(if self.lab_checking {
                 "Asking the homelab…"
             } else {
@@ -1016,8 +1127,66 @@ impl Dashboard {
         w.lab_empty.set_visible(false);
         w.lab_grid.set_visible(true);
 
-        let cols = if self.lab_hosts.len() > 1 { 2 } else { 1 };
-        for (i, host) in self.lab_hosts.iter().enumerate() {
+        let show_switcher = self.lab_hosts.len() > 2;
+        w.lab_bar.set_visible(show_switcher);
+        if show_switcher {
+            for host in &self.lab_hosts {
+                let selected = self.lab_selected.contains(&host.host);
+                let btn = gtk::Button::builder()
+                    .css_classes(["lab-host-chip"])
+                    .focusable(false)
+                    .build();
+                if selected {
+                    btn.add_css_class("active");
+                }
+                let inner = gtk::Box::builder()
+                    .spacing(7)
+                    .valign(gtk::Align::Center)
+                    .build();
+                let dot = gtk::Box::builder()
+                    .width_request(8)
+                    .height_request(8)
+                    .valign(gtk::Align::Center)
+                    .css_classes(["lab-dot"])
+                    .build();
+                let tone = match &host.report {
+                    None => Tone::Error,
+                    Some(r) if r.status == "ok" => Tone::Good,
+                    Some(_) => Tone::Warn,
+                };
+                set_tone(&dot, tone);
+                inner.append(&dot);
+                inner.append(&gtk::Label::new(Some(&capitalize(&host.host))));
+                btn.set_child(Some(&inner));
+                let s = sender.clone();
+                let name = host.host.clone();
+                btn.connect_clicked(move |_| s.input(DashboardMsg::LabPickHost(name.clone())));
+                w.lab_chips.append(&btn);
+            }
+
+            let pages = self.lab_hosts.len().div_ceil(2);
+            let cur_page = self
+                .lab_selected
+                .first()
+                .and_then(|name| self.lab_hosts.iter().position(|h| &h.host == name))
+                .map(|i| i / 2 + 1)
+                .unwrap_or(1);
+            w.lab_page_label.set_label(&format!("{cur_page} / {pages}"));
+        }
+
+        // Render only the selected pair (at most 2 hosts side-by-side) in their natural host order.
+        let visible_hosts: Vec<&LabHost> = if show_switcher {
+            self.lab_hosts
+                .iter()
+                .filter(|h| self.lab_selected.contains(&h.host))
+                .take(2)
+                .collect()
+        } else {
+            self.lab_hosts.iter().collect()
+        };
+
+        let cols = if visible_hosts.len() > 1 { 2 } else { 1 };
+        for (i, host) in visible_hosts.into_iter().enumerate() {
             let card = build_lab_host_card(host);
             let col = (i % cols) as i32;
             let row = (i / cols) as i32;

@@ -5,8 +5,10 @@ let
   # plate checks, by host key (modules/base/known-hosts.nix). Each of them sets monitor.allowStation.
   stationKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMw0/t1en+PuDl7iQiW/6f0DLorwLSHcLP+WdOtpYIxw station-monitor";
   labHosts = lib.getAttrs [
+    "kuebiko"
     "lugh"
     "nabu"
+    "nisaba"
   ] config.cosmos.hostKeys;
 in
 {
@@ -64,7 +66,8 @@ in
         disks = [
           "/"
           "/boot"
-        ];
+        ]
+        ++ m.extraDisks;
         nvme_health_dir = nvmeHealthDir;
       };
 

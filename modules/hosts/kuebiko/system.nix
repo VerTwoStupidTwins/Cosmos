@@ -16,8 +16,15 @@ in
       nixos.build-target
       nixos.gpu-nvidia
       nixos.observed
+      nixos.monitor
       nixos.frigate
     ];
+
+    # The desktop bar's homelab overlay reads kuebiko's monitor, including the recordings drive.
+    monitor = {
+      allowStation = true;
+      extraDisks = [ "/var/lib/frigate/recordings" ];
+    };
 
     gpu.nvidia.cudaCapabilities = [ "8.6" ]; # RTX A2000
     observed.nvidia = true;
