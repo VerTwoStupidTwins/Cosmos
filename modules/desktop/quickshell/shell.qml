@@ -1,7 +1,5 @@
-// The shell's entry point. The top bar, Quick Settings, power menu, launcher, wallpaper picker,
-// clipboard history, drives dropdown, screenshot notifier, keyboard backlight and 2-in-1 tablet/pen
-// helpers are all in cosmos-shell (Rust) now; this keeps only the three remaining pages (station,
-// lab, media).
+// The shell's entry point. Only the two remaining dashboards (station, lab) are hosted here until
+// moved into cosmos-shell.
 import Quickshell
 import Quickshell.Io
 
@@ -24,33 +22,10 @@ ShellRoot {
         }
     }
 
-    // `qs -c bar ipc call media toggle` for the media plate, and play-pause / next / previous
-    // for the player the bar follows.
-    IpcHandler {
-        target: "media"
-
-        function toggle(): void {
-            Media.toggle();
-        }
-        function playPause(): void {
-            Media.active?.togglePlaying();
-        }
-        function next(): void {
-            Media.active?.next();
-        }
-        function previous(): void {
-            Media.active?.previous();
-        }
-    }
-
-    // The three pages still hosted here until moved into cosmos-shell.
     StationPanel {
         screen: Quickshell.screens[0]
     }
     LabPanel {
-        screen: Quickshell.screens[0]
-    }
-    MediaPanel {
         screen: Quickshell.screens[0]
     }
 }

@@ -1586,3 +1586,195 @@ window.cosmos-drives {
 .cosmos-drives button.drv-vol-btn.busy {
   opacity: 0.6;
 }
+
+/* ---- Media Player top-left dropdown (Look A: clean matte M3 card) -------------------------------------------- */
+
+window.cosmos-media {
+  background: transparent;
+}
+.cosmos-media .med-card {
+  padding: 18px;
+  border-radius: 28px;
+  border: 1px solid alpha(@outline_variant, 0.45);
+  background: @surface_container_low;
+  color: @on_surface;
+  font-family: "Plus Jakarta Sans", "Symbols Nerd Font", sans-serif;
+  font-size: 13.5px;
+  box-shadow:
+    0 20px 52px alpha(@scrim, 0.5),
+    0 4px 12px alpha(@scrim, 0.28);
+}
+.cosmos-media .med-card.shown {
+  animation: qs-in 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.cosmos-media .med-source-pill {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: @surface_container_high;
+  color: @on_surface_variant;
+  font-size: 12px;
+  font-weight: 700;
+}
+.cosmos-media .med-source-pill .symbol {
+  font-size: 15px;
+  color: @primary;
+}
+.cosmos-media button.med-player-chip {
+  all: unset;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: @surface_container_high;
+  color: @on_surface_variant;
+  font-size: 12px;
+  font-weight: 700;
+  transition:
+    border-radius 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 160ms ease,
+    color 160ms ease;
+}
+.cosmos-media button.med-player-chip:hover {
+  border-radius: 10px;
+  background: @surface_container_highest;
+  color: @on_surface;
+}
+.cosmos-media button.med-player-chip.active {
+  background: @primary_container;
+  color: @on_primary_container;
+}
+.cosmos-media button.med-player-chip .symbol {
+  font-size: 15px;
+}
+.cosmos-media button.med-icon-btn {
+  all: unset;
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 999px;
+  background: @surface_container_high;
+  color: @on_surface_variant;
+  transition:
+    border-radius 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 160ms ease,
+    color 160ms ease;
+}
+.cosmos-media button.med-icon-btn:hover {
+  border-radius: 12px;
+  background: @surface_container_highest;
+  color: @on_surface;
+}
+.cosmos-media .med-art-frame {
+  border-radius: 18px;
+  border: 1px solid alpha(@outline_variant, 0.28);
+  background: @surface_container_high;
+}
+.cosmos-media .med-art-fallback {
+  font-size: 36px;
+  color: @on_surface_variant;
+  opacity: 0.7;
+}
+.cosmos-media .med-title {
+  font-family: "Bricolage Grotesque", "Plus Jakarta Sans", sans-serif;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.2px;
+  color: @on_surface;
+}
+.cosmos-media .med-artist {
+  font-size: 13px;
+  font-weight: 600;
+  color: @primary;
+}
+.cosmos-media .med-album {
+  font-size: 12px;
+  color: @on_surface_variant;
+}
+.cosmos-media .med-time {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: @on_surface_variant;
+  font-feature-settings: "tnum";
+}
+.cosmos-media scale.med-scale trough {
+  min-height: 10px;
+  border-radius: 999px;
+  background: @surface_container_highest;
+}
+.cosmos-media scale.med-scale highlight {
+  min-height: 10px;
+  border-radius: 999px;
+  background: @primary;
+}
+.cosmos-media scale.med-scale slider {
+  min-width: 16px;
+  min-height: 16px;
+  margin: -3px 0;
+  border-radius: 999px;
+  background: @on_primary;
+  border: 2px solid @primary;
+  box-shadow: 0 2px 6px alpha(@scrim, 0.35);
+}
+.cosmos-media button.med-ctrl-btn {
+  all: unset;
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: 999px;
+  background: @surface_container;
+  color: @on_surface;
+  transition:
+    border-radius 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 160ms ease,
+    color 160ms ease,
+    opacity 160ms ease;
+}
+.cosmos-media button.med-ctrl-btn:hover {
+  border-radius: 12px;
+  background: @surface_container_high;
+}
+.cosmos-media button.med-ctrl-btn:disabled {
+  opacity: 0.35;
+}
+.cosmos-media button.med-ctrl-btn .symbol {
+  font-size: 22px;
+}
+.cosmos-media button.med-ctrl-btn.med-toggle {
+  min-width: 36px;
+  min-height: 36px;
+  background: transparent;
+  color: @on_surface_variant;
+}
+.cosmos-media button.med-ctrl-btn.med-toggle .symbol {
+  font-size: 19px;
+}
+.cosmos-media button.med-ctrl-btn.med-toggle:hover {
+  background: @surface_container_high;
+  color: @on_surface;
+}
+.cosmos-media button.med-ctrl-btn.med-toggle.active {
+  background: @secondary_container;
+  color: @on_secondary_container;
+}
+.cosmos-media button.med-play-btn {
+  all: unset;
+  min-width: 50px;
+  min-height: 50px;
+  border-radius: 999px;
+  background: @primary;
+  color: @on_primary;
+  transition:
+    border-radius 260ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 160ms ease,
+    transform 140ms ease;
+}
+.cosmos-media button.med-play-btn.playing {
+  border-radius: 16px;
+}
+.cosmos-media button.med-play-btn:hover {
+  transform: scale(1.04);
+}
+.cosmos-media button.med-play-btn:active {
+  transform: scale(0.96);
+}
+.cosmos-media button.med-play-btn .symbol {
+  font-size: 26px;
+  font-variation-settings: "FILL" 1, "wght" 600, "GRAD" 0, "opsz" 24;
+}

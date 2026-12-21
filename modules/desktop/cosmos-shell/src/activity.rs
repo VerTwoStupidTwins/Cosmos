@@ -18,7 +18,7 @@ use relm4::gtk::{gio, glib};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Activity {
-    pub media: Option<Media>,
+    pub players: Vec<Media>,
     pub drives: Drives,
     pub privacy: Privacy,
 }
@@ -26,26 +26,78 @@ pub struct Activity {
 impl Activity {
     pub fn apply(&mut self, update: ActivityUpdate) {
         match update {
-            ActivityUpdate::Media(m) => self.media = m,
+            ActivityUpdate::Media(players) => self.players = players,
             ActivityUpdate::Drives(d) => self.drives = d,
             ActivityUpdate::Privacy(p) => self.privacy = p,
         }
+    }
+
+    /// Returns the player the bar, panel, and media keys should follow: the explicitly picked player
+    /// while it is still active, otherwise the first playing player, otherwise the first paused player.
+    pub fn active_media(&self, picked: Option<&str>) -> Option<&Media> {
+        if let Some(bus) = picked
+            && let Some(p) = self.players.iter().find(|p| p.bus_name == bus)
+        {
+            return Some(p);
+        }
+        self.players
+            .iter()
+            .find(|p| p.playing)
+            .or_else(|| self.players.first())
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActivityUpdate {
-    Media(Option<Media>),
+    Media(Vec<Media>),
     Drives(Drives),
     Privacy(Privacy),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoopStatus {
+    None,
+    Playlist,
+    Track,
+}
+
+impl LoopStatus {
+    pub fn as_mpris(self) -> &'static str {
+        match self {
+            LoopStatus::None => "None",
+            LoopStatus::Playlist => "Playlist",
+            LoopStatus::Track => "Track",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            LoopStatus::None => LoopStatus::Playlist,
+            LoopStatus::Playlist => LoopStatus::Track,
+            LoopStatus::Track => LoopStatus::None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Media {
     pub bus_name: String,
+    pub identity: String,
+    pub can_raise: bool,
     pub playing: bool,
     pub title: String,
     pub artist: String,
+    pub album: String,
+    pub art_url: Option<String>,
+    pub track_id: Option<String>,
+    pub length_us: i64,
+    pub can_go_next: bool,
+    pub can_go_previous: bool,
+    pub can_play: bool,
+    pub can_pause: bool,
+    pub can_seek: bool,
+    pub shuffle: Option<bool>,
+    pub loop_status: Option<LoopStatus>,
 }
 
 impl Media {
@@ -90,6 +142,11 @@ pub fn follow<M: Send + 'static>(tx: Sender<M>, wrap: fn(ActivityUpdate) -> M) {
 const MPRIS_PREFIX: &str = "org.mpris.MediaPlayer2.";
 const PLAYERCTLD: &str = "org.mpris.MediaPlayer2.playerctld";
 
+struct MprisProxies {
+    player: gio::DBusProxy,
+    root: Option<gio::DBusProxy>,
+}
+
 fn watch_media<M: Send + 'static>(tx: Sender<M>, wrap: fn(ActivityUpdate) -> M) {
     glib::spawn_future_local(async move {
         let bus = match gio::bus_get_future(gio::BusType::Session).await {
@@ -100,15 +157,15 @@ fn watch_media<M: Send + 'static>(tx: Sender<M>, wrap: fn(ActivityUpdate) -> M) 
             }
         };
 
-        let players: Rc<RefCell<HashMap<String, gio::DBusProxy>>> =
+        let players: Rc<RefCell<HashMap<String, MprisProxies>>> =
             Rc::new(RefCell::new(HashMap::new()));
-        let last: Rc<RefCell<Option<Option<Media>>>> = Rc::new(RefCell::new(None));
+        let last: Rc<RefCell<Option<Vec<Media>>>> = Rc::new(RefCell::new(None));
 
         let recompute: Rc<dyn Fn()> = {
             let players = players.clone();
             let last = last.clone();
             Rc::new(move || {
-                let now = pick_media(&players.borrow());
+                let now = collect_media(&players.borrow());
                 if *last.borrow() != Some(now.clone()) {
                     *last.borrow_mut() = Some(now.clone());
                     tx.emit(wrap(ActivityUpdate::Media(now)));
@@ -124,7 +181,7 @@ fn watch_media<M: Send + 'static>(tx: Sender<M>, wrap: fn(ActivityUpdate) -> M) 
                 let players = players.clone();
                 let recompute = recompute.clone();
                 glib::spawn_future_local(async move {
-                    let Ok(proxy) = gio::DBusProxy::for_bus_future(
+                    let Ok(player) = gio::DBusProxy::for_bus_future(
                         gio::BusType::Session,
                         gio::DBusProxyFlags::NONE,
                         None,
@@ -136,7 +193,17 @@ fn watch_media<M: Send + 'static>(tx: Sender<M>, wrap: fn(ActivityUpdate) -> M) 
                     else {
                         return;
                     };
-                    proxy.connect_g_properties_changed(|_, _, _| {
+                    let root = gio::DBusProxy::for_bus_future(
+                        gio::BusType::Session,
+                        gio::DBusProxyFlags::NONE,
+                        None,
+                        &name,
+                        "/org/mpris/MediaPlayer2",
+                        "org.mpris.MediaPlayer2",
+                    )
+                    .await
+                    .ok();
+                    player.connect_g_properties_changed(|_, _, _| {
                         glib::idle_add_once(|| {
                             MEDIA_REFRESH.with(|slot| {
                                 if let Some(f) = slot.borrow().as_ref() {
@@ -145,7 +212,9 @@ fn watch_media<M: Send + 'static>(tx: Sender<M>, wrap: fn(ActivityUpdate) -> M) 
                             });
                         });
                     });
-                    players.borrow_mut().insert(name, proxy);
+                    players
+                        .borrow_mut()
+                        .insert(name, MprisProxies { player, root });
                     recompute();
                 });
             })
@@ -227,7 +296,7 @@ fn watch_media<M: Send + 'static>(tx: Sender<M>, wrap: fn(ActivityUpdate) -> M) 
     });
 }
 
-fn pick_media(players: &HashMap<String, gio::DBusProxy>) -> Option<Media> {
+fn collect_media(players: &HashMap<String, MprisProxies>) -> Vec<Media> {
     let has_direct = players.keys().any(|k| k != PLAYERCTLD);
     let mut names: Vec<&String> = players
         .keys()
@@ -235,9 +304,10 @@ fn pick_media(players: &HashMap<String, gio::DBusProxy>) -> Option<Media> {
         .collect();
     names.sort();
 
-    let mut paused: Option<Media> = None;
+    let mut out = Vec::new();
     for name in names {
-        let proxy = &players[name];
+        let entry = &players[name];
+        let proxy = &entry.player;
         let status = proxy
             .cached_property("PlaybackStatus")
             .and_then(|v| v.get::<String>())
@@ -247,26 +317,94 @@ fn pick_media(players: &HashMap<String, gio::DBusProxy>) -> Option<Media> {
             "Paused" => false,
             _ => continue,
         };
-        let (title, artist) = read_metadata(proxy, name);
-        let media = Media {
-            bus_name: name.clone(),
-            playing,
-            title,
-            artist,
+        let meta = read_metadata(proxy, name);
+        let fallback_id = friendly_bus_identity(name);
+        let identity = entry
+            .root
+            .as_ref()
+            .and_then(|r| r.cached_property("Identity"))
+            .and_then(|v| v.get::<String>())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(fallback_id);
+        let can_raise = entry
+            .root
+            .as_ref()
+            .and_then(|r| r.cached_property("CanRaise"))
+            .and_then(|v| v.get::<bool>())
+            .unwrap_or(false);
+
+        let prop_bool = |key: &str, default: bool| {
+            proxy
+                .cached_property(key)
+                .and_then(|v| v.get::<bool>())
+                .unwrap_or(default)
         };
-        if playing {
-            return Some(media);
-        }
-        if paused.is_none() {
-            paused = Some(media);
-        }
+        let shuffle = proxy
+            .cached_property("Shuffle")
+            .and_then(|v| v.get::<bool>());
+        let loop_status = proxy
+            .cached_property("LoopStatus")
+            .and_then(|v| v.get::<String>())
+            .and_then(|s| match s.as_str() {
+                "None" => Some(LoopStatus::None),
+                "Playlist" => Some(LoopStatus::Playlist),
+                "Track" => Some(LoopStatus::Track),
+                _ => None,
+            });
+
+        out.push(Media {
+            bus_name: name.clone(),
+            identity,
+            can_raise,
+            playing,
+            title: meta.title,
+            artist: meta.artist,
+            album: meta.album,
+            art_url: meta.art_url,
+            track_id: meta.track_id,
+            length_us: meta.length_us,
+            can_go_next: prop_bool("CanGoNext", true),
+            can_go_previous: prop_bool("CanGoPrevious", true),
+            can_play: prop_bool("CanPlay", true),
+            can_pause: prop_bool("CanPause", true),
+            can_seek: prop_bool("CanSeek", false),
+            shuffle,
+            loop_status,
+        });
     }
-    paused
+    out
 }
 
-fn read_metadata(proxy: &gio::DBusProxy, bus_name: &str) -> (String, String) {
+fn friendly_bus_identity(bus_name: &str) -> String {
+    let raw = bus_name
+        .strip_prefix(MPRIS_PREFIX)
+        .unwrap_or(bus_name)
+        .split('.')
+        .next()
+        .unwrap_or("Media");
+    let mut chars = raw.chars();
+    match chars.next() {
+        Some(c) => format!("{}{}", c.to_uppercase(), chars.as_str()),
+        None => "Media".into(),
+    }
+}
+
+struct TrackMeta {
+    title: String,
+    artist: String,
+    album: String,
+    art_url: Option<String>,
+    track_id: Option<String>,
+    length_us: i64,
+}
+
+fn read_metadata(proxy: &gio::DBusProxy, bus_name: &str) -> TrackMeta {
     let mut title = String::new();
     let mut artist = String::new();
+    let mut album = String::new();
+    let mut art_url = None;
+    let mut track_id = None;
+    let mut length_us = 0i64;
     if let Some(meta) = proxy.cached_property("Metadata") {
         for entry in meta.iter() {
             if entry.n_children() < 2 {
@@ -291,20 +429,48 @@ fn read_metadata(proxy: &gio::DBusProxy, bus_name: &str) -> (String, String) {
                         artist = artists.join(", ");
                     }
                 }
+                Some("xesam:album") => {
+                    if let Some(s) = inner.str() {
+                        album = s.trim().to_owned();
+                    }
+                }
+                Some("mpris:artUrl") => {
+                    if let Some(s) = inner.str()
+                        && !s.trim().is_empty()
+                    {
+                        art_url = Some(s.trim().to_owned());
+                    }
+                }
+                Some("mpris:trackid") => {
+                    if let Some(s) = inner.str()
+                        && !s.is_empty()
+                    {
+                        track_id = Some(s.to_owned());
+                    }
+                }
+                Some("mpris:length") => {
+                    length_us = inner
+                        .get::<i64>()
+                        .or_else(|| inner.get::<u64>().map(|u| u as i64))
+                        .or_else(|| inner.get::<i32>().map(i64::from))
+                        .unwrap_or(0)
+                        .max(0);
+                }
                 _ => {}
             }
         }
     }
     if title.is_empty() {
-        title = bus_name
-            .strip_prefix(MPRIS_PREFIX)
-            .unwrap_or(bus_name)
-            .split('.')
-            .next()
-            .unwrap_or("Media")
-            .to_owned();
+        title = friendly_bus_identity(bus_name);
     }
-    (title, artist)
+    TrackMeta {
+        title,
+        artist,
+        album,
+        art_url,
+        track_id,
+        length_us,
+    }
 }
 
 pub fn media_call(bus_name: &str, method: &'static str) {
@@ -325,6 +491,156 @@ pub fn media_call(bus_name: &str, method: &'static str) {
                 2000,
             )
             .await;
+    });
+}
+
+pub fn media_raise(bus_name: &str) {
+    let dest = bus_name.to_owned();
+    glib::spawn_future_local(async move {
+        let Ok(bus) = gio::bus_get_future(gio::BusType::Session).await else {
+            return;
+        };
+        let _ = bus
+            .call_future(
+                Some(&dest),
+                "/org/mpris/MediaPlayer2",
+                "org.mpris.MediaPlayer2",
+                "Raise",
+                None,
+                None,
+                gio::DBusCallFlags::NONE,
+                2000,
+            )
+            .await;
+    });
+}
+
+pub fn media_set_position(bus_name: &str, track_id: Option<&str>, target_us: i64, current_us: i64) {
+    let dest = bus_name.to_owned();
+    let tid = track_id.map(str::to_owned);
+    glib::spawn_future_local(async move {
+        let Ok(bus) = gio::bus_get_future(gio::BusType::Session).await else {
+            return;
+        };
+        if let Some(path) = tid.and_then(|t| glib::variant::ObjectPath::try_from(t.as_str()).ok()) {
+            let params = (path, target_us).to_variant();
+            if bus
+                .call_future(
+                    Some(&dest),
+                    "/org/mpris/MediaPlayer2",
+                    "org.mpris.MediaPlayer2.Player",
+                    "SetPosition",
+                    Some(&params),
+                    None,
+                    gio::DBusCallFlags::NONE,
+                    2000,
+                )
+                .await
+                .is_ok()
+            {
+                return;
+            }
+        }
+        let delta = target_us - current_us;
+        let params = (delta,).to_variant();
+        let _ = bus
+            .call_future(
+                Some(&dest),
+                "/org/mpris/MediaPlayer2",
+                "org.mpris.MediaPlayer2.Player",
+                "Seek",
+                Some(&params),
+                None,
+                gio::DBusCallFlags::NONE,
+                2000,
+            )
+            .await;
+    });
+}
+
+pub fn media_seek(bus_name: &str, offset_us: i64) {
+    let dest = bus_name.to_owned();
+    glib::spawn_future_local(async move {
+        let Ok(bus) = gio::bus_get_future(gio::BusType::Session).await else {
+            return;
+        };
+        let params = (offset_us,).to_variant();
+        let _ = bus
+            .call_future(
+                Some(&dest),
+                "/org/mpris/MediaPlayer2",
+                "org.mpris.MediaPlayer2.Player",
+                "Seek",
+                Some(&params),
+                None,
+                gio::DBusCallFlags::NONE,
+                2000,
+            )
+            .await;
+    });
+}
+
+pub fn media_set_shuffle(bus_name: &str, shuffle: bool) {
+    media_set_prop(bus_name, "Shuffle", shuffle.to_variant());
+}
+
+pub fn media_set_loop(bus_name: &str, status: LoopStatus) {
+    media_set_prop(bus_name, "LoopStatus", status.as_mpris().to_variant());
+}
+
+fn media_set_prop(bus_name: &str, prop: &'static str, value: glib::Variant) {
+    let dest = bus_name.to_owned();
+    glib::spawn_future_local(async move {
+        let Ok(bus) = gio::bus_get_future(gio::BusType::Session).await else {
+            return;
+        };
+        let params = ("org.mpris.MediaPlayer2.Player", prop, value).to_variant();
+        let _ = bus
+            .call_future(
+                Some(&dest),
+                "/org/mpris/MediaPlayer2",
+                "org.freedesktop.DBus.Properties",
+                "Set",
+                Some(&params),
+                None,
+                gio::DBusCallFlags::NONE,
+                2000,
+            )
+            .await;
+    });
+}
+
+/// Reads the live `Position` (in microseconds) over session D-Bus without polling when closed.
+pub fn media_read_position(bus_name: &str, on_pos: impl FnOnce(String, i64) + 'static) {
+    let dest = bus_name.to_owned();
+    glib::spawn_future_local(async move {
+        let Ok(bus) = gio::bus_get_future(gio::BusType::Session).await else {
+            return;
+        };
+        let params = ("org.mpris.MediaPlayer2.Player", "Position").to_variant();
+        let Ok(reply) = bus
+            .call_future(
+                Some(&dest),
+                "/org/mpris/MediaPlayer2",
+                "org.freedesktop.DBus.Properties",
+                "Get",
+                Some(&params),
+                Some(glib::VariantTy::new("(v)").unwrap()),
+                gio::DBusCallFlags::NONE,
+                1500,
+            )
+            .await
+        else {
+            return;
+        };
+        let val = reply.child_value(0);
+        let inner = val.as_variant().unwrap_or(val);
+        if let Some(pos) = inner
+            .get::<i64>()
+            .or_else(|| inner.get::<u64>().map(|u| u as i64))
+        {
+            on_pos(dest, pos.max(0));
+        }
     });
 }
 

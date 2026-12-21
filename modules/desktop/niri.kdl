@@ -280,7 +280,7 @@ binds {
     Mod+Alt+A hotkey-overlay-title="Audio" { spawn "cosmos-shell" "audio"; }
     Mod+Alt+W hotkey-overlay-title="Network" { spawn "cosmos-shell" "network"; }
     Mod+Alt+B hotkey-overlay-title="Bluetooth" { spawn "cosmos-shell" "bluetooth"; }
-    Mod+Alt+M hotkey-overlay-title="Media" { spawn "qs" "-c" "bar" "ipc" "call" "media" "toggle"; }
+    Mod+Alt+M hotkey-overlay-title="Media" { spawn "cosmos-shell" "media"; }
     Mod+Alt+D hotkey-overlay-title="Drives" { spawn "cosmos-shell" "drives"; }
     Mod+Alt+P hotkey-overlay-title="Pen Menu" { spawn "cosmos-shell" "pen" "menu"; }
     Mod+Alt+C hotkey-overlay-title="Caffeine" { spawn "cosmos-shell" "caffeine"; }
@@ -309,10 +309,10 @@ binds {
     XF86AudioLowerVolume allow-when-locked=true { spawn "swayosd-client" "--output-volume" "-10"; }
     XF86AudioMute        allow-when-locked=true { spawn "swayosd-client" "--output-volume" "mute-toggle"; }
     XF86AudioMicMute     allow-when-locked=true { spawn "swayosd-client" "--input-volume" "mute-toggle"; }
-    XF86AudioPlay        allow-when-locked=true { spawn-sh "playerctl play-pause"; }
-    XF86AudioStop        allow-when-locked=true { spawn-sh "playerctl stop"; }
-    XF86AudioPrev        allow-when-locked=true { spawn-sh "playerctl previous"; }
-    XF86AudioNext        allow-when-locked=true { spawn-sh "playerctl next"; }
+    XF86AudioPlay        allow-when-locked=true { spawn "cosmos-shell" "media" "play-pause"; }
+    XF86AudioStop        allow-when-locked=true { spawn "cosmos-shell" "media" "stop"; }
+    XF86AudioPrev        allow-when-locked=true { spawn "cosmos-shell" "media" "previous"; }
+    XF86AudioNext        allow-when-locked=true { spawn "cosmos-shell" "media" "next"; }
     XF86MonBrightnessUp   allow-when-locked=true { spawn "swayosd-client" "--brightness" "+10"; }
     XF86MonBrightnessDown allow-when-locked=true { spawn "swayosd-client" "--brightness" "-10"; }
     Alt+XF86MonBrightnessUp   allow-when-locked=true { spawn "cosmos-shell" "kbdlight" "up"; }

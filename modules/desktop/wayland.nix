@@ -205,6 +205,8 @@
                       pkgs.libnotify
                       pkgs.wl-clipboard
                       pkgs.xdg-utils
+                      pkgs.curl # remote MPRIS album art fetch
+                      pkgs.playerctl # fallback when no active MPRIS player is running
                     ]
                     ++ lib.optionals convertible [
                       pkgs.evtest

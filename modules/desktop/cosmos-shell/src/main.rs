@@ -17,6 +17,7 @@ mod clipboard;
 mod drives;
 mod kbdlight;
 mod launcher;
+mod media;
 mod niri;
 mod notifications;
 mod pen;
@@ -44,6 +45,7 @@ use crate::clipboard::{Clipboard, ClipboardMsg};
 use crate::drives::{DrivesMsg, DrivesPanel};
 use crate::kbdlight::{KbdLight, KbdLightAction};
 use crate::launcher::{Launcher, LauncherMsg};
+use crate::media::{MediaMsg, MediaOutput, MediaPanel};
 use crate::niri::{NiriEvent, NiriView};
 use crate::pen::{PenMenu, PenMsg, PenOutput};
 use crate::power::{PowerMenu, PowerMsg};
@@ -78,12 +80,15 @@ enum Msg {
     Wallpaper,
     Clipboard,
     Drives,
+    MediaPanel,
+    MediaPicked(String),
     ToggleCaffeine,
     ToggleNightLight,
     ToggleDnd,
     RecordToggle(RecMode),
     RecordStop,
     MediaPlayPause,
+    MediaStop,
     MediaStep(bool),
 }
 
@@ -95,6 +100,7 @@ struct Bar {
     dnd: bool,
     status: Status,
     activity: Activity,
+    picked_player: Option<String>,
     rec_state: RecState,
     caffeine: Caffeine,
     night_light: NightLight,
@@ -108,6 +114,7 @@ struct Bar {
     wallpaper: Controller<WallpaperPicker>,
     clipboard: Controller<Clipboard>,
     drives: Controller<DrivesPanel>,
+    media: Controller<MediaPanel>,
 }
 
 /// One monitor's top bar window and its widgets.
@@ -219,9 +226,8 @@ impl BarSurface {
         media_box.append(&media_icon);
         media_box.append(&media_label);
         media.set_child(Some(&media_box));
-        media.connect_clicked(|_| {
-            spawn_detached(&["qs", "-c", "bar", "ipc", "call", "media", "toggle"]);
-        });
+        let s = sender.clone();
+        media.connect_clicked(move |_| s.input(Msg::MediaPanel));
         let s = sender.clone();
         on_right_click_cb(&media, move || s.input(Msg::MediaPlayPause));
         let s = sender.clone();
@@ -566,6 +572,11 @@ impl Component for Bar {
         register_action(WALLPAPER_ACTION, &sender, || Msg::Wallpaper);
         register_action(CLIPBOARD_ACTION, &sender, || Msg::Clipboard);
         register_action(DRIVES_ACTION, &sender, || Msg::Drives);
+        register_action(MEDIA_ACTION, &sender, || Msg::MediaPanel);
+        register_action(MEDIA_PLAY_PAUSE_ACTION, &sender, || Msg::MediaPlayPause);
+        register_action(MEDIA_STOP_ACTION, &sender, || Msg::MediaStop);
+        register_action(MEDIA_NEXT_ACTION, &sender, || Msg::MediaStep(false));
+        register_action(MEDIA_PREV_ACTION, &sender, || Msg::MediaStep(true));
         register_action(SETTINGS_ACTION, &sender, || {
             Msg::QuickSettings(QsPage::Home)
         });
@@ -627,6 +638,13 @@ impl Component for Bar {
                     QuickSettingsOutput::Record => Msg::RecordToggle(RecMode::Region),
                 });
 
+        let media =
+            MediaPanel::builder()
+                .launch(())
+                .forward(sender.input_sender(), |out| match out {
+                    MediaOutput::Picked(bus) => Msg::MediaPicked(bus),
+                });
+
         let mut model = Bar {
             niri: NiriView::default(),
             date: String::new(),
@@ -635,6 +653,7 @@ impl Component for Bar {
             dnd: false,
             status: Status::default(),
             activity: Activity::default(),
+            picked_player: None,
             rec_state: RecState::Idle,
             caffeine: Caffeine::default(),
             night_light: night_light_mgr,
@@ -648,6 +667,7 @@ impl Component for Bar {
             wallpaper: WallpaperPicker::builder().launch(()).detach(),
             clipboard: Clipboard::builder().launch(()).detach(),
             drives: DrivesPanel::builder().launch(()).detach(),
+            media,
         };
         let mut widgets = Widgets { primary, extras };
         model.draw_clock(&widgets, true);
@@ -688,7 +708,16 @@ impl Component for Bar {
             }
             Msg::Activity(update) => {
                 let drives_changed = matches!(update, ActivityUpdate::Drives(_));
+                let media_changed = matches!(update, ActivityUpdate::Media(_));
                 self.activity.apply(update);
+                if media_changed {
+                    if let Some(bus) = self.picked_player.as_deref()
+                        && !self.activity.players.iter().any(|p| p.bus_name == bus)
+                    {
+                        self.picked_player = None;
+                    }
+                    self.sync_media();
+                }
                 self.draw_media(widgets);
                 self.draw_badges(widgets);
                 if drives_changed {
@@ -727,6 +756,7 @@ impl Component for Bar {
                 self.wallpaper.emit(WallpaperMsg::Close);
                 self.clipboard.emit(ClipboardMsg::Close);
                 self.drives.emit(DrivesMsg::Close);
+                self.media.emit(MediaMsg::Close);
                 self.pen.emit(PenMsg::Close);
                 self.power.emit(PowerMsg::Toggle);
             }
@@ -736,6 +766,7 @@ impl Component for Bar {
                 self.wallpaper.emit(WallpaperMsg::Close);
                 self.clipboard.emit(ClipboardMsg::Close);
                 self.drives.emit(DrivesMsg::Close);
+                self.media.emit(MediaMsg::Close);
                 self.pen.emit(PenMsg::Close);
                 self.qs.emit(QuickSettingsMsg::TogglePage(page));
             }
@@ -745,6 +776,7 @@ impl Component for Bar {
                 self.wallpaper.emit(WallpaperMsg::Close);
                 self.clipboard.emit(ClipboardMsg::Close);
                 self.drives.emit(DrivesMsg::Close);
+                self.media.emit(MediaMsg::Close);
                 self.pen.emit(PenMsg::Close);
                 self.launcher.emit(LauncherMsg::Toggle);
             }
@@ -754,6 +786,7 @@ impl Component for Bar {
                 self.launcher.emit(LauncherMsg::Close);
                 self.clipboard.emit(ClipboardMsg::Close);
                 self.drives.emit(DrivesMsg::Close);
+                self.media.emit(MediaMsg::Close);
                 self.pen.emit(PenMsg::Close);
                 self.wallpaper.emit(WallpaperMsg::Toggle);
             }
@@ -763,6 +796,7 @@ impl Component for Bar {
                 self.launcher.emit(LauncherMsg::Close);
                 self.wallpaper.emit(WallpaperMsg::Close);
                 self.drives.emit(DrivesMsg::Close);
+                self.media.emit(MediaMsg::Close);
                 self.pen.emit(PenMsg::Close);
                 self.clipboard.emit(ClipboardMsg::Toggle);
             }
@@ -772,8 +806,23 @@ impl Component for Bar {
                 self.launcher.emit(LauncherMsg::Close);
                 self.wallpaper.emit(WallpaperMsg::Close);
                 self.clipboard.emit(ClipboardMsg::Close);
+                self.media.emit(MediaMsg::Close);
                 self.pen.emit(PenMsg::Close);
                 self.drives.emit(DrivesMsg::Toggle);
+            }
+            Msg::MediaPanel => {
+                self.power.emit(PowerMsg::Close);
+                self.qs.emit(QuickSettingsMsg::Close);
+                self.launcher.emit(LauncherMsg::Close);
+                self.wallpaper.emit(WallpaperMsg::Close);
+                self.clipboard.emit(ClipboardMsg::Close);
+                self.drives.emit(DrivesMsg::Close);
+                self.pen.emit(PenMsg::Close);
+                self.media.emit(MediaMsg::Toggle);
+            }
+            Msg::MediaPicked(bus) => {
+                self.picked_player = Some(bus);
+                self.draw_media(widgets);
             }
             Msg::ToggleCaffeine => {
                 self.caffeine.toggle();
@@ -789,13 +838,24 @@ impl Component for Bar {
             Msg::RecordToggle(mode) => self.recorder.toggle(mode),
             Msg::RecordStop => self.recorder.stop(),
             Msg::MediaPlayPause => {
-                if let Some(m) = &self.activity.media {
+                if let Some(m) = self.activity.active_media(self.picked_player.as_deref()) {
                     activity::media_call(&m.bus_name, "PlayPause");
+                } else {
+                    spawn_detached(&["playerctl", "play-pause"]);
+                }
+            }
+            Msg::MediaStop => {
+                if let Some(m) = self.activity.active_media(self.picked_player.as_deref()) {
+                    activity::media_call(&m.bus_name, "Stop");
+                } else {
+                    spawn_detached(&["playerctl", "stop"]);
                 }
             }
             Msg::MediaStep(up) => {
-                if let Some(m) = &self.activity.media {
+                if let Some(m) = self.activity.active_media(self.picked_player.as_deref()) {
                     activity::media_call(&m.bus_name, if up { "Previous" } else { "Next" });
+                } else {
+                    spawn_detached(&["playerctl", if up { "previous" } else { "next" }]);
                 }
             }
         }
@@ -803,6 +863,13 @@ impl Component for Bar {
 }
 
 impl Bar {
+    fn sync_media(&self) {
+        self.media.emit(MediaMsg::Sync {
+            players: self.activity.players.clone(),
+            picked: self.picked_player.clone(),
+        });
+    }
+
     fn sync_qs(&self) {
         self.qs.emit(QuickSettingsMsg::Sync {
             status: self.status.clone(),
@@ -933,8 +1000,9 @@ impl Bar {
     }
 
     fn draw_media(&self, widgets: &Widgets) {
+        let active = self.activity.active_media(self.picked_player.as_deref());
         for w in widgets.all_surfaces() {
-            match &self.activity.media {
+            match active {
                 Some(m) => {
                     w.media.set_visible(true);
                     w.title.set_max_width_chars(24);
@@ -1322,6 +1390,11 @@ const LAUNCHER_ACTION: &str = "launcher";
 const WALLPAPER_ACTION: &str = "wallpaper";
 const CLIPBOARD_ACTION: &str = "clipboard";
 const DRIVES_ACTION: &str = "drives";
+const MEDIA_ACTION: &str = "media";
+const MEDIA_PLAY_PAUSE_ACTION: &str = "media-play-pause";
+const MEDIA_STOP_ACTION: &str = "media-stop";
+const MEDIA_NEXT_ACTION: &str = "media-next";
+const MEDIA_PREV_ACTION: &str = "media-prev";
 const SETTINGS_ACTION: &str = "quick-settings";
 const AUDIO_ACTION: &str = "audio";
 const NETWORK_ACTION: &str = "network";
@@ -1354,6 +1427,11 @@ fn main() {
         ["wallpaper"] => remote(WALLPAPER_ACTION),
         ["clipboard"] => remote(CLIPBOARD_ACTION),
         ["drives"] => remote(DRIVES_ACTION),
+        ["media"] => remote(MEDIA_ACTION),
+        ["media", "play-pause"] => remote(MEDIA_PLAY_PAUSE_ACTION),
+        ["media", "stop"] => remote(MEDIA_STOP_ACTION),
+        ["media", "next"] => remote(MEDIA_NEXT_ACTION),
+        ["media", "previous"] | ["media", "prev"] => remote(MEDIA_PREV_ACTION),
         ["settings"] | ["quick-settings"] => remote(SETTINGS_ACTION),
         ["audio"] => remote(AUDIO_ACTION),
         ["network"] => remote(NETWORK_ACTION),
@@ -1374,7 +1452,7 @@ fn main() {
         ["tablet", "keyboard"] => remote(TABLET_KEYBOARD_ACTION),
         other => {
             eprintln!(
-                "unknown command {other:?}; usage: cosmos-shell [--dev | power | launcher | wallpaper | clipboard | drives | settings | audio | network | bluetooth | caffeine | nightlight | record region|screen|stop | kbdlight up|down|idle-on|idle-off | pen menu|note | tablet toggle|rotation|keyboard]"
+                "unknown command {other:?}; usage: cosmos-shell [--dev | power | launcher | wallpaper | clipboard | drives | media [play-pause|stop|next|previous] | settings | audio | network | bluetooth | caffeine | nightlight | record region|screen|stop | kbdlight up|down|idle-on|idle-off | pen menu|note | tablet toggle|rotation|keyboard]"
             );
             std::process::exit(2);
         }
