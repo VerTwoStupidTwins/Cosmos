@@ -292,10 +292,28 @@ window.cosmos-rec-hint {
   padding: 4px 5px;
 }
 
-/* Center clock island: muted date + bold expressive display time. */
-.clock {
+/* Center clock island: clickable pill (left-click: Command Station, right-click: Homelab). */
+button.clock {
+  all: unset;
   margin: 0 12px;
-  padding: 6px 18px;
+  min-height: 38px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid alpha(@outline_variant, 0.45);
+  background: alpha(@surface_container_low, 0.94);
+  box-shadow:
+    0 4px 14px alpha(@scrim, 0.28),
+    0 1px 3px alpha(@scrim, 0.18);
+  transition:
+    border-radius 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 180ms ease;
+}
+button.clock:hover {
+  border-radius: 14px;
+  background: @surface_container_high;
+}
+button.clock:active {
+  border-radius: 10px;
 }
 .clock-date {
   color: @on_surface_variant;
@@ -1777,4 +1795,231 @@ window.cosmos-media {
 .cosmos-media button.med-play-btn .symbol {
   font-size: 26px;
   font-variation-settings: "FILL" 1, "wght" 600, "GRAD" 0, "opsz" 24;
+}
+
+/* ---- Unified System + Homelab Dashboard ---------------------------------------------------------------------- */
+
+window.cosmos-dash {
+  background: transparent;
+}
+.cosmos-dash .dash-card {
+  padding: 20px 22px 22px;
+  border-radius: 30px;
+  border: 1px solid alpha(@outline_variant, 0.45);
+  background: @surface_container_low;
+  color: @on_surface;
+  font-family: "Plus Jakarta Sans", "Symbols Nerd Font", sans-serif;
+  font-size: 13.5px;
+  box-shadow:
+    0 24px 60px alpha(@scrim, 0.54),
+    0 6px 16px alpha(@scrim, 0.3);
+}
+.cosmos-dash .dash-card.shown {
+  animation: qs-in 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.cosmos-dash .dash-title {
+  font-family: "Bricolage Grotesque", "Plus Jakarta Sans", sans-serif;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.4px;
+  color: @on_surface;
+}
+.cosmos-dash .dash-sub {
+  font-size: 12px;
+  font-weight: 600;
+  color: @on_surface_variant;
+  font-feature-settings: "tnum";
+}
+.cosmos-dash button.dash-icon-btn {
+  all: unset;
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 999px;
+  background: @surface_container_high;
+  color: @on_surface_variant;
+  transition:
+    border-radius 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 160ms ease,
+    color 160ms ease;
+}
+.cosmos-dash button.dash-icon-btn:hover {
+  border-radius: 12px;
+  background: @surface_container_highest;
+  color: @on_surface;
+}
+.cosmos-dash button.dash-icon-btn:disabled {
+  opacity: 0.45;
+}
+
+/* M3 Expressive segmented pill switcher (System | Homelab). */
+.cosmos-dash .dash-seg {
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid alpha(@outline_variant, 0.35);
+  background: @surface_container;
+}
+.cosmos-dash button.dash-seg-btn {
+  all: unset;
+  min-height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: transparent;
+  color: @on_surface_variant;
+  font-size: 12.5px;
+  font-weight: 700;
+  transition:
+    background 180ms ease,
+    color 180ms ease;
+}
+.cosmos-dash button.dash-seg-btn:hover {
+  color: @on_surface;
+}
+.cosmos-dash button.dash-seg-btn.active {
+  background: @primary_container;
+  color: @on_primary_container;
+}
+.cosmos-dash button.dash-seg-btn .symbol {
+  font-size: 17px;
+}
+.cosmos-dash button.dash-seg-btn.active .symbol {
+  font-variation-settings: "FILL" 1, "wght" 600, "GRAD" 0, "opsz" 20;
+}
+
+/* Metric & host cards. */
+.cosmos-dash .dash-section {
+  padding: 14px 16px;
+  border-radius: 22px;
+  border: 1px solid alpha(@outline_variant, 0.28);
+  background: @surface_container;
+}
+.cosmos-dash .dash-sec-icon {
+  font-size: 18px;
+  color: @primary;
+}
+.cosmos-dash .dash-sec-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: @on_surface;
+}
+.cosmos-dash .dash-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: @surface_container_high;
+  color: @on_surface;
+  font-size: 11.5px;
+  font-weight: 800;
+  font-feature-settings: "tnum";
+}
+.cosmos-dash .dash-pill.tone-good {
+  background: @tertiary_container;
+  color: @on_tertiary_container;
+}
+.cosmos-dash .dash-pill.tone-warn {
+  background: @secondary_container;
+  color: @on_secondary_container;
+}
+.cosmos-dash .dash-pill.tone-error {
+  background: @error_container;
+  color: @on_error_container;
+}
+
+.cosmos-dash .dash-kv-k {
+  font-size: 11px;
+  font-weight: 600;
+  color: @on_surface_variant;
+}
+.cosmos-dash .dash-kv-v {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: @on_surface;
+  font-feature-settings: "tnum";
+}
+.cosmos-dash .dash-kv-v.accent-tertiary {
+  color: @tertiary;
+}
+.cosmos-dash .mono {
+  font-family: "CaskaydiaCove Nerd Font", monospace;
+}
+.cosmos-dash .tone-good {
+  color: @tertiary;
+}
+.cosmos-dash .tone-warn {
+  color: @secondary;
+}
+.cosmos-dash .tone-error {
+  color: @error;
+}
+
+.cosmos-dash progressbar.dash-bar trough {
+  min-height: 7px;
+  border-radius: 999px;
+  background: @surface_container_highest;
+}
+.cosmos-dash progressbar.dash-bar progress {
+  min-height: 7px;
+  border-radius: 999px;
+  background: @primary;
+}
+.cosmos-dash progressbar.dash-bar.good progress {
+  background: @tertiary;
+}
+.cosmos-dash progressbar.dash-bar.warn progress {
+  background: @secondary;
+}
+.cosmos-dash progressbar.dash-bar.critical progress {
+  background: @error;
+}
+
+.cosmos-dash .dash-empty {
+  color: @on_surface_variant;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+/* Homelab host card details. */
+.cosmos-dash .lab-host-name {
+  font-family: "Bricolage Grotesque", "Plus Jakarta Sans", sans-serif;
+  font-size: 17px;
+  font-weight: 800;
+  color: @on_surface;
+}
+.cosmos-dash .lab-down-reason {
+  font-size: 13px;
+  font-weight: 800;
+  color: @error;
+}
+.cosmos-dash .lab-subhead {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: @on_surface_variant;
+}
+.cosmos-dash .lab-reading {
+  padding: 4px 9px;
+  border-radius: 10px;
+  background: @surface_container_high;
+}
+.cosmos-dash .lab-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: @surface_container_high;
+  color: @on_surface;
+}
+.cosmos-dash .lab-chip.tone-good {
+  background: alpha(@tertiary_container, 0.85);
+  color: @on_tertiary_container;
+}
+.cosmos-dash .lab-chip.tone-warn {
+  background: alpha(@secondary_container, 0.9);
+  color: @on_secondary_container;
+}
+.cosmos-dash .lab-chip.tone-error {
+  background: @error_container;
+  color: @on_error_container;
+}
+.cosmos-dash .lab-alert {
+  font-size: 11.5px;
+  font-weight: 600;
 }

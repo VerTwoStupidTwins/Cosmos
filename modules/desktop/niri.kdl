@@ -274,8 +274,8 @@ binds {
     Mod+Shift+Space hotkey-overlay-title="1Password Quick Access" { spawn "1password" "--quick-access"; }
 
     // The bar's pages and plates. Mod+Alt is the bar's modifier.
-    Mod+S hotkey-overlay-title="Command Station" { spawn "qs" "-c" "bar" "ipc" "call" "station" "toggle"; }
-    Mod+B hotkey-overlay-title="Homelab" { spawn "qs" "-c" "bar" "ipc" "call" "lab" "toggle"; }
+    Mod+S hotkey-overlay-title="Command Station" { spawn "cosmos-shell" "station"; }
+    Mod+B hotkey-overlay-title="Homelab" { spawn "cosmos-shell" "lab"; }
     Mod+Alt+Q hotkey-overlay-title="Quick Settings" { spawn "cosmos-shell" "settings"; }
     Mod+Alt+A hotkey-overlay-title="Audio" { spawn "cosmos-shell" "audio"; }
     Mod+Alt+W hotkey-overlay-title="Network" { spawn "cosmos-shell" "network"; }

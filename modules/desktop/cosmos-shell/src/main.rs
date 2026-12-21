@@ -14,6 +14,7 @@
 mod activity;
 mod backends;
 mod clipboard;
+mod dashboard;
 mod drives;
 mod kbdlight;
 mod launcher;
@@ -28,6 +29,7 @@ mod screenshots;
 mod status;
 mod style;
 mod tablet;
+mod telemetry;
 mod toggles;
 mod tray;
 mod wallpaper;
@@ -42,6 +44,7 @@ use relm4::{Component, ComponentController, ComponentParts, ComponentSender, Con
 
 use crate::activity::{Activity, ActivityUpdate};
 use crate::clipboard::{Clipboard, ClipboardMsg};
+use crate::dashboard::{DashTab, Dashboard, DashboardMsg};
 use crate::drives::{DrivesMsg, DrivesPanel};
 use crate::kbdlight::{KbdLight, KbdLightAction};
 use crate::launcher::{Launcher, LauncherMsg};
@@ -81,6 +84,7 @@ enum Msg {
     Clipboard,
     Drives,
     MediaPanel,
+    Dashboard(DashTab),
     MediaPicked(String),
     ToggleCaffeine,
     ToggleNightLight,
@@ -115,6 +119,7 @@ struct Bar {
     clipboard: Controller<Clipboard>,
     drives: Controller<DrivesPanel>,
     media: Controller<MediaPanel>,
+    dashboard: Controller<Dashboard>,
 }
 
 /// One monitor's top bar window and its widgets.
@@ -236,16 +241,29 @@ impl BarSurface {
         start_area.append(&start);
         start_area.append(&media);
 
-        // ---- Center: clock island (always dead-center) ----
-        let clock = gtk::Box::builder()
-            .spacing(8)
+        // ---- Center: clickable clock island (left-click: Command Station, right-click: Homelab) ----
+        let clock = gtk::Button::builder()
             .valign(gtk::Align::Center)
             .css_classes(["clock"])
+            .tooltip_text(if telemetry::lab_command_path().is_some() {
+                "Click: Command Station · Right-click: Homelab"
+            } else {
+                "Click: Command Station"
+            })
+            .build();
+        let clock_box = gtk::Box::builder()
+            .spacing(8)
+            .valign(gtk::Align::Center)
             .build();
         let clock_date = gtk::Label::builder().css_classes(["clock-date"]).build();
         let clock_time = gtk::Label::builder().css_classes(["clock-time"]).build();
-        clock.append(&clock_date);
-        clock.append(&clock_time);
+        clock_box.append(&clock_date);
+        clock_box.append(&clock_time);
+        clock.set_child(Some(&clock_box));
+        let s = sender.clone();
+        clock.connect_clicked(move |_| s.input(Msg::Dashboard(DashTab::System)));
+        let s = sender.clone();
+        on_right_click_cb(&clock, move || s.input(Msg::Dashboard(DashTab::Homelab)));
 
         // ---- Right side: contextual active badges, system tray island, and status island ----
         let end_area = gtk::Box::builder().spacing(8).build();
@@ -577,6 +595,8 @@ impl Component for Bar {
         register_action(MEDIA_STOP_ACTION, &sender, || Msg::MediaStop);
         register_action(MEDIA_NEXT_ACTION, &sender, || Msg::MediaStep(false));
         register_action(MEDIA_PREV_ACTION, &sender, || Msg::MediaStep(true));
+        register_action(STATION_ACTION, &sender, || Msg::Dashboard(DashTab::System));
+        register_action(LAB_ACTION, &sender, || Msg::Dashboard(DashTab::Homelab));
         register_action(SETTINGS_ACTION, &sender, || {
             Msg::QuickSettings(QsPage::Home)
         });
@@ -668,6 +688,7 @@ impl Component for Bar {
             clipboard: Clipboard::builder().launch(()).detach(),
             drives: DrivesPanel::builder().launch(()).detach(),
             media,
+            dashboard: Dashboard::builder().launch(()).detach(),
         };
         let mut widgets = Widgets { primary, extras };
         model.draw_clock(&widgets, true);
@@ -747,7 +768,10 @@ impl Component for Bar {
             Msg::PenMenu => self.pen.emit(PenMsg::Toggle),
             Msg::PenNote => pen::open_note(),
             Msg::PenVisible(open) => self.tablet.set_pen_menu_open(open),
-            Msg::ThemeChanged => self.tablet.on_theme_changed(),
+            Msg::ThemeChanged => {
+                self.tablet.on_theme_changed();
+                self.dashboard.emit(DashboardMsg::ThemeChanged);
+            }
             Msg::Tick => self.draw_clock(widgets, false),
             Msg::MonitorsChanged => self.sync_monitors(widgets, &sender),
             Msg::PowerMenu => {
@@ -757,6 +781,7 @@ impl Component for Bar {
                 self.clipboard.emit(ClipboardMsg::Close);
                 self.drives.emit(DrivesMsg::Close);
                 self.media.emit(MediaMsg::Close);
+                self.dashboard.emit(DashboardMsg::Close);
                 self.pen.emit(PenMsg::Close);
                 self.power.emit(PowerMsg::Toggle);
             }
@@ -767,6 +792,7 @@ impl Component for Bar {
                 self.clipboard.emit(ClipboardMsg::Close);
                 self.drives.emit(DrivesMsg::Close);
                 self.media.emit(MediaMsg::Close);
+                self.dashboard.emit(DashboardMsg::Close);
                 self.pen.emit(PenMsg::Close);
                 self.qs.emit(QuickSettingsMsg::TogglePage(page));
             }
@@ -777,6 +803,7 @@ impl Component for Bar {
                 self.clipboard.emit(ClipboardMsg::Close);
                 self.drives.emit(DrivesMsg::Close);
                 self.media.emit(MediaMsg::Close);
+                self.dashboard.emit(DashboardMsg::Close);
                 self.pen.emit(PenMsg::Close);
                 self.launcher.emit(LauncherMsg::Toggle);
             }
@@ -787,6 +814,7 @@ impl Component for Bar {
                 self.clipboard.emit(ClipboardMsg::Close);
                 self.drives.emit(DrivesMsg::Close);
                 self.media.emit(MediaMsg::Close);
+                self.dashboard.emit(DashboardMsg::Close);
                 self.pen.emit(PenMsg::Close);
                 self.wallpaper.emit(WallpaperMsg::Toggle);
             }
@@ -797,6 +825,7 @@ impl Component for Bar {
                 self.wallpaper.emit(WallpaperMsg::Close);
                 self.drives.emit(DrivesMsg::Close);
                 self.media.emit(MediaMsg::Close);
+                self.dashboard.emit(DashboardMsg::Close);
                 self.pen.emit(PenMsg::Close);
                 self.clipboard.emit(ClipboardMsg::Toggle);
             }
@@ -807,6 +836,7 @@ impl Component for Bar {
                 self.wallpaper.emit(WallpaperMsg::Close);
                 self.clipboard.emit(ClipboardMsg::Close);
                 self.media.emit(MediaMsg::Close);
+                self.dashboard.emit(DashboardMsg::Close);
                 self.pen.emit(PenMsg::Close);
                 self.drives.emit(DrivesMsg::Toggle);
             }
@@ -817,8 +847,20 @@ impl Component for Bar {
                 self.wallpaper.emit(WallpaperMsg::Close);
                 self.clipboard.emit(ClipboardMsg::Close);
                 self.drives.emit(DrivesMsg::Close);
+                self.dashboard.emit(DashboardMsg::Close);
                 self.pen.emit(PenMsg::Close);
                 self.media.emit(MediaMsg::Toggle);
+            }
+            Msg::Dashboard(tab) => {
+                self.power.emit(PowerMsg::Close);
+                self.qs.emit(QuickSettingsMsg::Close);
+                self.launcher.emit(LauncherMsg::Close);
+                self.wallpaper.emit(WallpaperMsg::Close);
+                self.clipboard.emit(ClipboardMsg::Close);
+                self.drives.emit(DrivesMsg::Close);
+                self.media.emit(MediaMsg::Close);
+                self.pen.emit(PenMsg::Close);
+                self.dashboard.emit(DashboardMsg::ToggleTab(tab));
             }
             Msg::MediaPicked(bus) => {
                 self.picked_player = Some(bus);
@@ -1395,6 +1437,8 @@ const MEDIA_PLAY_PAUSE_ACTION: &str = "media-play-pause";
 const MEDIA_STOP_ACTION: &str = "media-stop";
 const MEDIA_NEXT_ACTION: &str = "media-next";
 const MEDIA_PREV_ACTION: &str = "media-prev";
+const STATION_ACTION: &str = "station";
+const LAB_ACTION: &str = "lab";
 const SETTINGS_ACTION: &str = "quick-settings";
 const AUDIO_ACTION: &str = "audio";
 const NETWORK_ACTION: &str = "network";
@@ -1432,6 +1476,8 @@ fn main() {
         ["media", "stop"] => remote(MEDIA_STOP_ACTION),
         ["media", "next"] => remote(MEDIA_NEXT_ACTION),
         ["media", "previous"] | ["media", "prev"] => remote(MEDIA_PREV_ACTION),
+        ["station"] => remote(STATION_ACTION),
+        ["lab"] | ["homelab"] => remote(LAB_ACTION),
         ["settings"] | ["quick-settings"] => remote(SETTINGS_ACTION),
         ["audio"] => remote(AUDIO_ACTION),
         ["network"] => remote(NETWORK_ACTION),
@@ -1452,7 +1498,7 @@ fn main() {
         ["tablet", "keyboard"] => remote(TABLET_KEYBOARD_ACTION),
         other => {
             eprintln!(
-                "unknown command {other:?}; usage: cosmos-shell [--dev | power | launcher | wallpaper | clipboard | drives | media [play-pause|stop|next|previous] | settings | audio | network | bluetooth | caffeine | nightlight | record region|screen|stop | kbdlight up|down|idle-on|idle-off | pen menu|note | tablet toggle|rotation|keyboard]"
+                "unknown command {other:?}; usage: cosmos-shell [--dev | power | launcher | wallpaper | clipboard | drives | media [play-pause|stop|next|previous] | station | lab | settings | audio | network | bluetooth | caffeine | nightlight | record region|screen|stop | kbdlight up|down|idle-on|idle-off | pen menu|note | tablet toggle|rotation|keyboard]"
             );
             std::process::exit(2);
         }

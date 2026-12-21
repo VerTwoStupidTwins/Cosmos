@@ -174,6 +174,11 @@
               gappsWrapperArgs+=(
                 --set COSMOS_CONVERTIBLE ${if convertible then "1" else "0"}
                 --set COSMOS_SANS_FONT ${lib.escapeShellArg sans}
+                --set COSMOS_LAB_CMD ${
+                  lib.escapeShellArg (
+                    lib.optionalString (osConfig.monitor.labCommand != null) "${osConfig.monitor.labCommand}"
+                  )
+                }
                 --prefix PATH : ${
                   lib.makeBinPath (
                     [
@@ -185,6 +190,7 @@
                       osConfig.programs.niri.package
                       osConfig.systemd.package
                       pkgs.coreutils
+                      pkgs.iproute2 # ip -4 -br addr for Command Station network addresses
                       pkgs.util-linux # lsblk for removable drive details
                       pkgs.udisks # udisksctl for mount, unmount and safe eject
                       pkgs.swayosd
