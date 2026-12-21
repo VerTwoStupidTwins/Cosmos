@@ -714,7 +714,8 @@ fn parse_report(r: &Value) -> LabReport {
         let sorted: BTreeMap<&String, &Value> = map.iter().collect();
         for (name, s) in sorted {
             let state = s["state"].as_str().unwrap_or("");
-            let running = state == "active/running";
+            // The monitor says whether a unit is as it should be: a finished one-off job (a nightly backup) isn't running.
+            let running = s["ok"].as_bool().unwrap_or(state == "active/running");
             let failed = state.starts_with("failed");
             let restarts = s["restarts"].as_u64().unwrap_or(0);
             let errors_24h = s["errors_24h"].as_u64().unwrap_or(0);

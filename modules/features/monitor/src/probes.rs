@@ -198,22 +198,75 @@ pub async fn system_info(cfg: &Config) -> Result<Value> {
 
 // ---- services
 
-/// Containers log everything to stderr, which the journal records as errors, so lines that
-/// name a lower level of their own aren't errors.
-static SELF_LABELLED_MINOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(INFO|DEBUG)\b").unwrap());
+/// Containers log everything to stderr, which the journal records as errors, so a line that names a lower level of its
+/// own isn't one. The first level it names is its level: a message may mention another further on.
+static LEVEL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b(TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|FATAL|CRITICAL)\b|^[\w.-]+:? info: ").unwrap());
+
+/// Terminal colours. Wolf's sit right against the level (`\x1b[33;01mWARN`), where no word boundary comes between.
+static COLOURS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\x1b\[[0-9;]*m").unwrap());
+
+/// What journalctl's short-iso format puts before the message: time, host and process.
+static JOURNAL_PREFIX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{4}-\d\d-\d\dT\S+ \S+ [^\s\[]+(\[\d+\])?: ").unwrap());
+
+/// Radiance names its levels by a letter, and prints tables and the like without one.
+const LETTER_LEVELS: &[&str] = &["podman-radiance"];
+static LETTER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([A-Z]) ").unwrap());
+static NAMES_A_FAILURE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(error|fatal|invalid|terminate|abort(ed)?|assert(ion)?|exception|segmentation|panic)\b").unwrap());
 
 /// A Python warning, such as `functional.py:504: UserWarning: ...`. The indented line after it is its source line.
 static PYTHON_WARNING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b\w*Warning: ").unwrap());
 
-fn filter_journal(text: &str, priority: &str, lines: Option<usize>) -> Vec<String> {
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+enum Level {
+    Error,
+    Warning,
+    Info,
+}
+
+/// The level a line gives itself, if it does.
+fn own_level(message: &str, letters: bool) -> Option<Level> {
+    if letters && let Some(c) = LETTER.captures(message) {
+        match &c[1] {
+            "E" | "F" => return Some(Level::Error),
+            "W" => return Some(Level::Warning),
+            "I" | "D" | "T" | "V" => return Some(Level::Info),
+            _ => {}
+        }
+    }
+    let c = LEVEL.captures(message)?;
+    Some(match c.get(1).map(|m| m.as_str()) {
+        Some("ERROR" | "FATAL" | "CRITICAL") => Level::Error,
+        Some("WARN" | "WARNING") => Level::Warning,
+        _ => Level::Info,
+    })
+}
+
+fn filter_journal(text: &str, unit: &str, priority: &str, lines: Option<usize>) -> Vec<String> {
+    let letters = LETTER_LEVELS.contains(&unit);
+    let least = if priority == "err" { Level::Error } else { Level::Warning };
     let mut out = Vec::new();
     let mut after_warning = false;
+    let mut last_level = None;
     for l in text.lines().filter(|l| !l.trim().is_empty()) {
         if priority != "info" {
             let source_line = after_warning && l.starts_with(char::is_whitespace);
             after_warning = PYTHON_WARNING.is_match(l);
+            let plain = COLOURS.replace_all(l, "");
+            let message = JOURNAL_PREFIX.replace(&plain, "");
+            let mut level = own_level(&message, letters);
+            if letters {
+                // A line without a letter belongs to the one before it, unless it reports a failure itself (a crash
+                // doesn't go through Radiance's own logging).
+                if level.is_none() && !NAMES_A_FAILURE.is_match(&message) {
+                    level = last_level;
+                } else if level.is_some() {
+                    last_level = level;
+                }
+            }
             // Progress bars redraw themselves with carriage returns.
-            if SELF_LABELLED_MINOR.is_match(l) || after_warning || source_line || l.contains('\r') {
+            if level.is_some_and(|level| level > least) || after_warning || source_line || l.contains('\r') {
                 continue;
             }
         }
@@ -228,25 +281,58 @@ fn filter_journal(text: &str, priority: &str, lines: Option<usize>) -> Vec<Strin
 pub async fn journal(cfg: &Config, unit: &str, priority: &str, hours: u32, lines: Option<usize>, fmt: &str) -> Result<Vec<String>> {
     let since = format!("{hours} hours ago");
     let args = ["-u", unit, "-p", priority, "--since", &since, "-q", "--no-pager", "-o", fmt];
-    Ok(filter_journal(&run(&cfg.journalctl, &args, Duration::from_secs(30)).await?, priority, lines))
+    Ok(filter_journal(&run(&cfg.journalctl, &args, Duration::from_secs(30)).await?, unit, priority, lines))
 }
 
 fn parse_properties(text: &str) -> BTreeMap<&str, &str> {
     text.lines().filter_map(|l| l.split_once('=')).collect()
 }
 
+/// Whether a unit is as it should be: running, a one-off job (Type=oneshot) at work or finished well, or anything a
+/// timer starts, waiting for its next turn. That last is only fine while the timer is on (`timer_on`; None without
+/// one): otherwise it has quietly stopped being run.
+fn unit_ok(props: &BTreeMap<&str, &str>, timer_on: Option<bool>) -> bool {
+    let prop = |k: &str| props.get(k).copied().unwrap_or_default();
+    let oneshot = prop("Type") == "oneshot";
+    match prop("ActiveState") {
+        "active" | "reloading" => true,
+        "activating" => oneshot && prop("SubState").starts_with("start"),
+        // One that stays active once done (RemainAfterExit) has been stopped if it isn't.
+        "inactive" => {
+            prop("Result") == "success"
+                && prop("RemainAfterExit") != "yes"
+                && timer_on.unwrap_or(oneshot && !prop("ExecMainExitTimestamp").is_empty())
+        }
+        _ => false,
+    }
+}
+
 async fn unit_info(cfg: &Config, unit: &str) -> Result<Value> {
     let props = run(
         &cfg.systemctl,
-        &["show", unit, "-p", "ActiveState,SubState,NRestarts,ActiveEnterTimestamp"],
+        &[
+            "show",
+            unit,
+            "-p",
+            "ActiveState,SubState,NRestarts,ActiveEnterTimestamp,Type,Result,RemainAfterExit,ExecMainExitTimestamp,TriggeredBy",
+        ],
         Duration::from_secs(30),
     )
     .await?;
     let props = parse_properties(&props);
+    let triggers: Vec<&str> = props.get("TriggeredBy").map(|t| t.split_whitespace().collect()).unwrap_or_default();
+    let timer_on = if triggers.is_empty() {
+        None
+    } else {
+        let args: Vec<&str> = ["show", "-p", "ActiveState"].into_iter().chain(triggers).collect();
+        let states = run(&cfg.systemctl, &args, Duration::from_secs(30)).await?;
+        Some(states.lines().any(|l| l == "ActiveState=active"))
+    };
     let errors = journal(cfg, unit, "err", 24, None, "cat").await?.len();
     let prop = |k: &str| props.get(k).copied().map_or(Value::Null, |v| json!(v));
     Ok(json!({
         "state": format!("{}/{}", props.get("ActiveState").unwrap_or(&"None"), props.get("SubState").unwrap_or(&"None")),
+        "ok": unit_ok(&props, timer_on),
         "since": prop("ActiveEnterTimestamp"),
         "restarts": props.get("NRestarts").and_then(|n| n.parse::<i64>().ok()).unwrap_or(0),
         "errors_24h": errors,
@@ -317,7 +403,7 @@ fn warnings(system: &Value, services: &Value) -> Vec<String> {
         }
         for (unit, s) in services["services"].as_object().into_iter().flatten() {
             let state = s["state"].as_str().unwrap_or_default();
-            if !state.starts_with("active") {
+            if !s["ok"].as_bool().unwrap_or(state.starts_with("active")) {
                 w.push(format!("{unit} is {state}"));
             }
             let errors = s["errors_24h"].as_i64().unwrap_or(0);
@@ -371,9 +457,56 @@ mod tests {
     fn drops_self_labelled_minor_lines_below_info() {
         let text = "real error\n\nINFO: chatty container\n\r  4%|##  | 1/25 [00:04<01:43]\n\
                     functional.py:504: UserWarning: pass the indexing argument.\n  return _VF.meshgrid(tensors)\nanother error\n";
-        assert_eq!(filter_journal(text, "err", None), ["real error", "another error"]);
-        assert_eq!(filter_journal(text, "info", None).len(), 6);
-        assert_eq!(filter_journal(text, "err", Some(1)), ["another error"]);
+        assert_eq!(filter_journal(text, "foo", "err", None), ["real error", "another error"]);
+        assert_eq!(filter_journal(text, "foo", "info", None).len(), 6);
+        assert_eq!(filter_journal(text, "foo", "err", Some(1)), ["another error"]);
+    }
+
+    #[test]
+    fn counts_only_what_a_container_calls_an_error() {
+        // Wolf: colours against the level, GStreamer's warnings (which may say "error"), libva's chatter.
+        let wolf = "\x1b[37;1m06:16:01.5 INFO  | HTTP server listening\x1b[0m\n\
+                    0:00:08.2 \x1b[33;01mWARN   \x1b[00m audiosrc: error reading data -1\n\
+                    libva info: va_openDriver() returns 0\ns6-rc: info: service legacy-services: starting\n\
+                    \x1b[31;1m06:16:02.1 ERROR | no INFO on the encoder\x1b[0m\n";
+        let errors = filter_journal(wolf, "podman-wolf", "err", None);
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0].contains("ERROR"));
+        assert_eq!(filter_journal(wolf, "podman-wolf", "warning", None).len(), 2);
+    }
+
+    #[test]
+    fn reads_radiances_letters() {
+        let text = "I memory plan\n  vram_kv  7.80 GiB\nW no card is visible\nradiance: declare: invalid argument\n\
+                    E no model started\n  its detail\nI server: listening\nterminate called after throwing\n";
+        assert_eq!(
+            filter_journal(text, "podman-radiance", "err", None),
+            ["radiance: declare: invalid argument", "E no model started", "  its detail", "terminate called after throwing"]
+        );
+        // The letters mean nothing elsewhere.
+        assert_eq!(filter_journal("I failed", "foo", "err", None), ["I failed"]);
+        let dated = "2026-12-20T23:04:01-08:00 nabu radiance[1709]: I ready\n2026-12-20T23:04:02-08:00 nabu radiance[1709]: E gone\n";
+        assert_eq!(filter_journal(dated, "podman-radiance", "warning", None).len(), 1);
+    }
+
+    #[test]
+    fn accepts_finished_jobs() {
+        let job = "Type=oneshot\nRemainAfterExit=no\nActiveState=inactive\nSubState=dead\nResult=success\n";
+        let ok = |text: &str, timer_on| unit_ok(&parse_properties(text), timer_on);
+        // Waiting for its timer, also when it hasn't run since the boot; but not with the timer off.
+        assert!(ok(&format!("{job}ExecMainExitTimestamp=\n"), Some(true)));
+        assert!(!ok(&format!("{job}ExecMainExitTimestamp=Sun 2026-12-20 10:00:03 PST\n"), Some(false)));
+        // Without a timer it has to have run.
+        assert!(ok(&format!("{job}ExecMainExitTimestamp=Sun 2026-12-20 10:00:03 PST\n"), None));
+        assert!(!ok(&format!("{job}ExecMainExitTimestamp=\n"), None));
+        assert!(ok("Type=oneshot\nActiveState=activating\nSubState=start\n", Some(true)));
+        assert!(!ok("Type=oneshot\nActiveState=failed\nSubState=failed\nResult=exit-code\n", Some(true)));
+        // A longer-running service that a timer starts, between runs.
+        assert!(ok("Type=exec\nActiveState=inactive\nSubState=dead\nResult=success\n", Some(true)));
+        // Services that should be running.
+        assert!(ok("Type=notify\nActiveState=active\nSubState=running\n", None));
+        assert!(!ok("Type=notify\nActiveState=inactive\nSubState=dead\nResult=success\n", None));
+        assert!(!ok("Type=notify\nActiveState=activating\nSubState=auto-restart-queued\n", None));
     }
 
     #[test]
