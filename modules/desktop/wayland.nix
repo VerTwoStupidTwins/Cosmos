@@ -185,6 +185,8 @@
                       osConfig.programs.niri.package
                       osConfig.systemd.package
                       pkgs.coreutils
+                      pkgs.util-linux # lsblk for removable drive details
+                      pkgs.udisks # udisksctl for mount, unmount and safe eject
                       pkgs.swayosd
                       pkgs.brightnessctl
                       pkgs.wireplumber

@@ -281,7 +281,7 @@ binds {
     Mod+Alt+W hotkey-overlay-title="Network" { spawn "cosmos-shell" "network"; }
     Mod+Alt+B hotkey-overlay-title="Bluetooth" { spawn "cosmos-shell" "bluetooth"; }
     Mod+Alt+M hotkey-overlay-title="Media" { spawn "qs" "-c" "bar" "ipc" "call" "media" "toggle"; }
-    Mod+Alt+D hotkey-overlay-title="Drives" { spawn "qs" "-c" "bar" "ipc" "call" "drives" "toggle"; }
+    Mod+Alt+D hotkey-overlay-title="Drives" { spawn "cosmos-shell" "drives"; }
     Mod+Alt+P hotkey-overlay-title="Pen Menu" { spawn "cosmos-shell" "pen" "menu"; }
     Mod+Alt+C hotkey-overlay-title="Caffeine" { spawn "cosmos-shell" "caffeine"; }
     Mod+Alt+N hotkey-overlay-title="Night Light" { spawn "cosmos-shell" "nightlight"; }

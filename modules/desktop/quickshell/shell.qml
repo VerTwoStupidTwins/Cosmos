@@ -1,6 +1,7 @@
 // The shell's entry point. The top bar, Quick Settings, power menu, launcher, wallpaper picker,
-// clipboard history, screenshot notifier, keyboard backlight and 2-in-1 tablet/pen helpers are all
-// in cosmos-shell (Rust) now; this keeps only the four remaining pages (station, lab, media, drives).
+// clipboard history, drives dropdown, screenshot notifier, keyboard backlight and 2-in-1 tablet/pen
+// helpers are all in cosmos-shell (Rust) now; this keeps only the three remaining pages (station,
+// lab, media).
 import Quickshell
 import Quickshell.Io
 
@@ -42,16 +43,7 @@ ShellRoot {
         }
     }
 
-    // `qs -c bar ipc call drives toggle` for the drives plate.
-    IpcHandler {
-        target: "drives"
-
-        function toggle(): void {
-            Panels.toggle("drives");
-        }
-    }
-
-    // The four pages still hosted here until Phase 3B moves them into cosmos-shell.
+    // The three pages still hosted here until moved into cosmos-shell.
     StationPanel {
         screen: Quickshell.screens[0]
     }
@@ -59,9 +51,6 @@ ShellRoot {
         screen: Quickshell.screens[0]
     }
     MediaPanel {
-        screen: Quickshell.screens[0]
-    }
-    DrivesPanel {
         screen: Quickshell.screens[0]
     }
 }

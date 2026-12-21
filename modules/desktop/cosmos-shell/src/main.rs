@@ -14,6 +14,7 @@
 mod activity;
 mod backends;
 mod clipboard;
+mod drives;
 mod kbdlight;
 mod launcher;
 mod niri;
@@ -40,6 +41,7 @@ use relm4::{Component, ComponentController, ComponentParts, ComponentSender, Con
 
 use crate::activity::{Activity, ActivityUpdate};
 use crate::clipboard::{Clipboard, ClipboardMsg};
+use crate::drives::{DrivesMsg, DrivesPanel};
 use crate::kbdlight::{KbdLight, KbdLightAction};
 use crate::launcher::{Launcher, LauncherMsg};
 use crate::niri::{NiriEvent, NiriView};
@@ -75,6 +77,7 @@ enum Msg {
     Launcher,
     Wallpaper,
     Clipboard,
+    Drives,
     ToggleCaffeine,
     ToggleNightLight,
     ToggleDnd,
@@ -104,6 +107,7 @@ struct Bar {
     launcher: Controller<Launcher>,
     wallpaper: Controller<WallpaperPicker>,
     clipboard: Controller<Clipboard>,
+    drives: Controller<DrivesPanel>,
 }
 
 /// One monitor's top bar window and its widgets.
@@ -293,27 +297,6 @@ impl BarSurface {
         let s = sender.clone();
         night_light.connect_clicked(move |_| s.input(Msg::ToggleNightLight));
 
-        let drives = gtk::Button::builder()
-            .css_classes(["badge", "drives"])
-            .valign(gtk::Align::Center)
-            .visible(false)
-            .build();
-        let drives_box = gtk::Box::builder()
-            .spacing(4)
-            .valign(gtk::Align::Center)
-            .build();
-        let drives_icon = symbol("usb");
-        let drives_label = gtk::Label::builder()
-            .css_classes(["badge-label"])
-            .visible(false)
-            .build();
-        drives_box.append(&drives_icon);
-        drives_box.append(&drives_label);
-        drives.set_child(Some(&drives_box));
-        drives.connect_clicked(|_| {
-            spawn_detached(&["qs", "-c", "bar", "ipc", "call", "drives", "toggle"]);
-        });
-
         let pen = gtk::Button::builder()
             .css_classes(["badge", "pen"])
             .valign(gtk::Align::Center)
@@ -348,7 +331,6 @@ impl BarSurface {
         badges.append(&privacy);
         badges.append(&caffeine);
         badges.append(&night_light);
-        badges.append(&drives);
         badges.append(&pen);
         badges.append(&tablet_rot);
         badges.append(&tablet_kbd);
@@ -361,6 +343,23 @@ impl BarSurface {
             .build();
 
         let end = gtk::Box::builder().spacing(6).css_classes(["end"]).build();
+
+        let drives = gtk::Button::builder()
+            .css_classes(["pill", "drives-pill"])
+            .valign(gtk::Align::Center)
+            .visible(false)
+            .build();
+        let drives_box = gtk::Box::builder()
+            .spacing(4)
+            .valign(gtk::Align::Center)
+            .build();
+        let drives_icon = symbol("usb");
+        let drives_label = gtk::Label::builder().visible(false).build();
+        drives_box.append(&drives_icon);
+        drives_box.append(&drives_label);
+        drives.set_child(Some(&drives_box));
+        let s = sender.clone();
+        drives.connect_clicked(move |_| s.input(Msg::Drives));
 
         let controls = gtk::Button::builder()
             .css_classes(["pill", "qs-cluster"])
@@ -421,6 +420,7 @@ impl BarSurface {
         let s = sender.clone();
         power.connect_clicked(move |_| s.input(Msg::PowerMenu));
 
+        end.append(&drives);
         end.append(&controls);
         end.append(&battery);
         end.append(&notifications);
@@ -565,6 +565,7 @@ impl Component for Bar {
         register_action(LAUNCHER_ACTION, &sender, || Msg::Launcher);
         register_action(WALLPAPER_ACTION, &sender, || Msg::Wallpaper);
         register_action(CLIPBOARD_ACTION, &sender, || Msg::Clipboard);
+        register_action(DRIVES_ACTION, &sender, || Msg::Drives);
         register_action(SETTINGS_ACTION, &sender, || {
             Msg::QuickSettings(QsPage::Home)
         });
@@ -646,6 +647,7 @@ impl Component for Bar {
             launcher: Launcher::builder().launch(()).detach(),
             wallpaper: WallpaperPicker::builder().launch(()).detach(),
             clipboard: Clipboard::builder().launch(()).detach(),
+            drives: DrivesPanel::builder().launch(()).detach(),
         };
         let mut widgets = Widgets { primary, extras };
         model.draw_clock(&widgets, true);
@@ -685,9 +687,13 @@ impl Component for Bar {
                 self.sync_qs();
             }
             Msg::Activity(update) => {
+                let drives_changed = matches!(update, ActivityUpdate::Drives(_));
                 self.activity.apply(update);
                 self.draw_media(widgets);
                 self.draw_badges(widgets);
+                if drives_changed {
+                    self.drives.emit(DrivesMsg::ExternalChange);
+                }
             }
             Msg::Rec(state) => {
                 self.rec_state = state;
@@ -720,6 +726,7 @@ impl Component for Bar {
                 self.launcher.emit(LauncherMsg::Close);
                 self.wallpaper.emit(WallpaperMsg::Close);
                 self.clipboard.emit(ClipboardMsg::Close);
+                self.drives.emit(DrivesMsg::Close);
                 self.pen.emit(PenMsg::Close);
                 self.power.emit(PowerMsg::Toggle);
             }
@@ -728,6 +735,7 @@ impl Component for Bar {
                 self.launcher.emit(LauncherMsg::Close);
                 self.wallpaper.emit(WallpaperMsg::Close);
                 self.clipboard.emit(ClipboardMsg::Close);
+                self.drives.emit(DrivesMsg::Close);
                 self.pen.emit(PenMsg::Close);
                 self.qs.emit(QuickSettingsMsg::TogglePage(page));
             }
@@ -736,6 +744,7 @@ impl Component for Bar {
                 self.qs.emit(QuickSettingsMsg::Close);
                 self.wallpaper.emit(WallpaperMsg::Close);
                 self.clipboard.emit(ClipboardMsg::Close);
+                self.drives.emit(DrivesMsg::Close);
                 self.pen.emit(PenMsg::Close);
                 self.launcher.emit(LauncherMsg::Toggle);
             }
@@ -744,6 +753,7 @@ impl Component for Bar {
                 self.qs.emit(QuickSettingsMsg::Close);
                 self.launcher.emit(LauncherMsg::Close);
                 self.clipboard.emit(ClipboardMsg::Close);
+                self.drives.emit(DrivesMsg::Close);
                 self.pen.emit(PenMsg::Close);
                 self.wallpaper.emit(WallpaperMsg::Toggle);
             }
@@ -752,8 +762,18 @@ impl Component for Bar {
                 self.qs.emit(QuickSettingsMsg::Close);
                 self.launcher.emit(LauncherMsg::Close);
                 self.wallpaper.emit(WallpaperMsg::Close);
+                self.drives.emit(DrivesMsg::Close);
                 self.pen.emit(PenMsg::Close);
                 self.clipboard.emit(ClipboardMsg::Toggle);
+            }
+            Msg::Drives => {
+                self.power.emit(PowerMsg::Close);
+                self.qs.emit(QuickSettingsMsg::Close);
+                self.launcher.emit(LauncherMsg::Close);
+                self.wallpaper.emit(WallpaperMsg::Close);
+                self.clipboard.emit(ClipboardMsg::Close);
+                self.pen.emit(PenMsg::Close);
+                self.drives.emit(DrivesMsg::Toggle);
             }
             Msg::ToggleCaffeine => {
                 self.caffeine.toggle();
@@ -1035,7 +1055,7 @@ impl Bar {
             }
 
             w.badges
-                .set_visible(rec_on || priv_on || caf_on || nl_on || drv_on || pen_on || tab_on);
+                .set_visible(rec_on || priv_on || caf_on || nl_on || pen_on || tab_on);
         }
     }
 
@@ -1301,6 +1321,7 @@ const POWER_ACTION: &str = "power-menu";
 const LAUNCHER_ACTION: &str = "launcher";
 const WALLPAPER_ACTION: &str = "wallpaper";
 const CLIPBOARD_ACTION: &str = "clipboard";
+const DRIVES_ACTION: &str = "drives";
 const SETTINGS_ACTION: &str = "quick-settings";
 const AUDIO_ACTION: &str = "audio";
 const NETWORK_ACTION: &str = "network";
@@ -1332,6 +1353,7 @@ fn main() {
         ["launcher"] => remote(LAUNCHER_ACTION),
         ["wallpaper"] => remote(WALLPAPER_ACTION),
         ["clipboard"] => remote(CLIPBOARD_ACTION),
+        ["drives"] => remote(DRIVES_ACTION),
         ["settings"] | ["quick-settings"] => remote(SETTINGS_ACTION),
         ["audio"] => remote(AUDIO_ACTION),
         ["network"] => remote(NETWORK_ACTION),
@@ -1352,7 +1374,7 @@ fn main() {
         ["tablet", "keyboard"] => remote(TABLET_KEYBOARD_ACTION),
         other => {
             eprintln!(
-                "unknown command {other:?}; usage: cosmos-shell [--dev | power | launcher | wallpaper | clipboard | settings | audio | network | bluetooth | caffeine | nightlight | record region|screen|stop | kbdlight up|down|idle-on|idle-off | pen menu|note | tablet toggle|rotation|keyboard]"
+                "unknown command {other:?}; usage: cosmos-shell [--dev | power | launcher | wallpaper | clipboard | drives | settings | audio | network | bluetooth | caffeine | nightlight | record region|screen|stop | kbdlight up|down|idle-on|idle-off | pen menu|note | tablet toggle|rotation|keyboard]"
             );
             std::process::exit(2);
         }

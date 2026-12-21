@@ -403,6 +403,29 @@ button.ws.focused:hover {
   border-radius: 8px;
 }
 
+.drives-pill {
+  min-width: 32px;
+  padding: 0 9px;
+}
+.drives-pill label:not(.symbol) {
+  font-family: "Bricolage Grotesque", "Plus Jakarta Sans", sans-serif;
+  font-weight: 800;
+  font-size: 13px;
+  font-feature-settings: "tnum";
+}
+.drives-pill.mounted {
+  background: @tertiary_container;
+  color: @on_tertiary_container;
+}
+.drives-pill.mounted .symbol {
+  font-variation-settings: "FILL" 1, "wght" 600, "GRAD" 0, "opsz" 20;
+}
+.drives-pill.mounted:hover {
+  border-radius: 10px;
+  background: @tertiary;
+  color: @on_tertiary;
+}
+
 .battery label:not(.symbol) {
   font-weight: 700;
   font-size: 13px;
@@ -1358,4 +1381,208 @@ window.cosmos-pen {
 .cosmos-pen button.pen-action:hover .pen-action-hint {
   color: inherit;
   opacity: 0.85;
+}
+
+/* ---- Removable Drives top-right dropdown --------------------------------------------------------------------- */
+
+window.cosmos-drives {
+  background: transparent;
+}
+.cosmos-drives .drv-card {
+  padding: 18px;
+  border-radius: 28px;
+  border: 1px solid alpha(@outline_variant, 0.45);
+  background: @surface_container_low;
+  color: @on_surface;
+  font-family: "Plus Jakarta Sans", "Symbols Nerd Font", sans-serif;
+  font-size: 13.5px;
+  box-shadow:
+    0 20px 52px alpha(@scrim, 0.5),
+    0 4px 12px alpha(@scrim, 0.28);
+}
+.cosmos-drives .drv-card.shown {
+  animation: qs-in 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.cosmos-drives .drv-title {
+  font-family: "Bricolage Grotesque", "Plus Jakarta Sans", sans-serif;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+  color: @on_surface;
+}
+.cosmos-drives .drv-pill {
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: @surface_container_high;
+  color: @on_surface_variant;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-feature-settings: "tnum";
+}
+.cosmos-drives .drv-pill.mounted {
+  background: @tertiary_container;
+  color: @on_tertiary_container;
+}
+.cosmos-drives .drv-pill.busy {
+  background: @primary_container;
+  color: @on_primary_container;
+}
+.cosmos-drives button.drv-icon-btn {
+  all: unset;
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 999px;
+  background: @surface_container_high;
+  color: @on_surface_variant;
+  transition:
+    border-radius 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 160ms ease,
+    color 160ms ease;
+}
+.cosmos-drives button.drv-icon-btn:hover {
+  border-radius: 12px;
+  background: @surface_container_highest;
+  color: @on_surface;
+}
+.cosmos-drives .drv-notice {
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: @error_container;
+  color: @on_error_container;
+  font-size: 12px;
+  font-weight: 600;
+}
+.cosmos-drives .drv-empty-icon {
+  font-size: 28px;
+  color: @on_surface_variant;
+  opacity: 0.7;
+}
+.cosmos-drives .drv-empty {
+  color: @on_surface_variant;
+  font-size: 13px;
+  font-weight: 600;
+}
+.cosmos-drives .drv-group {
+  padding: 12px;
+  border-radius: 20px;
+  border: 1px solid alpha(@outline_variant, 0.28);
+  background: @surface_container;
+}
+.cosmos-drives .drv-usb-badge {
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 12px;
+  background: @tertiary_container;
+  color: @on_tertiary_container;
+}
+.cosmos-drives .drv-usb-badge .symbol {
+  font-size: 18px;
+}
+.cosmos-drives .drv-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: @on_surface;
+}
+.cosmos-drives .drv-meta {
+  font-size: 11.5px;
+  color: @on_surface_variant;
+  font-feature-settings: "tnum";
+}
+.cosmos-drives button.drv-eject-btn {
+  all: unset;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: @secondary_container;
+  color: @on_secondary_container;
+  font-size: 12px;
+  font-weight: 700;
+  transition:
+    border-radius 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 160ms ease,
+    color 160ms ease;
+}
+.cosmos-drives button.drv-eject-btn .symbol {
+  font-size: 16px;
+}
+.cosmos-drives button.drv-eject-btn:hover {
+  border-radius: 10px;
+  background: @error_container;
+  color: @on_error_container;
+}
+.cosmos-drives button.drv-eject-btn.busy {
+  background: @primary_container;
+  color: @on_primary_container;
+}
+.cosmos-drives .drv-nofs {
+  padding: 6px 4px 2px;
+  color: @on_surface_variant;
+  font-size: 12px;
+}
+.cosmos-drives .drv-vol-wrap {
+  padding: 8px 10px;
+  border-radius: 16px;
+  border: 1px solid alpha(@outline_variant, 0.22);
+  background: @surface_container_low;
+  transition: border-color 160ms ease, background 160ms ease;
+}
+.cosmos-drives .drv-vol-wrap.mounted {
+  border-color: alpha(@primary, 0.3);
+  background: @surface_container_high;
+}
+.cosmos-drives button.drv-vol-main {
+  all: unset;
+  color: @on_surface;
+}
+.cosmos-drives .drv-vol-label {
+  font-size: 13px;
+  font-weight: 700;
+}
+.cosmos-drives .drv-vol-size {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: @on_surface_variant;
+  font-feature-settings: "tnum";
+}
+.cosmos-drives .drv-vol-sub {
+  font-size: 11px;
+  color: @on_surface_variant;
+}
+.cosmos-drives progressbar.drv-bar trough {
+  min-height: 6px;
+  border-radius: 999px;
+  background: @surface_container_highest;
+}
+.cosmos-drives progressbar.drv-bar progress {
+  min-height: 6px;
+  border-radius: 999px;
+  background: @primary;
+}
+.cosmos-drives progressbar.drv-bar.warn progress {
+  background: @tertiary;
+}
+.cosmos-drives progressbar.drv-bar.critical progress {
+  background: @error;
+}
+.cosmos-drives button.drv-vol-btn {
+  all: unset;
+  min-height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: @surface_container_highest;
+  color: @on_surface;
+  font-size: 11.5px;
+  font-weight: 700;
+  transition:
+    border-radius 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 160ms ease,
+    color 160ms ease;
+}
+.cosmos-drives button.drv-vol-btn:hover {
+  border-radius: 10px;
+  background: @primary_container;
+  color: @on_primary_container;
+}
+.cosmos-drives button.drv-vol-btn.busy {
+  opacity: 0.6;
 }
