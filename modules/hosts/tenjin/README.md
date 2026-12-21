@@ -8,7 +8,7 @@ The main workstation, named for the Japanese god of scholarship.
 
 ## What it runs
 
-- **Desktop:** niri with the Quickshell bar, themed from the wallpaper
+- **Desktop:** niri with cosmos-shell, themed from the wallpaper
 - **Convertible:** screen rotation, tablet mode, touch edge swipes, pen support, and Krita for drawing
 - **Homelab control:** deploys to the other hosts, pushes to the binary cache, and shows the homelab plate on the bar
 - **Snapshots** of home, plus a restic backup to the NAS every day at 13:00 (a missed day runs at the next boot or wake)

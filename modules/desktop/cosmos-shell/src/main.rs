@@ -1,8 +1,9 @@
-//! cosmos-shell: the desktop's bar, in Rust (GTK4 + relm4 + gtk4-layer-shell), on its way to replacing the
-//! Quickshell one piece by piece. Spawns a top bar on every connected monitor with that output's niri workspaces &
-//! focused window title, media readout, centered clock, contextual badges (recorder, privacy, caffeine, night light,
-//! removable drives, pen battery), system tray (on the primary bar), unified Quick Settings status cluster, battery,
-//! swaync notifications, Quick Settings drawer, and power menu.
+//! cosmos-shell: the desktop shell in Rust (GTK4 + relm4 + gtk4-layer-shell). Spawns a top bar on every
+//! connected monitor with that output's niri workspaces & focused window title, media readout, clickable center
+//! clock (Command Station + Homelab dashboard), contextual badges (recorder, privacy, caffeine, night light, pen
+//! battery, tablet controls), system tray (on the primary bar), upper-right drives & Quick Settings status
+//! cluster, battery, swaync notifications, power menu, app launcher, wallpaper picker, clipboard history,
+//! screenshot annotator, keyboard backlight, and 2-in-1 tablet/pen helpers.
 //!
 //! Styling is CSS, reloaded whenever its files change, so looks can be tuned without a rebuild:
 //! - style.css, built in, or the file named by $COSMOS_SHELL_STYLE (point it at the repo copy while working on it);

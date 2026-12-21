@@ -95,7 +95,7 @@ output "DP-1" {
     variable-refresh-rate on-demand=true
 }
 
-// cosmos-shell and Quickshell run as systemd user services.
+// cosmos-shell runs as a systemd user service.
 spawn-at-startup "1password" "--silent"
 spawn-at-startup "wallpaper" "--restore"
 

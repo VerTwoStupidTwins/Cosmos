@@ -8,7 +8,7 @@ The home desktop, named for the Irish goddess of the forge, poetry and healing.
 
 ## What it runs
 
-- **Desktop:** the same niri and Quickshell setup as tenjin
+- **Desktop:** the same niri and cosmos-shell setup as tenjin
 - **Uses:** running the homelab, writing the D&D campaigns, and playing games streamed from lugh's Wolf with Moonlight
 - **Always on:** the screens turn off when idle but it never suspends, so tenjin can deploy to it and lugh can watch it
 - **Backups:** home to the NAS nightly

@@ -20,11 +20,8 @@ in
       nixos.frigate
     ];
 
-    # The desktop bar's homelab overlay reads kuebiko's monitor, including the recordings drive.
-    monitor = {
-      allowStation = true;
-      extraDisks = [ "/var/lib/frigate/recordings" ];
-    };
+    # The desktop bar's homelab overlay reads kuebiko's monitor.
+    monitor.allowStation = true;
 
     gpu.nvidia.cudaCapabilities = [ "8.6" ]; # RTX A2000
     observed.nvidia = true;

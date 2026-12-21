@@ -76,78 +76,9 @@
         }:
         let
           theme = "${config.xdg.stateHome}/theme";
-          mono = config.stylix.fonts.monospace.name;
           # Set by the convertible module (2-in-1s).
           convertible = osConfig.hardware.sensor.iio.enable;
-
-          # The command station's readings, in sections the bar parses (Station.qml). It runs every
-          # two seconds, so it reads files with bash builtins rather than starting a process per
-          # file, and only the sensors the station shows: some (cros_ec, iwlwifi) take tens of
-          # milliseconds to answer.
-          stationProbe = pkgs.writeShellScript "station-probe" ''
-            PATH=${
-              lib.makeBinPath [
-                pkgs.coreutils
-                pkgs.iproute2
-              ]
-            }
-            value() { local v; read -r v < "$1" 2>/dev/null && echo "$v"; }
-
-            echo @stat
-            while read -r l; do [[ $l == cpu* ]] && echo "$l"; done < /proc/stat
-            echo @mem
-            while read -r l; do [[ $l == @(MemTotal|MemAvailable|SwapTotal|SwapFree):* ]] && echo "$l"; done < /proc/meminfo
-            echo @load; value /proc/loadavg
-            echo @uptime; value /proc/uptime
-            echo @freq
-            for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq; do value "$f"; done
-            echo @temp
-            for h in /sys/class/hwmon/hwmon*; do
-              name=$(value "$h/name")
-              case $name in
-                k10temp | coretemp | amdgpu | nvme) ;;
-                *) continue ;;
-              esac
-              for t in "$h"/temp*_input; do
-                [ -f "$t" ] || continue
-                label=$(value "''${t%_input}_label") || label=temp
-                case $label in Tctl | Package* | edge | Composite) echo "$name|$label|$(value "$t")" ;; esac
-              done
-            done
-            echo @gpu
-            for d in /sys/class/drm/card[0-9]*/device; do
-              [ -f "$d/gpu_busy_percent" ] || continue
-              echo "$(value "$d/gpu_busy_percent") $(value "$d/mem_info_vram_used") $(value "$d/mem_info_vram_total")"
-              break
-            done
-            echo @bat
-            for b in /sys/class/power_supply/BAT*; do
-              [ -d "$b" ] || continue
-              for f in capacity status power_now energy_now energy_full current_now charge_now charge_full voltage_now; do
-                [ -f "$b/$f" ] && echo "$f $(value "$b/$f")"
-              done
-              break
-            done
-            echo @route; ip -4 route show default
-            echo @addr; ip -4 -br addr
-            echo @net
-            { read -r; read -r; while IFS= read -r l; do echo "$l"; done; } < /proc/net/dev
-            echo @df; df -B1 --output=target,size,used / /boot 2>/dev/null | { read -r; while read -r l; do echo "$l"; done; }
-          '';
-
-          # What the station's header shows and only changes with a reboot or switch.
-          stationInfo = pkgs.writeShellScript "station-info" ''
-            read -r host < /proc/sys/kernel/hostname; echo "$host"
-            ${pkgs.coreutils}/bin/uname -r
-            # The file has no trailing newline, so it's read rather than printed.
-            read -r version < /run/current-system/nixos-version; echo "$version"
-            /run/current-system/sw/bin/nixos-version --configuration-revision 2>/dev/null || echo
-          '';
           sans = config.stylix.fonts.sansSerif.name;
-          # Every terminal joins the one running kitty (a window in it) instead of starting another.
-          terminal = pkgs.writeShellScript "kitty-single" ''
-            exec ${config.programs.kitty.package}/bin/kitty --single-instance "$@"
-          '';
           cosmosPower = pkgs.rustPlatform.buildRustPackage {
             pname = "cosmos-power";
             version = "0.1.0";
@@ -155,8 +86,9 @@
             cargoLock.lockFile = ./cosmos-power/Cargo.lock;
             meta.mainProgram = "cosmos-power";
           };
-          # The Rust shell (./cosmos-shell): the one top bar and the power menu (`cosmos-shell power`); Quickshell keeps the
-          # launcher, pages and other menus for now.
+          # The Rust desktop shell (./cosmos-shell): multi-monitor top bar, Quick Settings, power menu,
+          # launcher, wallpaper picker, clipboard history, drives & media popovers, Command Station +
+          # Homelab dashboard, screenshot annotator, keyboard backlight and 2-in-1 tablet/pen support.
           cosmosShell = pkgs.rustPlatform.buildRustPackage {
             pname = "cosmos-shell";
             version = "0.1.0";
@@ -183,7 +115,6 @@
                   lib.makeBinPath (
                     [
                       config.services.swaync.package
-                      config.programs.quickshell.package
                       config.programs.kitty.package
                       config.services.cliphist.package
                       config.cosmos.wallpaper
@@ -310,71 +241,6 @@
             ];
           };
 
-          # The bar: Quickshell, from ./quickshell plus a generated Config.qml with the paths and
-          # font it needs. Colours come from the theme's quickshell.json (theme.nix).
-          programs.quickshell = {
-            enable = true;
-            configs.bar = pkgs.runCommand "quickshell-bar" { } ''
-              mkdir $out
-              cp ${./quickshell}/*.qml $out/
-              cat > $out/Config.qml <<'QML'
-              pragma Singleton
-              import Quickshell
-
-              Singleton {
-                  readonly property string themeFile: "${theme}/quickshell.json"
-                  readonly property string font: "${mono}"
-                  readonly property string sans: "${sans}"
-                  readonly property string brightnessctl: "${pkgs.brightnessctl}/bin/brightnessctl"
-                  readonly property string stationProbe: "${stationProbe}"
-                  readonly property string wallpaper: "${theme}/wallpaper"
-                  readonly property string coreutils: "${pkgs.coreutils}/bin"
-                  readonly property string terminal: "${terminal}"
-                  readonly property string systemdRun: "${pkgs.systemd}/bin/systemd-run"
-                  readonly property string notifySend: "${pkgs.libnotify}/bin/notify-send"
-                  readonly property string swayncClient: "${config.services.swaync.package}/bin/swaync-client"
-                  readonly property string swayosdClient: "${config.services.swayosd.package}/bin/swayosd-client"
-                  readonly property string wlCopy: "${pkgs.wl-clipboard}/bin/wl-copy"
-                  readonly property string xdgOpen: "${pkgs.xdg-utils}/bin/xdg-open"
-                  readonly property string satty: "${pkgs.satty}/bin/satty"
-                  readonly property string bash: "${pkgs.bash}/bin/bash"
-                  readonly property string slurp: "${pkgs.slurp}/bin/slurp"
-                  readonly property string wfRecorder: "${pkgs.wf-recorder}/bin/wf-recorder"
-                  readonly property string gammastep: "${pkgs.gammastep}/bin/gammastep"
-                  readonly property string ffmpeg: "${pkgs.ffmpeg}/bin/ffmpeg"
-                  readonly property string lsblk: "${lib.getExe' pkgs.util-linux "lsblk"}"
-                  readonly property string findmnt: "${lib.getExe' pkgs.util-linux "findmnt"}"
-                  readonly property string udevadm: "${lib.getExe' pkgs.systemd "udevadm"}"
-                  readonly property string udisksctl: "${lib.getExe' pkgs.udisks "udisksctl"}"
-                  readonly property string cliphist: "${config.services.cliphist.package}/bin/cliphist"
-                  readonly property string stationInfo: "${stationInfo}"
-                  // Empty where the bar can't reach the homelab (Homelab.qml).
-                  readonly property string homelab: "${
-                    lib.optionalString (osConfig.monitor.labCommand != null) "${osConfig.monitor.labCommand}"
-                  }"
-                  readonly property string wallpaperCommand: "${config.cosmos.wallpaper}/bin/wallpaper"
-                  readonly property string wallpaperCurrent: "${theme}/current"
-                  readonly property string wallpaperDir: "${config.cosmos.wallpaperDir}"
-                  readonly property string wallpaperLibrary: "${config.xdg.dataHome}/wallpapers"
-                  // 2-in-1s (the convertible module): tablet mode, rotation and the on-screen
-                  // keyboard (Tablet.qml). Empty elsewhere.
-                  readonly property bool convertible: ${lib.boolToString convertible}
-                  readonly property string evtest: "${lib.optionalString convertible (lib.getExe pkgs.evtest)}"
-                  readonly property string iioNiri: "${lib.optionalString convertible (lib.getExe pkgs.iio-niri)}"
-                  readonly property string wvkbd: "${lib.optionalString convertible (lib.getExe' pkgs.wvkbd "wvkbd-mobintl")}"
-                  readonly property string grim: "${lib.getExe pkgs.grim}"
-              }
-              QML
-            '';
-            activeConfig = "bar";
-            systemd.enable = true;
-          };
-          systemd.user.services.quickshell.Unit = {
-            # Stop with the session, and restart when the bar's files change.
-            PartOf = [ config.wayland.systemd.target ];
-            X-Restart-Triggers = [ "${config.programs.quickshell.configs.bar}" ];
-          };
-
           # Notifications: SwayNotificationCenter (popups top right, the centre with history and do-not-disturb on
           # Mod+Shift+N / Mod+N). Its stock stylesheet, then the wallpaper's colours (theme.nix's swaync.css, reloaded
           # live on a wallpaper change), then rounder, flatter shapes on the way to Material 3.
@@ -403,7 +269,7 @@
                 clear-all-button = true;
                 button-text = "Clear all";
               };
-              # niri announces every screenshot itself, with no way to turn it off; the bar's Screenshots.qml posts
+              # niri announces every screenshot itself, with no way to turn it off; cosmos-shell posts
               # a fuller one (path, annotate on click).
               notification-visibility.niri-screenshot = {
                 app-name = "^niri$";
@@ -470,7 +336,7 @@
             '';
           };
 
-          # Clipboard history: every copy, text and images, for the bar's picker (ClipboardPanel.qml).
+          # Clipboard history: every copy, text and images, for cosmos-shell's picker (clipboard.rs).
           services.cliphist = {
             enable = true;
             allowImages = true;

@@ -6,7 +6,7 @@
 # statically, from the default wallpaper.
 #
 # Runtime: `wallpaper` sets an image with awww and has matugen render the colour files that
-# kitty, the Quickshell bar, hyprlock and niri include. A wallpaper built into the system uses
+# kitty, cosmos-shell, hyprlock, swaync and niri include. A wallpaper built into the system uses
 # its cached palette; any other image (one added since the last rebuild, or a path given to
 # `wallpaper`) gets one from matugen's Material You colours, cached by the image's hash.
 { inputs, ... }:
@@ -211,7 +211,7 @@ in
                 ];
 
                 templates = {
-                  # The Quickshell bar watches this file and recolours itself.
+                  # Base16 palette JSON watched by home-theme.nix to recolour the homelab homepage live.
                   "quickshell.json" = {
                     text = builtins.toJSON (lib.genAttrs bases c);
                   };

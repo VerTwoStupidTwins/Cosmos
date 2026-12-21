@@ -1302,55 +1302,44 @@ fn append_lab_report(card: &gtk::Box, r: &LabReport) {
     }
     card.append(&meta);
 
-    // Quick readings strip
-    let readings = gtk::FlowBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .row_spacing(6)
-        .column_spacing(8)
-        .max_children_per_line(6)
-        .build();
-    readings.insert(
-        &reading_pill(
-            "CPU",
-            &format_temp(r.cpu_temp_c),
-            heat_tone(r.cpu_temp_c, 75.0, 90.0),
-        ),
-        -1,
-    );
+    // Quick readings strip (packed at natural widths, wrapping cleanly).
+    let mut reading_items: Vec<(gtk::Widget, usize)> = Vec::new();
+    let cpu_t = format_temp(r.cpu_temp_c);
+    reading_items.push((
+        reading_pill("CPU", &cpu_t, heat_tone(r.cpu_temp_c, 75.0, 90.0)).upcast(),
+        4 + cpu_t.len() + 3,
+    ));
     if let Some(l) = r.load_1m {
         let tone = r
             .load_ratio
             .map(|f| frac_tone(f, 0.85, 0.95))
             .unwrap_or(Tone::Neutral);
-        readings.insert(&reading_pill("Load", &format!("{l:.2}"), tone), -1);
+        let s = format!("{l:.2}");
+        reading_items.push((reading_pill("Load", &s, tone).upcast(), 5 + s.len() + 3));
     }
     if let (Some(used), Some(total)) = (r.mem_used_gib, r.mem_total_gib) {
         let tone = r
             .mem_ratio
             .map(|f| frac_tone(f, 0.85, 0.95))
             .unwrap_or(Tone::Neutral);
-        readings.insert(
-            &reading_pill(
-                "Mem",
-                &format!("{}/{}", format_gib(used), format_gib(total)),
-                tone,
-            ),
-            -1,
-        );
+        let s = format!("{}/{}", format_gib(used), format_gib(total));
+        reading_items.push((reading_pill("Mem", &s, tone).upcast(), 4 + s.len() + 3));
     }
     if r.swap_used_gib > 0.05 {
-        readings.insert(
-            &reading_pill("Swap", &format_gib(r.swap_used_gib), Tone::Warn),
-            -1,
-        );
+        let s = format_gib(r.swap_used_gib);
+        reading_items.push((
+            reading_pill("Swap", &s, Tone::Warn).upcast(),
+            5 + s.len() + 3,
+        ));
     }
     if let Some(t) = r.nvme_temp_c {
-        readings.insert(
-            &reading_pill("NVMe", &format!("{t:.0}°C"), heat_tone(Some(t), 60.0, 70.0)),
-            -1,
-        );
+        let s = format!("{t:.0}°C");
+        reading_items.push((
+            reading_pill("NVMe", &s, heat_tone(Some(t), 60.0, 70.0)).upcast(),
+            5 + s.len() + 3,
+        ));
     }
-    card.append(&readings);
+    card.append(&wrap_pills(reading_items, 46, 6, 8));
 
     // Disks
     if !r.disks.is_empty() {
@@ -1391,25 +1380,21 @@ fn append_lab_report(card: &gtk::Box, r: &LabReport) {
         }
     }
 
-    // Services
+    // Services (packed naturally without FlowBox column stretching).
     if !r.services.is_empty() {
         let running = r.services.iter().filter(|s| s.running).count();
         card.append(&section_heading(&format!(
             "Services · {running}/{} running",
             r.services.len()
         )));
-        let flow = gtk::FlowBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .row_spacing(5)
-            .column_spacing(5)
-            .max_children_per_line(8)
-            .build();
+        let mut chips: Vec<(gtk::Widget, usize)> = Vec::with_capacity(r.services.len());
         for svc in &r.services {
             let label = if svc.trouble > 0 {
                 format!("{} ▲{}", svc.name, svc.trouble)
             } else {
                 svc.name.clone()
             };
+            let len = label.chars().count() + 4;
             let chip = gtk::Label::builder()
                 .label(&label)
                 .css_classes(["lab-chip"])
@@ -1422,9 +1407,9 @@ fn append_lab_report(card: &gtk::Box, r: &LabReport) {
                 Tone::Good
             };
             set_tone(&chip, tone);
-            flow.insert(&chip, -1);
+            chips.push((chip.upcast(), len));
         }
-        card.append(&flow);
+        card.append(&wrap_pills(chips, 48, 5, 5));
     }
 
     for unit in &r.failed_units {
@@ -1441,12 +1426,7 @@ fn append_lab_report(card: &gtk::Box, r: &LabReport) {
     // Health & Drift
     if !r.nvme_health.is_empty() || r.has_btrfs || r.kernel_issues > 0 || r.has_drift {
         card.append(&section_heading("Health"));
-        let health = gtk::FlowBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .row_spacing(6)
-            .column_spacing(8)
-            .max_children_per_line(6)
-            .build();
+        let mut health_items: Vec<(gtk::Widget, usize)> = Vec::new();
         for n in &r.nvme_health {
             let bad = n.critical_warning > 0 || n.media_errors > 0 || n.low_spare;
             let val = if n.critical_warning > 0 {
@@ -1463,7 +1443,8 @@ fn append_lab_report(card: &gtk::Box, r: &LabReport) {
             } else {
                 Tone::Neutral
             };
-            health.insert(&reading_pill(&n.name, &val, tone), -1);
+            let len = n.name.len() + val.len() + 4;
+            health_items.push((reading_pill(&n.name, &val, tone).upcast(), len));
         }
         if r.has_btrfs {
             let (val, tone) = if r.btrfs_errors == 0 {
@@ -1471,13 +1452,13 @@ fn append_lab_report(card: &gtk::Box, r: &LabReport) {
             } else {
                 (format!("{} err", r.btrfs_errors), Tone::Error)
             };
-            health.insert(&reading_pill("Btrfs", &val, tone), -1);
+            let len = 5 + val.len() + 4;
+            health_items.push((reading_pill("Btrfs", &val, tone).upcast(), len));
         }
         if r.kernel_issues > 0 {
-            health.insert(
-                &reading_pill("Kernel", &format!("{} issues", r.kernel_issues), Tone::Warn),
-                -1,
-            );
+            let val = format!("{} issues", r.kernel_issues);
+            let len = 6 + val.len() + 4;
+            health_items.push((reading_pill("Kernel", &val, Tone::Warn).upcast(), len));
         }
         if r.has_drift {
             let (val, tone) = if r.drift_ports.is_empty() {
@@ -1485,9 +1466,10 @@ fn append_lab_report(card: &gtk::Box, r: &LabReport) {
             } else {
                 (r.drift_ports.len().to_string(), Tone::Warn)
             };
-            health.insert(&reading_pill("Drift", &val, tone), -1);
+            let len = 5 + val.len() + 4;
+            health_items.push((reading_pill("Drift", &val, tone).upcast(), len));
         }
-        card.append(&health);
+        card.append(&wrap_pills(health_items, 46, 6, 8));
 
         for d in &r.drift_ports {
             card.append(
@@ -1804,6 +1786,34 @@ fn stat_cell_with_key(key: &str, val: &str) -> (gtk::Box, gtk::Label, gtk::Label
     col.append(&k);
     col.append(&v);
     (col, k, v)
+}
+
+/// Packs pills into horizontal rows at their natural widths without `GtkFlowBox`'s uniform-column stretching.
+fn wrap_pills(
+    items: Vec<(gtk::Widget, usize)>,
+    max_units: usize,
+    row_gap: i32,
+    col_gap: i32,
+) -> gtk::Box {
+    let container = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(row_gap)
+        .build();
+    let mut row = gtk::Box::builder().spacing(col_gap).build();
+    let mut used = 0usize;
+    for (widget, width) in items {
+        if used > 0 && used + width > max_units {
+            container.append(&row);
+            row = gtk::Box::builder().spacing(col_gap).build();
+            used = 0;
+        }
+        row.append(&widget);
+        used += width;
+    }
+    if used > 0 {
+        container.append(&row);
+    }
+    container
 }
 
 fn reading_pill(key: &str, val: &str, tone: Tone) -> gtk::Box {
