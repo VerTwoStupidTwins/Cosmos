@@ -80,7 +80,12 @@ pull request, and the owner merges it:
 6. Once it is merged, remove the worktree and the branch.
 
 An agent working beside the owner in their own checkout (Claude Code on a desktop) commits to main when the owner
-asks it to. A commit on main pushes itself to Forgejo (a post-commit hook).
+asks it to. A commit on main pushes itself to Forgejo (a post-commit hook). The push runs in the background, so the
+hook's "push to Forgejo… Passed" only means it started. More than one agent commits to main, and when another's
+commit got there first the hook rebases yours onto it and pushes again, unless that's not safe (uncommitted changes,
+a conflict), when it leaves things as they were and tells the owner. Before saying a commit is on main, wait a few
+seconds and check: `git fetch origin && git status -sb` must not say "ahead". If it does, `git pull --rebase` and
+`git push` (your commits only, never ones already pushed).
 
 ### Commits
 
