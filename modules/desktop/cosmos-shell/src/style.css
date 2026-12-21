@@ -1204,18 +1204,21 @@ window.cosmos-overlay {
 }
 .cosmos-wallpaper .wp-thumb-frame {
   border-radius: 14px;
+  border: 1px solid alpha(@outline_variant, 0.25);
   background: @surface_container_highest;
 }
 .cosmos-wallpaper button.wp-tile.selected .wp-thumb-frame {
   border-radius: 18px;
+  border-color: alpha(@on_primary_container, 0.18);
 }
 .cosmos-wallpaper .wp-active-badge {
-  padding: 3px 9px;
+  padding: 3px 10px;
   border-radius: 999px;
   background: @primary;
   color: @on_primary;
   font-size: 11px;
   font-weight: 800;
+  box-shadow: 0 2px 8px alpha(@scrim, 0.45);
 }
 .cosmos-wallpaper .wp-name {
   font-size: 12.5px;

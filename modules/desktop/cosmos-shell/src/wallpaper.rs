@@ -17,8 +17,9 @@ use relm4::{Component, ComponentParts, ComponentSender};
 
 const REPO_WALLPAPERS: &str = "/Cosmos/modules/desktop/wallpapers";
 const COLUMNS: usize = 3;
-const THUMB_W: i32 = 228;
-const THUMB_H: i32 = 128;
+const THUMB_W: i32 = 264;
+const THUMB_H: i32 = 148;
+const MAX_DECODE_DIM: i32 = 1024;
 
 #[derive(Debug, Clone)]
 struct WallpaperEntry {
@@ -115,20 +116,20 @@ impl Component for WallpaperPicker {
         header.append(&status);
 
         let grid = gtk::Grid::builder()
-            .row_spacing(12)
-            .column_spacing(12)
+            .row_spacing(14)
+            .column_spacing(14)
             .column_homogeneous(true)
-            .margin_top(2)
-            .margin_bottom(2)
-            .margin_start(2)
-            .margin_end(2)
+            .margin_top(6)
+            .margin_bottom(6)
+            .margin_start(6)
+            .margin_end(6)
             .build();
         let scroll = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
             .vscrollbar_policy(gtk::PolicyType::Automatic)
             .propagate_natural_width(true)
             .propagate_natural_height(true)
-            .max_content_height(560)
+            .max_content_height(610)
             .child(&grid)
             .build();
 
@@ -211,11 +212,22 @@ impl Component for WallpaperPicker {
                     self.selected = self
                         .current
                         .as_ref()
-                        .and_then(|cur| self.entries.iter().position(|e| &e.path == cur))
+                        .and_then(|cur| {
+                            self.entries
+                                .iter()
+                                .position(|e| same_wallpaper(&e.path, cur))
+                        })
                         .unwrap_or(0);
                     self.rebuild_grid(w, &sender);
                     self.sync_window(window, w);
                     self.queue_missing_thumbs(&sender);
+                    if let Some(tile) = w.tiles.get(self.selected).cloned() {
+                        let scroll = w.scroll.clone();
+                        let grid = w.grid.clone();
+                        glib::idle_add_local_once(move || {
+                            scroll_tile_into_view(&scroll, &grid, &tile)
+                        });
+                    }
                 }
             }
             WallpaperMsg::Close => self.close(window, w),
@@ -284,11 +296,21 @@ impl WallpaperPicker {
         w.tiles.clear();
         w.pictures.clear();
 
-        w.status
-            .set_label(&format!("{} images", self.entries.len()));
+        let count = self.entries.len();
+        w.status.set_label(&format!(
+            "{count} {}",
+            if count == 1 {
+                "wallpaper"
+            } else {
+                "wallpapers"
+            }
+        ));
 
         for (i, entry) in self.entries.iter().enumerate() {
-            let active = self.current.as_ref() == Some(&entry.path);
+            let active = self
+                .current
+                .as_ref()
+                .is_some_and(|cur| same_wallpaper(&entry.path, cur));
             let tile = gtk::Button::builder()
                 .css_classes(["wp-tile"])
                 .focusable(false)
@@ -305,36 +327,45 @@ impl WallpaperPicker {
                 .spacing(8)
                 .build();
 
-            let overlay = gtk::Overlay::new();
+            // Overlay's main child sets the exact logical 16:9 size (THUMB_W x THUMB_H);
+            // the 2x HiDPI Picture is an unmeasured overlay child so it fills 100% edge-to-edge
+            // via ContentFit::Cover without inflating grid column widths.
             let frame = gtk::Box::builder()
                 .overflow(gtk::Overflow::Hidden)
-                .width_request(THUMB_W)
-                .height_request(THUMB_H)
                 .css_classes(["wp-thumb-frame"])
                 .build();
-            let pic = gtk::Picture::builder()
+            let overlay = gtk::Overlay::new();
+            let spacer = gtk::Box::builder()
                 .width_request(THUMB_W)
                 .height_request(THUMB_H)
+                .hexpand(true)
+                .build();
+            let pic = gtk::Picture::builder()
                 .content_fit(gtk::ContentFit::Cover)
                 .can_shrink(true)
+                .hexpand(true)
+                .vexpand(true)
+                .halign(gtk::Align::Fill)
+                .valign(gtk::Align::Fill)
                 .build();
             if let Some(tex) = self.thumbs.get(&entry.path) {
                 pic.set_paintable(Some(tex));
             }
-            frame.append(&pic);
-            overlay.set_child(Some(&frame));
+            overlay.set_child(Some(&spacer));
+            overlay.add_overlay(&pic);
 
             if active {
                 let badge = gtk::Label::builder()
                     .label("Active")
                     .halign(gtk::Align::End)
                     .valign(gtk::Align::Start)
-                    .margin_top(6)
-                    .margin_end(6)
+                    .margin_top(8)
+                    .margin_end(8)
                     .css_classes(["wp-active-badge"])
                     .build();
                 overlay.add_overlay(&badge);
             }
+            frame.append(&overlay);
 
             let meta = gtk::Box::builder()
                 .spacing(8)
@@ -362,7 +393,7 @@ impl WallpaperPicker {
                 );
             }
 
-            inner.append(&overlay);
+            inner.append(&frame);
             inner.append(&meta);
             tile.set_child(Some(&inner));
 
@@ -386,18 +417,7 @@ impl WallpaperPicker {
             set_class(tile, "selected", i == self.selected);
         }
         if let Some(tile) = w.tiles.get(self.selected) {
-            let adj = w.scroll.vadjustment();
-            if let Some(pt) = tile.compute_point(&w.grid, &gtk::graphene::Point::zero()) {
-                let y = pt.y() as f64;
-                let h = tile.height() as f64;
-                let top = adj.value();
-                let page = adj.page_size();
-                if y < top {
-                    adj.set_value(y);
-                } else if y + h > top + page {
-                    adj.set_value((y + h - page).max(0.0));
-                }
-            }
+            scroll_tile_into_view(&w.scroll, &w.grid, tile);
         }
     }
 
@@ -414,9 +434,8 @@ impl WallpaperPicker {
         let tx = sender.input_sender().clone();
         thread::spawn(move || {
             for path in missing {
-                if let Ok(pb) =
-                    gdk_pixbuf::Pixbuf::from_file_at_scale(&path, THUMB_W * 2, THUMB_H * 2, true)
-                {
+                let (dw, dh) = cover_decode_size(&path, THUMB_W * 2, THUMB_H * 2);
+                if let Ok(pb) = gdk_pixbuf::Pixbuf::from_file_at_scale(&path, dw, dh, true) {
                     let width = pb.width();
                     let height = pb.height();
                     let stride = pb.rowstride() as usize;
@@ -434,6 +453,42 @@ impl WallpaperPicker {
             }
         });
     }
+}
+
+fn scroll_tile_into_view(scroll: &gtk::ScrolledWindow, grid: &gtk::Grid, tile: &gtk::Button) {
+    let adj = scroll.vadjustment();
+    if let Some(pt) = tile.compute_point(grid, &gtk::graphene::Point::zero()) {
+        let y = pt.y() as f64;
+        let h = tile.height() as f64;
+        let top = adj.value();
+        let page = adj.page_size();
+        if y < top {
+            adj.set_value((y - 6.0).max(0.0));
+        } else if y + h > top + page {
+            adj.set_value((y + h - page + 6.0).max(0.0));
+        }
+    }
+}
+
+/// Computes target decode dimensions so the decoded image covers `target_w x target_h`
+/// cleanly even for portrait or ultrawide wallpapers, capped to avoid excessive memory use.
+fn cover_decode_size(path: &Path, target_w: i32, target_h: i32) -> (i32, i32) {
+    if let Some((_, ow, oh)) = gdk_pixbuf::Pixbuf::file_info(path)
+        && ow > 0
+        && oh > 0
+    {
+        let scale = (target_w as f64 / ow as f64).max(target_h as f64 / oh as f64);
+        let w = ((ow as f64 * scale).ceil() as i32).clamp(target_w, MAX_DECODE_DIM);
+        let h = ((oh as f64 * scale).ceil() as i32).clamp(target_h, MAX_DECODE_DIM);
+        return (w, h);
+    }
+    (target_w, target_h)
+}
+
+/// Matches wallpapers even when `theme/current` points to `~/.local/share/wallpapers/<name>`
+/// while the picker scans `/Cosmos/modules/desktop/wallpapers/<name>`.
+fn same_wallpaper(a: &Path, b: &Path) -> bool {
+    a == b || (a.file_name().is_some() && a.file_name() == b.file_name())
 }
 
 fn apply_wallpaper(path: &Path) {
@@ -531,18 +586,21 @@ fn parse_hex_rgb(hex: &str) -> Option<(f64, f64, f64)> {
 fn swatch_strip(colors: Vec<(f64, f64, f64)>) -> gtk::DrawingArea {
     let count = colors.len() as i32;
     let area = gtk::DrawingArea::builder()
-        .content_width(count * 12 - 2)
-        .content_height(10)
+        .content_width(count * 13)
+        .content_height(12)
         .valign(gtk::Align::Center)
         .build();
     area.set_draw_func(move |_, cr, _, h| {
         let r = 4.5;
         let cy = h as f64 / 2.0;
         for (i, &(red, green, blue)) in colors.iter().enumerate() {
-            let cx = i as f64 * 12.0 + r;
+            let cx = i as f64 * 13.0 + 6.0;
             cr.arc(cx, cy, r, 0.0, std::f64::consts::TAU);
             cr.set_source_rgb(red, green, blue);
-            let _ = cr.fill();
+            let _ = cr.fill_preserve();
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.24);
+            cr.set_line_width(0.85);
+            let _ = cr.stroke();
         }
     });
     area

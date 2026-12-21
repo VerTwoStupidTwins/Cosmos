@@ -457,20 +457,27 @@ impl Clipboard {
             if entry.is_image {
                 let frame = gtk::Box::builder()
                     .overflow(gtk::Overflow::Hidden)
-                    .width_request(112)
-                    .height_request(64)
                     .css_classes(["clip-thumb-frame"])
                     .build();
-                let pic = gtk::Picture::builder()
+                let overlay = gtk::Overlay::new();
+                let spacer = gtk::Box::builder()
                     .width_request(112)
                     .height_request(64)
+                    .build();
+                let pic = gtk::Picture::builder()
                     .content_fit(gtk::ContentFit::Cover)
                     .can_shrink(true)
+                    .hexpand(true)
+                    .vexpand(true)
+                    .halign(gtk::Align::Fill)
+                    .valign(gtk::Align::Fill)
                     .build();
                 if let Some(tex) = self.thumbs.get(&entry.id) {
                     pic.set_paintable(Some(tex));
                 }
-                frame.append(&pic);
+                overlay.set_child(Some(&spacer));
+                overlay.add_overlay(&pic);
+                frame.append(&overlay);
                 inner.append(&frame);
                 w.pictures.insert(entry.id.clone(), pic);
 
