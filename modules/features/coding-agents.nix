@@ -61,11 +61,14 @@
             };
           };
 
-          # Signed in once per user with `codex login` (ChatGPT account); the login stays in ~/.codex.
+          # Signed in once per user with `codex login` (ChatGPT account); the login stays in ~/.codex. Codex writes
+          # runtime state (such as trusted project directories) back into config.toml, which fails if Home Manager
+          # symlinks it straight into the read-only Nix store.
           programs.codex = {
             enable = true;
             package = agents.codex;
             enableMcpIntegration = true;
+            mutableSettings = true;
           };
         }
       ];
