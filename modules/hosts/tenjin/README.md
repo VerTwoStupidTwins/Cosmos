@@ -2,7 +2,7 @@
 
 # tenjin
 
-The main workstation, named for the Japanese god of scholarship.
+The note-taking laptop, named for the Japanese god of scholarship.
 
 **Hardware:** Lenovo ThinkPad C13 Yoga Chromebook ("Morphius"), on MrChromebox's UEFI firmware
 
