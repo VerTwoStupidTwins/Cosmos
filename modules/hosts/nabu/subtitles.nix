@@ -1,7 +1,7 @@
 # Subtitles made from nabu's models, for the anime Bazarr on nisaba: its Whisper provider, used as a fallback when no
 # subtitle site has the episode (subtitles.py). Whisper large-v3 writes down the speech, main translates it into
 # English with the series' character names; about three minutes for a 24-minute episode (Soul Eater, 2026-12-07).
-# Reached from nisaba over NetBird (CosmosSubtitles); Bazarr's settings are in media.nix.
+# Reached from nisaba over NetBird (CosmosSubtitles); Bazarr's settings are in media/server.nix.
 {
   hosts.nabu =
     { lib, pkgs, ... }:
