@@ -25,22 +25,37 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build every host
         run: |
-          hosts=$(nix eval --json .#nixosConfigurations --apply builtins.attrNames | jq -r '.[]')
-          echo "Hosts: $(echo $hosts)"
-          nix build --no-link --print-build-logs --keep-going \
-            $(for host in $hosts; do echo ".#nixosConfigurations.$host.config.system.build.toplevel"; done)
-      # Hermes and its plugins are pinned apart, so an update can break every chat while every host still builds. This
-      # has Hermes answer once with the pinned plugins (modules/features/hermes/plugin-check.py). It's a step here
-      # rather than a job of its own because main's protection requires jobs by name.
-      - name: Hermes answers with its plugins
-        run: nix build --no-link --print-build-logs .#checks.x86_64-linux.hermes-plugins
+          set -eu
+          hosts=$(nix eval --json .#nixosConfigurations --apply builtins.attrNames)
+          names=$(printf '%s\n' "$hosts" | jq -er '.[]')
+          set --
+          for host in $names; do
+            set -- "$@" ".#nixosConfigurations.$host.config.system.build.toplevel"
+          done
+          test "$#" -gt 0
+          nix build --no-link --print-build-logs --keep-going "$@"
+      # Keep the protected job names stable. The lint job already builds pre-commit.
+      - name: Run flake checks
+        run: |
+          set -eu
+          checks=$(nix eval --json .#checks.x86_64-linux --apply builtins.attrNames)
+          names=$(printf '%s\n' "$checks" | jq -er '.[] | select(. != "pre-commit")')
+          set --
+          for check in $names; do
+            set -- "$@" ".#checks.x86_64-linux.$check"
+          done
+          test "$#" -gt 0
+          nix build --no-link --print-build-logs --keep-going "$@"
       # Main's builds are kept from lugh's garbage collection (nh clean) by a link each in the runner's home, replaced
       # every run, so the weekly update's "before" builds and the next rebuild never have to start over.
       - name: Keep main's builds
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
+          set -eu
+          hosts=$(nix eval --json .#nixosConfigurations --apply builtins.attrNames)
+          names=$(printf '%s\n' "$hosts" | jq -er '.[]')
           mkdir -p "$HOME/gcroots"
-          for host in $(nix eval --json .#nixosConfigurations --apply builtins.attrNames | jq -r '.[]'); do
+          for host in $names; do
             nix build --out-link "$HOME/gcroots/main-$host" ".#nixosConfigurations.$host.config.system.build.toplevel"
           done
           ls -l "$HOME/gcroots"
