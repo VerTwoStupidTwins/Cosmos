@@ -33,3 +33,19 @@ The built hosts are on a NetBird mesh, back up daily with restic, and report to 
 | `modules/topology.nix` | The homelab map (nix-topology) |
 | `secrets/` | sops-encrypted secrets, one file per host |
 | `assets/hosts/<host>/` | Each host's picture for these READMEs and its icon for the homepage |
+
+## Generated reports
+
+Build the Markdown reports from the current checkout. They describe the configured systems, including machines
+awaiting installation. The web directory lists the proxy host for each site, which can differ from the application host.
+
+```sh
+nix build .#host-inventory --out-link result-hosts
+nix build .#service-directory --out-link result-services
+cat result-hosts result-services
+```
+
+When adding a host, declare `cosmos.inventory.<name>` alongside `hosts.<name>`. Set `monitoring` to `always` for
+continuous monitoring, `intermittent` to skip downtime alerts and ping probes, or `off` to skip collection.
+Keep the `nixos.observed` import, exporter settings, station access and explicit NetBird grants in sync.
+CI checks these relationships and builds both reports.
