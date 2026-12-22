@@ -18,10 +18,9 @@
       url = "github:Mic92/sops-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    claude-code = {
-      url = "github:sadjow/claude-code-nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
+    # Codex for the desktops (modules/features/coding-agents.nix). It keeps its own nixpkgs, so its packages match
+    # what numtide's cache holds.
+    llm-agents.url = "github:numtide/llm-agents.nix";
     # The homelab's agent (modules/features/hermes.nix). It keeps its own nixpkgs: its patchelf fix only applies to
     # the patchelf in the revision it locks.
     hermes-agent = {

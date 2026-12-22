@@ -1,25 +1,30 @@
+# modules/features/coding-agents.nix: Codex on the desktops.
 { inputs, ... }:
 {
-  # Claude Code on the desktops, with MCP servers for the homelab: NixOS options and packages (mcp-nixos), Grafana's
-  # metrics, logs and dashboards, read-only (a Viewer service account, mcp-desktops), the repos and CI on
-  # git.gatica.one (the read token repo sync uses), and current library docs (context7, Upstash's service: what's
-  # looked up leaves the house). Language servers for Rust and Nix, so it sees what the compiler sees.
+  # Codex with MCP servers for the homelab: NixOS options and packages (mcp-nixos), Grafana's metrics, logs and
+  # dashboards, read-only (a Viewer service account, mcp-desktops), the repos and CI on git.gatica.one (the read token
+  # repo sync uses), and current library docs (context7, Upstash's service: what's looked up leaves the house). Claude
+  # Code was here too until the owner's Claude subscription ended; Codex runs on their ChatGPT one.
   #
   # The servers are in ~/.config/mcp/mcp.json (programs.mcp), which other MCP clients can read too; secrets are read
   # from sops files when a server starts, never written into the store.
-  flake.modules.nixos.claude-code =
+  flake.modules.nixos.coding-agents =
     {
       config,
       lib,
       pkgs,
       ...
     }:
+    let
+      agents = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system};
+    in
     {
-      nixpkgs.overlays = [ inputs.claude-code.overlays.default ];
-
+      # Codex comes from numtide's llm-agents.nix, which follows each release within a day (nixpkgs ran two Codex
+      # releases behind when this was written). It is taken as built against that flake's own nixpkgs, not through
+      # its overlay, so it comes from numtide's cache rather than being built here.
       nix.settings = {
-        substituters = [ "https://claude-code.cachix.org" ];
-        trusted-public-keys = [ "claude-code.cachix.org-1:YeXf2aNu7UTX8Vwrze0za1WEDS+4DuI2kVeWEE4fsRk=" ];
+        substituters = [ "https://cache.numtide.com" ];
+        trusted-public-keys = [ "niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=" ];
       };
 
       sops.secrets.grafana-mcp-token = {
@@ -56,20 +61,11 @@
             };
           };
 
-          programs.claude-code = {
+          # Signed in once per user with `codex login` (ChatGPT account); the login stays in ~/.codex.
+          programs.codex = {
             enable = true;
-            package = pkgs.claude-code;
+            package = agents.codex;
             enableMcpIntegration = true;
-            lspServers = {
-              rust = {
-                command = lib.getExe pkgs.rust-analyzer;
-                extensionToLanguage.".rs" = "rust";
-              };
-              nix = {
-                command = lib.getExe pkgs.nixd;
-                extensionToLanguage.".nix" = "nix";
-              };
-            };
           };
         }
       ];

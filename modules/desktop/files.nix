@@ -41,12 +41,11 @@
             };
 
             # This file is read-only once managed here, so the link handlers apps had written into it
-            # (Claude Code's and Telegram's) are kept here too.
+            # (Telegram's) are kept here too.
             xdg.mimeApps = {
               enable = true;
               defaultApplications = {
                 "inode/directory" = "thunar.desktop";
-                "x-scheme-handler/claude-cli" = "claude-code-url-handler.desktop";
                 "x-scheme-handler/tg" = "org.telegram.desktop.desktop";
                 "x-scheme-handler/tonsite" = "org.telegram.desktop.desktop";
                 "x-scheme-handler/ton" = "org.telegram.desktop.desktop";

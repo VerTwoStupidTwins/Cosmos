@@ -20,7 +20,7 @@ in
       nixos.deploy
       nixos.cache-push
       nixos.cache-pull
-      nixos.claude-code
+      nixos.coding-agents
       nixos.krita
       nixos.monitor-station
       nixos.netbird-api

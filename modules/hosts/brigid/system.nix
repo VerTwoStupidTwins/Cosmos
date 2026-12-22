@@ -16,7 +16,7 @@ in
       nixos.build-target
       nixos.deploy
       nixos.cache-pull
-      nixos.claude-code
+      nixos.coding-agents
       nixos.monitor-station
       nixos.netbird-api
       nixos.hermes-desktop
