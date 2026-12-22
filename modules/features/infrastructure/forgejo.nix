@@ -1,4 +1,4 @@
-# modules/features/forgejo.nix
+# modules/features/infrastructure/forgejo.nix
 {
   # The homelab's Git server: Forgejo at git.gatica.one on lugh, a private site (the owner's devices over NetBird).
   # Cosmos lives here; tenjin pushes to it, and Forgejo mirrors every push on to GitHub, where the repo is public.
@@ -39,16 +39,16 @@
     in
     {
       sops.secrets = {
-        forgejo-oidc-secret.sopsFile = ../../secrets/${config.networking.hostName}.yaml;
-        forgejo-runner-secret.sopsFile = ../../secrets/${config.networking.hostName}.yaml;
+        forgejo-oidc-secret.sopsFile = ../../../secrets/${config.networking.hostName}.yaml;
+        forgejo-runner-secret.sopsFile = ../../../secrets/${config.networking.hostName}.yaml;
         # The ci account's ntfy token (publish to homelab only), for the weekly update's report.
-        ci-ntfy-token.sopsFile = ../../secrets/${config.networking.hostName}.yaml;
+        ci-ntfy-token.sopsFile = ../../../secrets/${config.networking.hostName}.yaml;
         # A GitHub token with no permissions, only so the weekly update's `nix flake update` isn't held to GitHub's
         # 60 requests an hour for unauthenticated clients (shared by the whole house's address).
-        github-token.sopsFile = ../../secrets/${config.networking.hostName}.yaml;
+        github-token.sopsFile = ../../../secrets/${config.networking.hostName}.yaml;
         # The owner's Forgejo token (repository read and write) for the weekly update's pull request: Forgejo 15 won't
         # let a job's own token open one on a private repo, even with pull-requests: write.
-        forgejo-ci-token.sopsFile = ../../secrets/${config.networking.hostName}.yaml;
+        forgejo-ci-token.sopsFile = ../../../secrets/${config.networking.hostName}.yaml;
       };
       # The runner's whole 40-character secret, which is also its token.
       sops.templates.forgejo-runner-token = {

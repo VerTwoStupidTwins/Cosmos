@@ -1,4 +1,4 @@
-# modules/features/hermes-hosts.nix
+# modules/features/hermes/hermes-hosts.nix
 { config, ... }:
 let
   # The hosts Hermes may reach: the ones NetBird's CosmosAgentSSH policy opens to lugh (netbird-policies.nix).
@@ -36,8 +36,8 @@ in
         pkgs.rustPlatform.buildRustPackage {
           pname = name;
           version = "0.1.0";
-          src = ./agent-tools/${name};
-          cargoLock.lockFile = ./agent-tools/${name}/Cargo.lock;
+          src = ../agent-tools/${name};
+          cargoLock.lockFile = ../agent-tools/${name}/Cargo.lock;
           meta.mainProgram = name;
         };
       incidents = tool "incidents";
@@ -141,7 +141,7 @@ in
       # Two of the keys in sops still have the names they got for the Pi agent.
       sops.secrets = {
         hermes-hosts-ssh-key = {
-          sopsFile = ../../secrets/${config.networking.hostName}.yaml;
+          sopsFile = ../../../secrets/${config.networking.hostName}.yaml;
           key = "pi-hosts-ssh-key";
           owner = "hermes-hosts";
           mode = "0400";
@@ -150,7 +150,7 @@ in
       //
         lib.mapAttrs
           (_: key: {
-            sopsFile = ../../secrets/common.yaml;
+            sopsFile = ../../../secrets/common.yaml;
             inherit key;
             owner = "hermes-telegram";
             mode = "0400";

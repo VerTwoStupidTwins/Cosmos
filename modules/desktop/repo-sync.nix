@@ -1,6 +1,6 @@
 # modules/desktop/repo-sync.nix
 #
-# Keeps /Cosmos on each desktop in step with Forgejo, the hub (modules/features/forgejo.nix). Every commit on main is
+# Keeps /Cosmos on each desktop in step with Forgejo, the hub (modules/features/infrastructure/forgejo.nix). Every commit on main is
 # pushed straight away by a Git hook (modules/git-hooks.nix); this timer fetches every five minutes and at login, and
 # fast-forwards main when that's all it takes. It never merges and never touches work in progress: on another branch,
 # mid-rebase, or with uncommitted changes it leaves things be, and says once when main is behind or has diverged.

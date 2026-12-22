@@ -1,4 +1,4 @@
-# modules/features/identity.nix
+# modules/features/networking/identity.nix
 {
   # The homelab's sign-in: Pocket ID at id.gatica.one, passkeys only (no passwords to phish), as the OIDC provider for
   # the sites (Grafana itself, the rest through oauth2-proxy). A private site, so only the owner's devices reach it.
@@ -12,7 +12,7 @@
     in
     {
       # ENCRYPTION_KEY (its signing keys at rest) and STATIC_API_KEY (admin API access, for setting up clients).
-      sops.secrets.pocket-id-env.sopsFile = ../../secrets/${config.networking.hostName}.yaml;
+      sops.secrets.pocket-id-env.sopsFile = ../../../secrets/${config.networking.hostName}.yaml;
 
       services.pocket-id = {
         enable = true;
@@ -51,7 +51,7 @@
       # Sign-in for sites without their own (web.sites.<name>.sso): nginx asks oauth2-proxy about every request, and
       # oauth2-proxy sends the browser to Pocket ID when there's no session. One cookie for all of *.gatica.one, so one
       # sign-in covers every such site for a week. Its client only lets the cosmos group in.
-      sops.secrets.oauth2-proxy-env.sopsFile = ../../secrets/${config.networking.hostName}.yaml;
+      sops.secrets.oauth2-proxy-env.sopsFile = ../../../secrets/${config.networking.hostName}.yaml;
 
       services.oauth2-proxy = {
         enable = true;

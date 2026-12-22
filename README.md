@@ -26,8 +26,10 @@ The built hosts are on a NetBird mesh, back up daily with restic, and report to 
 | `modules/base/` | What every host gets: Nix settings, SSH, NetBird, sops, users |
 | `modules/desktop/` | niri, the Quickshell bar, theme, apps |
 | `modules/server/`, `modules/laptop/`, `modules/gpu/` | Role and hardware modules |
-| `modules/features/` | Services, one per file (Forgejo, Wolf, Foundry, backups, …) |
+| `modules/features/` | Standalone services and feature groups in infrastructure, networking, observability, media and hermes |
 | `modules/llama/`, `modules/llm/` | llama.cpp builds per backend and llama-swap |
+| `modules/inventory.nix` | Typed host metadata declared in each host’s system.nix |
+| `modules/checks/` | Cross-host consistency checks |
 | `modules/topology.nix` | The homelab map (nix-topology) |
 | `secrets/` | sops-encrypted secrets, one file per host |
 | `assets/hosts/<host>/` | Each host's picture for these READMEs and its icon for the homepage |

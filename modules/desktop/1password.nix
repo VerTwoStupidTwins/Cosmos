@@ -33,7 +33,7 @@
         programs.ssh = {
           enable = true;
           enableDefaultConfig = false;
-          # The Git key, for GitHub and the homelab's Forgejo (modules/features/forgejo.nix) alike.
+          # The Git key, for GitHub and the homelab's Forgejo (modules/features/infrastructure/forgejo.nix) alike.
           settings."github.com git.gatica.one" = {
             IdentityFile = "~/.ssh/github.pub";
             IdentitiesOnly = true;

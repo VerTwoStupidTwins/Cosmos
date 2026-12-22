@@ -1,4 +1,4 @@
-# modules/features/media-av1.nix
+# modules/features/media/media-av1.nix
 { config, ... }:
 let
   media = config.cosmos.media.root;
@@ -289,7 +289,7 @@ in
       };
 
       # Its own key to Shoko's API, the same one lugh's Homepage reads.
-      sops.secrets.shoko-api-key.sopsFile = ../../secrets/nisaba.yaml;
+      sops.secrets.shoko-api-key.sopsFile = ../../../secrets/nisaba.yaml;
 
       systemd.services.media-av1 = {
         description = "Re-encode the media library to AV1";

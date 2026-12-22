@@ -1,4 +1,4 @@
-# modules/features/hermes-dashboard.nix
+# modules/features/hermes/hermes-dashboard.nix
 {
   # The Hermes dashboard in Grafana, on lugh: what the agent did and how long it took, from hermes_otel's metrics in
   # Prometheus (hermes.nix) and its turns in Tempo (observability.nix). Counters that haven't happened yet (approvals,

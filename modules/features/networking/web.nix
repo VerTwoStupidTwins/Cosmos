@@ -1,4 +1,4 @@
-# modules/features/web.nix
+# modules/features/networking/web.nix
 { config, ... }:
 let
   # The addresses private sites answer (modules/netbird-policies.nix): the owner's devices and lugh.
@@ -150,7 +150,7 @@ in
       };
 
       config = {
-        sops.secrets.spaceship-api.sopsFile = ../../secrets/${config.networking.hostName}.yaml;
+        sops.secrets.spaceship-api.sopsFile = ../../../secrets/${config.networking.hostName}.yaml;
 
         security.acme = {
           acceptTerms = true;

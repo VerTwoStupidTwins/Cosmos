@@ -1,4 +1,4 @@
-# modules/features/remote-builds.nix
+# modules/features/infrastructure/remote-builds.nix
 let
   # Each builder signs what it builds, so its results can be copied to other hosts, as nh does after a --build-host
   # build. The secret halves are in each host's own sops file, which only that host can read.
@@ -10,7 +10,7 @@ in
   flake.modules.nixos.builder =
     { config, ... }:
     {
-      sops.secrets.nix-signing-key.sopsFile = ../../secrets/${config.networking.hostName}.yaml;
+      sops.secrets.nix-signing-key.sopsFile = ../../../secrets/${config.networking.hostName}.yaml;
       nix.settings.secret-key-files = [ config.sops.secrets.nix-signing-key.path ];
       # Builders take each other's builds too, so one can build another host's system and copy it straight across.
       nix.settings.trusted-public-keys = signingKeys;
@@ -41,7 +41,7 @@ in
       };
     };
 
-  # A host built on a builder (rebuild-<host>, modules/features/deploy.nix) takes the builder's signed results, and
+  # A host built on a builder (rebuild-<host>, modules/features/infrastructure/deploy.nix) takes the builder's signed results, and
   # whatever the deploying admin copies over: small paths tenjin builds itself reach lugh unsigned, as inputs to its
   # remote builds. Trusting wheel adds nothing it couldn't do with sudo already.
   flake.modules.nixos.build-target.nix.settings = {

@@ -1,4 +1,4 @@
-# modules/features/dns.nix
+# modules/features/networking/dns.nix
 # DNS for the owner's devices: Blocky on lugh and nabu, handed out by NetBird as one nameserver group (port 5300), so a
 # device fails over to the other when one is down. It blocks ads, trackers and malware, answers *.gatica.one itself
 # (every site lives on lugh), and asks Quad9 and Cloudflare over HTTPS for the rest. No query log: only counts, for

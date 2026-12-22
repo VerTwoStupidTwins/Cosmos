@@ -1,4 +1,4 @@
-# modules/features/backup.nix
+# modules/features/infrastructure/backup.nix
 { config, ... }:
 let
   # nisaba, the NAS: an SFTP-only account, cosmos-backup, locked into /tank/backups (a subvolume of the array) and
@@ -92,8 +92,8 @@ in
 
       config = {
         sops.secrets = {
-          backup-ssh-key.sopsFile = ../../secrets/${host}.yaml;
-          restic-password.sopsFile = ../../secrets/${host}.yaml;
+          backup-ssh-key.sopsFile = ../../../secrets/${host}.yaml;
+          restic-password.sopsFile = ../../../secrets/${host}.yaml;
         };
 
         services.postgresqlBackup = lib.mkIf config.services.postgresql.enable {

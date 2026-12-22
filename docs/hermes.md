@@ -87,7 +87,7 @@ The `web` agent-tool (`modules/features/agent-tools/web`) is kept as source but 
 
 ## Hosts and incidents
 
-`modules/features/hermes-hosts.nix` lets Hermes diagnose and fix every host, within the approvals the owner set:
+`modules/features/hermes/hermes-hosts.nix` lets Hermes diagnose and fix every host, within the approvals the owner set:
 
 | Request | Who allows it |
 |---|---|
@@ -129,7 +129,7 @@ Skills the repo carries: none. Hermes' own skills live in its state dir (`${herm
 
 ## Dashboard and observability
 
-`modules/features/hermes-dashboard.nix` puts a Grafana dashboard "Hermes" (uid `hermes`, tag `homelab`) on lugh, fed by hermes_otel's metrics in Prometheus and its turns in Tempo: stat panels (Turns, Model calls, Tokens, Tool calls, Approvals asked, Errors); a Models row (tokens per minute, calls by who made them, model call time, time to first token, tokens per turn, prompt-cache hit share); a Tools row (calls, slowest p95, failures); a "You and Hermes" row (approvals by decision, waiting-for-approval times, questions it asked); a "Behind the scenes" row (subagents by role/status, background jobs, failed model requests with retries, "Claude, at API prices" — Hermes' estimate of what Claude's calls would cost at API prices, showing how much of the subscription research uses — busy time, sessions by platform); a "Model server" row (llama-swap loaded models as a state timeline, requests waiting beside Hermes' first-token p95, Hermes' share of each model's work — the rest is Obsidian Copilot, Zed, the Gazette and the like); and a "Recent turns" table from Tempo where clicking a turn shows its tree of calls.
+`modules/features/hermes/hermes-dashboard.nix` puts a Grafana dashboard "Hermes" (uid `hermes`, tag `homelab`) on lugh, fed by hermes_otel's metrics in Prometheus and its turns in Tempo: stat panels (Turns, Model calls, Tokens, Tool calls, Approvals asked, Errors); a Models row (tokens per minute, calls by who made them, model call time, time to first token, tokens per turn, prompt-cache hit share); a Tools row (calls, slowest p95, failures); a "You and Hermes" row (approvals by decision, waiting-for-approval times, questions it asked); a "Behind the scenes" row (subagents by role/status, background jobs, failed model requests with retries, "Claude, at API prices" — Hermes' estimate of what Claude's calls would cost at API prices, showing how much of the subscription research uses — busy time, sessions by platform); a "Model server" row (llama-swap loaded models as a state timeline, requests waiting beside Hermes' first-token p95, Hermes' share of each model's work — the rest is Obsidian Copilot, Zed, the Gazette and the like); and a "Recent turns" table from Tempo where clicking a turn shows its tree of calls.
 
 `monitor.units` includes `hermes-agent` and `hermes-backend`. The topology module renders the homelab map into Hermes' home (`homelab-map.md`), so it knows what runs where.
 
@@ -156,7 +156,7 @@ The owner deploys, not agents: each host runs a commit from main. Changes to Her
 | Topic | Path |
 |---|---|
 | The whole integration | `modules/features/hermes.nix` |
-| Dashboard | `modules/features/hermes-dashboard.nix` |
+| Dashboard | `modules/features/hermes/hermes-dashboard.nix` |
 | Memory service | `modules/features/memory-store.nix`, `modules/features/agent-tools/memory` |
 | Vaults and sync | `modules/features/notes.nix` |
 | Identity and operating files | `modules/features/hermes/SOUL.md`, `modules/features/hermes/AGENTS.md` |
@@ -164,7 +164,7 @@ The owner deploys, not agents: each host runs a commit from main. Changes to Her
 | Research routing | `modules/features/hermes/research-routing` |
 | Design skills | `modules/features/hermes/design-skills` |
 | otel dashboard patch | `modules/features/hermes/otel-dashboard-import.patch` |
-| Hosts, incidents, Telegram | `modules/features/hermes-hosts.nix`, `modules/base/hermes-remote.nix`, `modules/features/agent-tools/` (hosts, incidents, telegram, hermes-remote) |
+| Hosts, incidents, Telegram | `modules/features/hermes/hermes-hosts.nix`, `modules/base/hermes-remote.nix`, `modules/features/agent-tools/` (hosts, incidents, telegram, hermes-remote) |
 | MCP tools | `modules/features/agent-tools/` (observe, netbird, figures, memory, notes), `modules/features/monitor.nix` (monitor) |
 | nabu's models | `modules/hosts/nabu/llm.nix` |
 | lugh's coder model | `modules/hosts/lugh/llm.nix` |

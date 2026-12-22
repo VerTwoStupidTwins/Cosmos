@@ -1,4 +1,4 @@
-# modules/features/netbird-api.nix
+# modules/features/networking/netbird-api.nix
 # Read-only access to the NetBird account's settings (policies, groups, peers), so the policy list in
 # modules/base/netbird.nix can be checked against what is really set. The token belongs to a NetBird service user with
 # the read-only Auditor role (CosmosAuditor; sops: netbird-api-token in secrets/common.yaml), so nothing here can change
@@ -14,7 +14,7 @@
     { config, pkgs, ... }:
     {
       sops.secrets.netbird-api-token = {
-        sopsFile = ../../secrets/common.yaml;
+        sopsFile = ../../../secrets/common.yaml;
         owner = "twins";
         mode = "0400";
       };

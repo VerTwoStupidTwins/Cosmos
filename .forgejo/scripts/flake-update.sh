@@ -16,7 +16,7 @@
 # folded under its name, and a line marks when it's done. A run that ran for hours with one step and silent builds
 # (2026-12-13) gave no way to tell how much was left.
 #
-# Needs the GITHUB_* variables Forgejo Actions sets, and lugh's runner's credentials (modules/features/forgejo.nix): the
+# Needs the GITHUB_* variables Forgejo Actions sets, and lugh's runner's credentials (modules/features/infrastructure/forgejo.nix): the
 # ntfy, GitHub and Forgejo tokens. The branch is pushed with the job's own token (checkout's); the pull request is
 # opened with the owner's, since Forgejo won't let a job token open one on a private repo.
 set -euo pipefail

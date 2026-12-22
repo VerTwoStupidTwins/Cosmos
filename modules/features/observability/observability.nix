@@ -1,4 +1,4 @@
-# modules/features/observability.nix
+# modules/features/observability/observability.nix
 { config, lib, ... }:
 let
   ports = config.cosmos.observabilityPorts;
@@ -174,7 +174,7 @@ in
         ];
       };
 
-      hostSecrets = ../../secrets/${config.networking.hostName}.yaml;
+      hostSecrets = ../../../secrets/${config.networking.hostName}.yaml;
     in
     {
       # What other modules can add to the watchtower.

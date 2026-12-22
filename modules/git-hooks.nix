@@ -1,7 +1,7 @@
 # modules/git-hooks.nix
 # Checks before each commit, from git-hooks.nix: formatting (the flake's own formatter, so the same as `nix fmt`) and
 # dead code (deadnix). Entering the dev shell installs them; on tenjin direnv does that on `cd /Cosmos` (.envrc,
-# modules/features/deploy.nix). A misformatted file is formatted in place and the commit stops, to look and add again.
+# modules/features/infrastructure/deploy.nix). A misformatted file is formatted in place and the commit stops, to look and add again.
 # The same hooks run over the whole repo as `checks.<system>.pre-commit`, which is what CI runs, so the two can't
 # disagree. The shell also carries sops, for secrets/. A new worktree needs the dev shell entered once (`nix develop -c
 # true`, or direnv) before it can commit.

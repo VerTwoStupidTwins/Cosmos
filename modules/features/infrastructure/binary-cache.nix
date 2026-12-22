@@ -1,4 +1,4 @@
-# modules/features/binary-cache.nix
+# modules/features/infrastructure/binary-cache.nix
 let
   url = "https://cache.gatica.one";
   cache = "cosmos";
@@ -13,7 +13,7 @@ in
       port = 8199;
     in
     {
-      sops.secrets.attic-server-env.sopsFile = ../../secrets/${config.networking.hostName}.yaml;
+      sops.secrets.attic-server-env.sopsFile = ../../../secrets/${config.networking.hostName}.yaml;
 
       services.atticd = {
         enable = true;
@@ -76,7 +76,7 @@ in
       ...
     }:
     {
-      sops.secrets.attic-push-token.sopsFile = ../../secrets/${config.networking.hostName}.yaml;
+      sops.secrets.attic-push-token.sopsFile = ../../../secrets/${config.networking.hostName}.yaml;
 
       systemd.services.attic-watch-store = {
         description = "Push new store paths to the binary cache";

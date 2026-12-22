@@ -1,4 +1,4 @@
-# modules/features/netboot.nix
+# modules/features/infrastructure/netboot.nix
 #
 # Installing a new host over the network: lugh answers PXE boots on the home LAN with a minimal NixOS installer
 # (pixiecore, alongside the router's DHCP rather than replacing it), and nixos-anywhere installs the host from this

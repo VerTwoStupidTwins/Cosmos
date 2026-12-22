@@ -1,4 +1,4 @@
-# modules/features/deploy.nix
+# modules/features/infrastructure/deploy.nix
 # One command per host for the machine the owner deploys from: rebuild-<host> [switch|boot|test|build] [nh flags…].
 # The deploying host switches itself (its heavy builds already go to lugh, as a build client); every other host is built
 # on lugh and copied straight to it, so nothing big crosses the laptop's link twice.

@@ -6,7 +6,7 @@
 let
   hostKeys = config.cosmos.hostKeys;
   peers = config.cosmos.netbird.peers;
-  # Other names a host answers SSH under: Forgejo's Git over SSH is lugh's sshd (modules/features/forgejo.nix).
+  # Other names a host answers SSH under: Forgejo's Git over SSH is lugh's sshd (modules/features/infrastructure/forgejo.nix).
   aliases.lugh = [ "git.gatica.one" ];
 in
 {

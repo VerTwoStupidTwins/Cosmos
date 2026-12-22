@@ -1,4 +1,4 @@
-# modules/features/observed.nix
+# modules/features/observability/observed.nix
 let
   # lugh collects everything (observability.nix).
   collector = "lugh.netbird.cloud";

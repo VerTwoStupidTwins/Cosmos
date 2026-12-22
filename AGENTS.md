@@ -25,7 +25,7 @@ the message with that in mind.
 
 ## Style
 
-- Each Nix file starts with a comment naming its path (`# modules/features/forgejo.nix`) and what it is for.
+- Each Nix file starts with a comment naming its path (`# modules/features/infrastructure/forgejo.nix`) and what it is for.
 - Comments are plain sentences that say why something is the way it is: the problem it avoids, the measurement behind
   a number, what breaks if it changes. Not what the next line does.
 - Pin anything fetched (`rev` + `hash`) and say in a comment where it comes from.
