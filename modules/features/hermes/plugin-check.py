@@ -4,7 +4,7 @@ Hermes and its plugins are pinned apart, and several plugins reach into Hermes' 
 break every message while everything still builds: on 2026-12-21 a VCC pinned for Hermes 0.23 met Hermes 1.0. This
 starts a small stand-in for nabu, which asks for one tool call and then answers, and fails unless
 
-- every plugin the settings name has loaded, the memory and the Claude provider included;
+- every plugin the settings name has loaded, the memory and the ChatGPT provider included;
 - the context engine is the one the settings name (Hermes quietly uses its own when it can't load that), and it
   compacts a conversation that is too long;
 - the answer comes through, after the tool ran;
@@ -25,7 +25,7 @@ from pathlib import Path
 ANSWER = "The plugins work."
 TOOL = "read_file"
 MARK = "plugin check"
-CLAUDE = "claude-subscription-directsdk-experimental"
+CHATGPT = "openai-codex"
 
 home = Path(os.environ["HERMES_HOME"])
 seen = {"tool offered": False, "tool result": False}
@@ -103,8 +103,8 @@ def plugins(settings):
 
     from providers import get_provider_profile
 
-    if get_provider_profile(CLAUDE) is None:
-        problems.append(f"model provider {CLAUDE}: not loaded")
+    if get_provider_profile(CHATGPT) is None:
+        problems.append(f"model provider {CHATGPT}: not loaded")
     return problems
 
 

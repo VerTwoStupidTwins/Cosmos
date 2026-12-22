@@ -273,7 +273,7 @@
                 legendFormat = "{{model}} retried";
               }
             ] bars)
-            (panel 26 "Claude, at API prices" "stat" (pos 0 57 8 5)
+            (panel 26 "ChatGPT, at API prices" "stat" (pos 0 57 8 5)
               [
                 {
                   expr = ''sum by (model) (increase({__name__=~"hermes_cost_usage.*_total"}[$__range]))'';
@@ -281,7 +281,7 @@
                 }
               ]
               {
-                description = "Hermes' estimate of what Claude's calls would cost at API prices. The subscription covers them; this shows how much of it research uses. Local models have no price.";
+                description = "Hermes' estimate of what ChatGPT's calls would cost at API prices. The subscription covers them; this shows how much of it research uses. Local models have no price.";
                 fieldConfig.defaults = {
                   unit = "currencyUSD";
                   decimals = 2;

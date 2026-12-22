@@ -1,37 +1,41 @@
-"""Sends research, design and planning subagents to Claude, coding to the code profile, and keeps every other subagent local.
+"""Sends research, design and planning subagents to ChatGPT, coding to the code profile, and keeps every other subagent local.
 
 Hermes' default delegation strategy gives every subagent the same model. This one adds a
 `route` choice to each delegate_task task:
   local          the route the delegation section of config.yaml describes, which is the
                  parent's local model when that section is empty (the default)
-  research       Claude's everyday research model
-  deep-research  Claude's strongest model, only when the owner asks for a deep dive
-  design         Claude's strongest model, for designing a user interface (with the design skills)
-  plan           Claude's strongest model, for planning a change to the Cosmos repo before it is made
+  research       ChatGPT at everyday reasoning
+  deep-research  ChatGPT thinking hardest, only when the owner asks for a deep dive
+  design         ChatGPT thinking hard, for designing a user interface (with the design skills)
+  plan           ChatGPT thinking hard, for planning a change to the Cosmos repo before it is made
   code           a subagent running as the code profile, which changes the Cosmos repo in its own clone
                  and opens a pull request
 
-Settings, under delegation.backends.research-routing:
-  model:        the Claude model alias for research (default "sonnet")
-  deep_model:   the Claude model alias for deep research (default "opus")
-  design_model: the Claude model alias for UI design (default "opus")
+Each ChatGPT route has a model and a reasoning effort, under delegation.backends.research-routing:
+  model, effort:               research (default "gpt-6-sol", "medium")
+  deep_model, deep_effort:     deep research (default "gpt-6-sol", "xhigh")
+  design_model, design_effort: UI design (default "gpt-6-sol", "high")
+  plan_model, plan_effort:     planning; without plan_model there is no plan route (effort default "high")
   designs_dir:  where design subagents keep their mock-ups and screenshots
-  plan_model:   the Claude model alias for planning; without it there is no plan route
   code_profile: the Hermes profile coding subagents run as; without it there is no code route
                 (the code profile itself leaves it unset, so it never hands work to itself)
   repo:         the code profile's clone of Cosmos, for the guidance
-  provider:     the Claude provider's ID (default the subscription plugin's)
+  provider:     the provider's ID (default Hermes' own ChatGPT subscription provider)
 """
 
 from agent.delegation_provider import DelegationProvider, DelegationRouteError
 
-CLAUDE_PROVIDER = "claude-subscription-directsdk-experimental"
+# Hermes' bundled provider for a ChatGPT subscription, signed in with `hermes auth add openai-codex`.
+CHATGPT_PROVIDER = "openai-codex"
+# gpt-6-sol is the strongest model every paid ChatGPT plan has (Hermes' own default for this provider); the routes
+# differ in how long it thinks rather than in the model.
+DEFAULT_MODEL = "gpt-6-sol"
 TIERS = {
-    # route: (setting name, default model, label)
-    "research": ("model", "sonnet", "Claude research"),
-    "deep-research": ("deep_model", "opus", "Claude deep research"),
-    "design": ("design_model", "opus", "Claude design"),
-    "plan": ("plan_model", None, "Claude planning"),
+    # route: (model setting, default model, effort setting, default effort, label)
+    "research": ("model", DEFAULT_MODEL, "effort", "medium", "ChatGPT research"),
+    "deep-research": ("deep_model", DEFAULT_MODEL, "deep_effort", "xhigh", "ChatGPT deep research"),
+    "design": ("design_model", DEFAULT_MODEL, "design_effort", "high", "ChatGPT design"),
+    "plan": ("plan_model", None, "plan_effort", "high", "ChatGPT planning"),
 }
 
 # Routes whose subagent needs the whole brief in the task's context, and the shortest context accepted for them.
@@ -59,7 +63,7 @@ LOCAL_DESCRIPTION = " Everything else, including file work, system tasks and ima
 GUIDANCE = (
     "Set route='research' on a task only when it is research, and route='deep-research' only "
     "when the user asks for a deep dive. Give research tasks the web and browser toolsets. Both "
-    "research routes use the owner's limited Claude subscription and send the task to Anthropic, "
+    "research routes use the owner's limited ChatGPT subscription and send the task to OpenAI, "
     "so never send them private files, secrets, the owner's notes or memories, or explicit content. If a "
     "research task fails, for example at a usage limit, tell the user and redo it with route='local'. "
     "Ask research tasks for figures where a picture explains better than words (examples of each kind, a "
@@ -126,12 +130,12 @@ class ResearchRoutingProvider(DelegationProvider):
 
     @property
     def display_name(self) -> str:
-        return "Research on Claude"
+        return "Research on ChatGPT"
 
     @property
     def summary(self) -> str:
         return (
-            "Research, UI design and planning subagents run on Claude, coding subagents as the code profile; "
+            "Research, UI design and planning subagents run on ChatGPT, coding subagents as the code profile; "
             "every other subagent stays local."
         )
 
@@ -185,12 +189,13 @@ class ResearchRoutingProvider(DelegationProvider):
         if tier is None:
             # The same route Hermes' default strategy takes.
             return {k: v for k, v in config.items() if k != "service_tier"}
-        setting, default_model, label = tier
+        model_setting, default_model, effort_setting, default_effort, label = tier
         return {
-            "provider": str(settings.get("provider") or CLAUDE_PROVIDER),
-            "model": str(settings.get(setting) or default_model),
+            "provider": str(settings.get("provider") or CHATGPT_PROVIDER),
+            "model": str(settings.get(model_setting) or default_model),
+            "reasoning_effort": str(settings.get(effort_setting) or default_effort),
             "label": label,
-            # A failed Claude task is reported back, so the agent can redo it locally on purpose.
+            # A failed ChatGPT task is reported back, so the agent can redo it locally on purpose.
             "fallback_providers": [],
         }
 

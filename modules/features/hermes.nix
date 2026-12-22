@@ -139,17 +139,6 @@ in
         ];
       };
       # Plugins from Hermes' plugin catalog, at the commits it lists.
-      # Nous Research's official provider for Claude through the owner's subscription, via the Claude Code CLI.
-      claudePlugin = pkgs.runCommand "claude-subscription-directsdk" { } ''
-        cp -r ${
-          pkgs.fetchFromGitHub {
-            owner = "NousResearch";
-            repo = "hermes-official-plugins";
-            rev = "968160cec673d7c41b225e51604cc47048ceca8f";
-            hash = "sha256-ispIxsQgIYNYUl6i+u6+r254E2dW0JF056Oq7bxUtqg=";
-          }
-        }/claude-subscription-directsdk $out
-      '';
       # Compaction without a model call: the summary keeps commands, errors and files, each linked to its message.
       vccPlugin = pkgs.fetchFromGitHub {
         name = "hermes-vcc-engine";
@@ -248,7 +237,7 @@ in
           }
         ];
       };
-      # Ours: research subagents on Claude, deep dives on its strongest model, every other subagent local.
+      # Ours: research, design and planning subagents on ChatGPT, coding as the code profile, every other subagent local.
       researchRoutingPlugin = pkgs.runCommand "research-routing" { } ''
         cp -r ${./hermes/research-routing} $out
       '';
@@ -260,7 +249,6 @@ in
 
       hermesHome = "${cfg.stateDir}/.hermes";
       skillsDir = "${hermesHome}/skills";
-      claudePluginDir = "${hermesHome}/plugins/${claudePlugin.name}";
 
       # Hermes copies its bundled skills out of the Nix store with the store's read-only modes, so it can't edit or
       # patch them. The modes aren't part of the hash Hermes uses to spot user edits, so this doesn't stop updates.
@@ -273,8 +261,8 @@ in
       # The code profile: a second Hermes profile, served by the same gateway (Hermes multiplexes every profile in
       # profiles/), that changes the Cosmos repo in its own clone and opens pull requests (the repo's AGENTS.md says
       # how). The everyday profile hands it work through the code route (research-routing), and Desktop can open it
-      # directly. It shares memory (our provider), the Claude login and the MCP servers, but not the vault and
-      # figure tools, which coding has no use for. Its skills, sessions and state are its own, kept by Hermes.
+      # directly. It shares memory (our provider) and the MCP servers, but not the vault and figure tools, which coding
+      # has no use for. Its skills, sessions, state and ChatGPT sign-in are its own, kept by Hermes.
       codeProfile = "code";
       codeHome = "${hermesHome}/profiles/${codeProfile}";
 
@@ -337,11 +325,11 @@ in
               enabled = false;
             });
         plugins.enabled = lib.remove "obsidian" cfg.settings.plugins.enabled;
-        # It runs on main like the everyday profile, but thinks briefly: with a plan from Claude its job is mostly
+        # It runs on main like the everyday profile, but thinks briefly: with a plan from ChatGPT its job is mostly
         # applying a diff, and a small fix without one still gets some reasoning. Thinking is chosen per request, so it
         # shares the loaded main with chats thinking at high. Its own subagents, for bounded pieces of a change, don't
         # think at all (main answered in 4 tokens without, 57 with). They had a coding model on lugh's B580 until
-        # 2026-12-12, which Wolf stopped mid-task whenever a game streamed. Planning stays on Claude; it never hands
+        # 2026-12-12, which Wolf stopped mid-task whenever a game streamed. Planning stays on ChatGPT; it never hands
         # work to itself.
         agent.reasoning_overrides.main = "low";
         # No cap on rounds: a change to the repo can take many, and the caps below stop the loops it has had.
@@ -377,10 +365,6 @@ in
           path = plugin;
         }) cfg.extraPlugins
         ++ [
-          {
-            name = claudePlugin.name;
-            path = claudePlugin;
-          }
           {
             name = "obsidian";
             path = obsidianPlugin;
@@ -564,17 +548,13 @@ in
         "d ${designsDir} 2750 hermes hermes - -"
       ];
       #
-      # Hermes stages a model-provider plugin by copying it and renaming the copy into place, which fails for a
-      # read-only directory from the Nix store (extraPlugins). The Claude provider gets a writable copy instead, made
-      # fresh on every boot and switch; its timestamps are kept, so Hermes sees it as changed only when it is.
       # Obsidian's plugin is an Agent Plugin (plugin.json, no plugin.yaml), which extraPlugins refuses, so it's linked
-      # here too.
+      # here. The Claude provider's copy, which this used to refresh, is removed: Hermes loads any model provider it
+      # finds in plugins/, and that one would look for a Claude CLI that is no longer installed.
       system.activationScripts.hermes-home-private = lib.stringAfter [ "hermes-agent-setup" ] ''
         chmod 2750 ${hermesHome}
         ${unlockSkills}
-        rm -rf ${claudePluginDir}
-        cp -r --no-preserve=mode --preserve=timestamps ${claudePlugin} ${claudePluginDir}
-        chown -R hermes:hermes ${claudePluginDir}
+        rm -rf ${hermesHome}/plugins/claude-subscription-directsdk
         ln -sfn ${obsidianPlugin} ${hermesHome}/plugins/obsidian
         ln -sfn ${designSkillsPlugin} ${hermesHome}/plugins/design-skills
 
@@ -759,7 +739,7 @@ in
         addToSystemPackages = true;
 
         # The flake builds Hermes without a version, so it calls itself 0.0.0, and plugins that ask for a minimum
-        # Hermes (VCC, the Claude provider, plan mode) are skipped. This is the release the pinned commit builds on:
+        # Hermes (VCC, plan mode) are skipped. This is the release the pinned commit builds on:
         # `git describe --tags --match 'v[0-9]*' <rev>` in Hermes' repo. Update it with the flake input.
         package = options.services.hermes-agent.package.default.override { version = "1.0.8"; };
 
@@ -777,7 +757,6 @@ in
           STT_OPENAI_BASE_URL = models;
           VOICE_TOOLS_OPENAI_KEY = modelKey;
           COSMOS_MEMORY_URL = memoryUrl;
-          CLAUDE_SUBSCRIPTION_DIRECTSDK_COMMAND = lib.getExe pkgs.claude-code;
           # Signed in once as the hermes user, in a terminal (it prints a Google link and reads the code back):
           # sudo -u hermes -H agy -p hello. The login stays in /var/lib/hermes/.gemini.
           COSMOS_AGY_COMMAND = lib.getExe pkgs.antigravity-cli;
@@ -836,9 +815,6 @@ in
           pkgs.gnutar
           pkgs.gzip
           pkgs.unzip
-          # The Claude plugin sends every request through the official CLI, which holds the login. Log in once as
-          # the hermes user: sudo -u hermes -H claude auth login
-          pkgs.claude-code
           # The design reviewer's CLI, here so the hermes user can sign it in.
           pkgs.antigravity-cli
         ];
@@ -860,7 +836,7 @@ in
             "${pkgs.writeText "netbird-declared.json" netbirdDeclared}"
           ];
         };
-        # From nixpkgs, for every model Hermes uses (Claude's research and design subagents get them too, through Hermes).
+        # From nixpkgs, for every model Hermes uses (ChatGPT's research and design subagents get them too, through Hermes).
         # Tool Search keeps their tools out of the prompt until one is needed. NixOS packages and options; Grafana's
         # metrics, logs, traces and dashboards, reading only; the repos, issues, pull requests and CI on git.gatica.one,
         # as Hermes' own account (forgejoToken), which can't touch main; and current library docs (context7: Upstash's service, so what's looked up leaves the house).
@@ -952,7 +928,7 @@ in
           # xhigh until 2026-12-14: on the same Blender task (cutting three exact holes in a box) xhigh took 37 minutes
           # and ~567K characters of thinking, compacting its context twice before the first cut, and high took 15
           # minutes and ~152K with the same, exact result (the high run also had the first run's lessons in its skill).
-          # A chat can still ask for more with /reasoning xhigh. Set for main only, so the Claude routes keep their own
+          # A chat can still ask for more with /reasoning xhigh. Set for main only, so the ChatGPT routes keep their own
           # defaults; the code profile sets its own.
           agent.reasoning_overrides.main = "high";
           # A message stops after this many model calls, so a loop can't run on unseen. The longest whole chat up to
@@ -960,22 +936,30 @@ in
           agent.max_turns = 250;
           agent.budget_warning_ratio = 0.75;
 
-          # Subagents run on main too, so no model swap. Research and UI design go to Claude instead (research-routing).
+          # Subagents run on main too, so no model swap. Research, UI design and planning go to ChatGPT instead, through
+          # Hermes' own provider for the owner's subscription (research-routing). Sign in once per profile, as the
+          # hermes user: sudo -u hermes -H hermes auth add openai-codex, then the same with -p code before auth for
+          # the code profile. Each prints a code to approve at chatgpt.com.
+          # The routes all use gpt-6-sol, which every paid plan has, and differ in how long it thinks.
           delegation = {
             model = "main";
             base_url = models;
             api_key = modelKey;
             backend = "research-routing";
             backends.research-routing = {
-              # Everyday research, which uses less of the subscription's allowance.
-              model = "sonnet";
+              # Everyday research, at medium effort, which uses less of the subscription's allowance.
+              model = "gpt-6-sol";
+              effort = "medium";
               # Deep dives, only when asked for one.
-              deep_model = "opus";
-              # UI design, on the strongest model, with the design skills and the browser to look at its work.
-              design_model = "opus";
+              deep_model = "gpt-6-sol";
+              deep_effort = "xhigh";
+              # UI design, with the design skills and the browser to look at its work.
+              design_model = "gpt-6-sol";
+              design_effort = "high";
               designs_dir = designsDir;
-              # Planning a change to Cosmos before it's made. The repo is public, so Claude may read it.
-              plan_model = "opus";
+              # Planning a change to Cosmos before it's made. The repo is public, so ChatGPT may read it.
+              plan_model = "gpt-6-sol";
+              plan_effort = "high";
               # Changes to Cosmos, made by a subagent running as the code profile, in its clone.
               code_profile = codeProfile;
               repo = cosmosClone;
