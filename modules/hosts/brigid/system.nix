@@ -5,8 +5,12 @@ in
 {
   # A GMKtec NucBox G10 mini PC (Ryzen 5 3500U, 12 GB) on the desk at home: the desktop for running the homelab, writing
   # the D&D campaigns, and playing games streamed from lugh's Wolf with Moonlight. tenjin is the one that travels.
+  cosmos.inventory.brigid = {
+    description = "GMKtec NucBox G10 (Ryzen 5 3500U, 12 GB); home desktop";
+    monitoring = "intermittent";
+  };
+
   hosts.brigid = {
-    topology.self.hardware.info = "GMKtec NucBox G10 (Ryzen 5 3500U, 12 GB); home desktop";
     imports = [
       nixos.systemd-boot
       nixos.desktop

@@ -1,19 +1,10 @@
 # modules/features/observability.nix
+{ config, lib, ... }:
 let
-  # The watched hosts (each imports nixos.observed). The desktops are often off, asleep or away, so they get no down
-  # alerts and no ping probes.
-  hosts = {
-    lugh = { };
-    nabu.nvidia = true;
-    kuebiko.nvidia = true;
-    nisaba = { };
-    tenjin.sometimesOff = true;
-    brigid.sometimesOff = true;
-    odin.sometimesOff = true;
-  };
+  hosts = lib.filterAttrs (_: host: host.monitoring != "off") config.cosmos.inventory;
   hostNames = builtins.attrNames hosts;
-  sometimesOff = builtins.filter (h: hosts.${h}.sometimesOff or false) hostNames;
-  servers = builtins.filter (h: !(hosts.${h}.sometimesOff or false)) hostNames;
+  sometimesOff = builtins.filter (h: hosts.${h}.monitoring == "intermittent") hostNames;
+  servers = builtins.filter (h: hosts.${h}.monitoring == "always") hostNames;
 in
 {
   # The homelab's watchtower, on lugh: Prometheus scrapes every host's exporters, Loki keeps their journals, Grafana
@@ -315,7 +306,7 @@ in
           {
             job_name = "nvidia-gpu";
             static_configs = map (h: target h exporter.nvidia-gpu.port) (
-              builtins.filter (h: hosts.${h}.nvidia or false) hostNames
+              builtins.filter (h: hosts.${h}.nvidia) hostNames
             );
           }
           {

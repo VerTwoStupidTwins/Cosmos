@@ -1,3 +1,5 @@
+# modules/hosts.nix
+# Host names connect the inventory to each machine.
 {
   config,
   inputs,
@@ -16,7 +18,10 @@
       modules = [
         config.flake.modules.nixos.base
         module
-        { networking.hostName = name; }
+        {
+          networking.hostName = name;
+          topology.self.hardware.info = config.cosmos.inventory.${name}.description;
+        }
       ];
     }
   ) config.hosts;

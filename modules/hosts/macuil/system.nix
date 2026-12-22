@@ -12,10 +12,14 @@ let
   nixos = config.flake.modules.nixos;
 in
 {
+  cosmos.inventory.macuil = {
+    description = "ASUS ROG Ally X (Z1 Extreme, 24 GB); handheld, Steam gaming mode";
+    monitoring = "off";
+  };
+
   hosts.macuil =
     { config, pkgs, ... }:
     {
-      topology.self.hardware.info = "ASUS ROG Ally X (Z1 Extreme, 24 GB); handheld, Steam gaming mode";
       imports = [
         inputs.jovian.nixosModules.default
         nixos.systemd-boot

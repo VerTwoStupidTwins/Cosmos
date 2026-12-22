@@ -6,10 +6,14 @@ let
   nixos = config.flake.modules.nixos;
 in
 {
+  cosmos.inventory.odin = {
+    description = "ASUS Zenbook 14 UX3402ZA (i5-1240P, 8 GB); main laptop";
+    monitoring = "intermittent";
+  };
+
   hosts.odin =
     { pkgs, ... }:
     {
-      topology.self.hardware.info = "ASUS Zenbook 14 UX3402ZA (i5-1240P, 8 GB); main laptop";
       imports = [
         nixos.systemd-boot
         nixos.laptop

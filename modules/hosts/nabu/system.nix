@@ -6,8 +6,14 @@ in
   # The LLM server, taking over from lugh: an ASUS WS C422 SAGE/10G with a Xeon W-2145 and 128 GB of ECC RAM.
   # Its GPUs: two Tesla P100s (16 GB HBM2 each) and lugh's Radeon RX 7900 XT (20 GB); the Arc Pro B50 it also had went
   # to nisaba (2026-12). Named for the Mesopotamian god of scribes and wisdom.
+  cosmos.inventory.nabu = {
+    description = "Xeon W-2145, 128 GB, 2× Tesla P100, RX 7900 XT; LLM server";
+    monitoring = "always";
+    station = true;
+    nvidia = true;
+  };
+
   hosts.nabu = {
-    topology.self.hardware.info = "Xeon W-2145, 128 GB, 2× Tesla P100, RX 7900 XT; LLM server";
     imports = [
       nixos.systemd-boot
       nixos.server

@@ -7,8 +7,13 @@ in
   # ntfy), runs the homelab's agent (Hermes, with its memory on Qdrant), and builds for the others and keeps
   # their builds in the binary cache. For play: game streaming from the B580 (Wolf) and Foundry VTT, with modded
   # Minecraft servers to come, all over NetBird.
+  cosmos.inventory.lugh = {
+    description = "AMD Ryzen 9 5900X, 128 GB, Arc B580; infrastructure server";
+    monitoring = "always";
+    station = true;
+  };
+
   hosts.lugh = {
-    topology.self.hardware.info = "AMD Ryzen 9 5900X, 128 GB, Arc B580; infrastructure server";
     imports = [
       nixos.systemd-boot
       nixos.server

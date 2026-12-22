@@ -6,8 +6,14 @@ in
   # The camera recorder: a Dell OptiPlex 3060 tower (Core i5-8500, 16 GB) with an RTX A2000 for Frigate's detection,
   # a 128 GB SSD for the system and a 4 TB IronWolf for the recordings (disko.nix). Named for the Japanese scarecrow
   # god who never moves from his field but sees everything that passes.
+  cosmos.inventory.kuebiko = {
+    description = "OptiPlex 3060 (i5-8500, 16 GB), RTX A2000, 4 TB IronWolf; camera recorder";
+    monitoring = "always";
+    station = true;
+    nvidia = true;
+  };
+
   hosts.kuebiko = {
-    topology.self.hardware.info = "OptiPlex 3060 (i5-8500, 16 GB), RTX A2000, 4 TB IronWolf; camera recorder";
     imports = [
       nixos.systemd-boot
       nixos.server

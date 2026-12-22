@@ -6,8 +6,13 @@ in
   # The NAS: an ASRock B550M Pro4 with a Ryzen 3 PRO 4350G and 64 GB, a 2 TB NVMe for the system, and an array of three
   # 14 TB drives behind two SATA SSDs (disko.nix). Named for the Mesopotamian goddess of grain stores and
   # record-keeping.
+  cosmos.inventory.nisaba = {
+    description = "B550M Pro4 (Ryzen 3 PRO 4350G, 64 GB), 3× 14 TB + 2× 512 GB SSD array; NAS";
+    monitoring = "always";
+    station = true;
+  };
+
   hosts.nisaba = nisaba: {
-    topology.self.hardware.info = "B550M Pro4 (Ryzen 3 PRO 4350G, 64 GB), 3× 14 TB + 2× 512 GB SSD array; NAS";
     imports = [
       nixos.systemd-boot
       nixos.server
