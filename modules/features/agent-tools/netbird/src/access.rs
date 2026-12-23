@@ -381,8 +381,8 @@ mod tests {
             "policies": {
                 "CosmosModels": { "from": ["CosmosInfra"], "to": ["CosmosModels"], "protocol": "tcp", "ports": ["8080"],
                                   "bidirectional": false, "owner": "me", "why": "", "broad": null },
-                "Homelab Access": { "from": ["Olympus"], "to": ["Olympus"], "protocol": "all", "ports": [],
-                                    "bidirectional": true, "owner": "brother", "why": "", "broad": "his NFS" }
+                "Branch Mesh": { "from": ["Branch"], "to": ["Branch"], "protocol": "all", "ports": [],
+                                 "bidirectional": true, "owner": "brother", "why": "", "broad": "his NFS" }
             }
         }))
     }
@@ -392,8 +392,8 @@ mod tests {
             { "name": "CosmosModels", "enabled": true, "rules": [
                 { "sources": [{"name": "CosmosInfra"}], "destinations": [{"name": "CosmosModels"}],
                   "protocol": "tcp", "ports": ["8080"], "bidirectional": false } ] },
-            { "name": "Homelab Access", "enabled": true, "description": "brother's\n  mesh", "rules": [
-                { "sources": [{"name": "Olympus"}], "destinations": [{"name": "Olympus"}],
+            { "name": "Branch Mesh", "enabled": true, "description": "brother's\n  mesh", "rules": [
+                { "sources": [{"name": "Branch"}], "destinations": [{"name": "Branch"}],
                   "protocol": "all", "bidirectional": true } ] }
         ]))
     }
@@ -422,7 +422,7 @@ mod tests {
             "{out}"
         );
         assert!(
-            out.ends_with("Deliberately broad (known): Homelab Access (his NFS)"),
+            out.ends_with("Deliberately broad (known): Branch Mesh (his NFS)"),
             "{out}"
         );
     }
@@ -446,7 +446,7 @@ mod tests {
         assert!(out.starts_with("6 difference(s)"), "{out}");
         assert!(out.contains("CHANGED peer tenjin: NetBird IP 100.1.0.9 (repo: 100.1.0.2"));
         assert!(out.contains("CHANGED policy CosmosModels: ports 8080,9000 (repo: 8080)"));
-        assert!(out.contains("CHANGED policy Homelab Access: it is disabled"));
+        assert!(out.contains("CHANGED policy Branch Mesh: it is disabled"));
         assert!(
             out.contains(
                 "EXTRA policy Stray: in NetBird (Stray: All -> All  ALL all ports), not in the repo"
@@ -470,7 +470,7 @@ mod tests {
     fn views_are_one_line_each() {
         assert_eq!(
             policies(&live_policies()),
-            "on   CosmosModels: CosmosInfra -> CosmosModels  TCP 8080\non   Homelab Access: Olympus <-> Olympus  ALL all ports  # brother's mesh"
+            "on   CosmosModels: CosmosInfra -> CosmosModels  TCP 8080\non   Branch Mesh: Branch <-> Branch  ALL all ports  # brother's mesh"
         );
         assert_eq!(
             groups(&live_groups()),

@@ -190,10 +190,11 @@ in
       players = {
         description = "the owner's tabletop players' devices, joined with the players setup key (it puts them here); not checked, since they come and go";
       };
-      Olympus = {
-        owner = "brother";
-        description = "the brother's devices; his to change, so not checked";
-      };
+      # Retired 2026-12-23: the brother moved his devices to Tailscale, and his NetBird objects went
+      # with them. The Olympus group and the two policies that existed only for it ("Homelab Access"
+      # between his own devices, CosmosSitesShared to lugh's shared sites) are already gone from
+      # live: when its last peer left, the emptied group took its policies with it. Nothing else in
+      # this file names any of the three; retiring them only makes the declaration match NetBird.
     };
 
     policies = {
@@ -349,13 +350,6 @@ in
         ports = [ "22" ];
         why = "lugh, nabu, tenjin, brigid and odin push their nightly restic backups to nisaba over SFTP (backup.nix); nisaba never connects back";
       };
-      CosmosSitesShared = {
-        from = [ "Olympus" ];
-        to = [ "CosmosInfra" ];
-        protocol = "tcp";
-        ports = [ "443" ];
-        why = "the brother's devices reach the *.gatica.one sites on lugh, but nginx only lets them into the shared ones (the NAS's services; web.sites.<name>.shared): the others answer 403 to anyone but the owner's devices";
-      };
       CosmosPlayers = {
         from = [ "players" ];
         to = [ "CosmosInfra" ];
@@ -365,14 +359,6 @@ in
           "25565"
         ];
         why = "players reach Foundry VTT (foundry.gatica.one, a shared site, modules/features/foundry.nix; nginx answers them 403 everywhere else) and the Minecraft server (mc.gatica.one, modules/features/minecraft.nix)";
-      };
-      "Homelab Access" = {
-        from = [ "Olympus" ];
-        to = [ "Olympus" ];
-        protocol = "all";
-        bidirectional = true;
-        owner = "brother";
-        why = "the brother's devices reach each other";
       };
     };
   };
