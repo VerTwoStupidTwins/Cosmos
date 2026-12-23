@@ -14,6 +14,9 @@ in
   };
 
   hosts.lugh = {
+    # Only the owner can approve a plan on lugh. Agents keep the read-only auditor credential.
+    netbirdManagement.enable = true;
+
     imports = [
       nixos.systemd-boot
       nixos.server
