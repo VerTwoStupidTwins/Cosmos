@@ -69,3 +69,27 @@ Remove the corresponding baseline entry when coverage improves.
 Selection only checks the declared directory or file against configured roots and absolute exclusions with
 simple component wildcards. Descendant exclusions, cache tags, missing files, symlinks, named volumes and data
 written outside declared paths need separate review. Verify actual snapshots and restores independently.
+
+## Service startup dependencies
+
+Build the Markdown report with `nix build .#service-dependencies --out-link result-dependencies` and read
+`result-dependencies`. Run `nix build -L .#checks.x86_64-linux.service-dependencies` for the regression tests
+and the same validation CI runs. The report remains available when a dependency check fails.
+
+For each host, the check inspects service ordering cycles and direct service dependencies in NixOS
+`systemd.services`. Cosmos expects Requires and BindsTo service dependencies to have explicit ordering
+through After or the prerequisite's Before. A disabled wanted service also fails the check. A package-only
+unit, alias or template instance may need explicit handling if it has no matching NixOS service declaration.
+
+[Startup expectations](modules/checks/dependencies/contracts.py) preserve storage and database relationships
+even when an edit removes both the requirement and its ordering. Keep these expectations in sync when
+moving a service. The report distinguishes clients that only wait for schema setup or request it through Wants.
+Those clients can start after setup fails.
+
+Absolute OCI bind sources, including read-only data, are matched to the deepest declared filesystem.
+The check skips store paths, runtime and device trees and named volumes. It expects RequiresMountsFor on
+optional (nofail) mounts and treats ordinary filesystems as boot mounts. Declare critical mount points in the
+expectations too, so removing a filesystem cannot silently fall back to the root disk.
+
+This static check cannot verify live mounts, directory contents, database readiness or units generated
+outside the inspected NixOS settings.
