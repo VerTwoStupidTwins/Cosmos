@@ -49,3 +49,23 @@ When adding a host, declare `cosmos.inventory.<name>` alongside `hosts.<name>`. 
 continuous monitoring, `intermittent` to skip downtime alerts and ping probes, or `off` to skip collection.
 Keep the `nixos.observed` import, exporter settings, station access and explicit NetBird grants in sync.
 CI checks these relationships and builds both reports.
+
+## Backup coverage
+
+Run `nix build .#backup-coverage --out-link result-coverage` and read `result-coverage` for a Markdown report
+of the paths selected by each scheduled Restic job to nisaba. Run `nix build -L .#checks.x86_64-linux.backup-coverage`
+to enforce the same checks as CI. Neither operation reads live service data or contacts a backup repository.
+
+The report discovers enabled systemd units with StateDirectory and writable absolute OCI bind mounts outside
+/dev, /run, /proc and /sys. It also checks recovery paths for PostgreSQL dumps, Minecraft archives, Forgejo,
+Hermes, notes and RomM. Add other essential paths to `required` in [the check](modules/checks/backup.nix) when a
+service keeps data elsewhere. A missing required path always fails CI.
+
+[The baseline](modules/checks/backup/review.json) records existing gaps, including deliberately excluded data.
+CI rejects new gaps, missing schedules and stale entries. When a path is uncovered, review its recovery needs
+before adding it to the host's backup paths or recording an exception for that exact service, path and host.
+Remove the corresponding baseline entry when coverage improves.
+
+Selection only checks the declared directory or file against configured roots and absolute exclusions with
+simple component wildcards. Descendant exclusions, cache tags, missing files, symlinks, named volumes and data
+written outside declared paths need separate review. Verify actual snapshots and restores independently.

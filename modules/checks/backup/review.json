@@ -1,0 +1,23 @@
+{
+  "NetworkManager /var/lib/NetworkManager": ["brigid", "kuebiko", "macuil", "nabu", "odin", "tenjin"],
+  "alloy /var/lib/alloy": ["brigid", "kuebiko", "nabu", "nisaba", "odin", "tenjin"],
+  "atticd /var/lib/private/atticd": ["lugh"],
+  "blocky /var/lib/private/blocky": ["nabu"],
+  "bookshelf /tank/media": ["nisaba"],
+  "dhcpcd /var/lib/dhcpcd": ["brigid", "kuebiko", "macuil", "nabu", "odin", "tenjin"],
+  "frigate /var/lib/frigate": ["kuebiko"],
+  "fwupd-refresh /var/lib/fwupd": ["macuil"],
+  "geoclue /var/lib/geoclue": ["macuil"],
+  "go2rtc /var/lib/private/go2rtc": ["kuebiko"],
+  "linger-users /var/lib/systemd/linger": ["brigid", "kuebiko", "macuil", "nabu", "odin", "tenjin"],
+  "media-metrics /var/lib/media-metrics": ["nisaba"],
+  "netbird-wt0 /var/lib/netbird-wt0": ["brigid", "kuebiko", "macuil", "nabu", "odin", "tenjin"],
+  "nginx /var/lib/nginx": ["kuebiko"],
+  "no schedule": ["kuebiko", "macuil"],
+  "prometheus /var/lib/prometheus2": ["lugh"],
+  "subtitles /var/lib/private/subtitles": ["nabu"],
+  "tempo /var/lib/private/tempo": ["lugh"],
+  "tlp-sleep /var/lib/tlp": ["odin", "tenjin"],
+  "whisparr /tank/media": ["nisaba"],
+  "wolf /games/wolf": ["lugh"]
+}
