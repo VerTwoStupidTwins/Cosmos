@@ -1,8 +1,6 @@
 # modules/features/hermes.nix
 { config, inputs, ... }:
 let
-  # The NetBird groups and policies the repo declares (modules/netbird-policies.nix), for the netbird tool's drift view.
-  netbirdDeclared = builtins.toJSON config.cosmos.netbird;
   domain = "gatica.one";
   publicUrl = config.cosmos.hermesUrl;
   port = config.cosmos.hermesPort;
@@ -73,15 +71,6 @@ in
         cargoLock.lockFile = ./agent-tools/observe/Cargo.lock;
         meta.mainProgram = "observe";
       };
-      # The NetBird mesh's access settings and their drift from the repo (agent-tools/netbird), read-only.
-      netbird = pkgs.rustPlatform.buildRustPackage {
-        pname = "netbird";
-        version = "0.1.0";
-        src = ./agent-tools/netbird;
-        cargoLock.lockFile = ./agent-tools/netbird/Cargo.lock;
-        meta.mainProgram = "netbird";
-      };
-
       # The figures tool (agent-tools/figures): diagrams Hermes draws as SVG, images from the web and pictures the owner
       # sent, saved into a vault's _attachments/Figures for notes to embed. Add only, like the inbox tools. --art-dir is
       # where the art tool kept the pictures nabu's image model drew until 2026-12-15, still there to keep by name.
@@ -793,15 +782,6 @@ in
         mcpServers.monitor = {
           command = lib.head config.monitor.command;
           args = lib.tail config.monitor.command;
-        };
-        mcpServers.netbird = {
-          command = lib.getExe netbird;
-          args = [
-            "--token-file"
-            config.sops.secrets.netbird-api-token-hermes.path
-            "--declared"
-            "${pkgs.writeText "netbird-declared.json" netbirdDeclared}"
-          ];
         };
         # From nixpkgs, for every model Hermes uses (ChatGPT's research and design subagents get them too, through Hermes).
         # Tool Search keeps their tools out of the prompt until one is needed. NixOS packages and options; Grafana's

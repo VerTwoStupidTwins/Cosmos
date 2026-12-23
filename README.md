@@ -114,3 +114,9 @@ External groups with unknown membership cannot prove a route.
 This is a static check. It does not inspect actual listeners, custom packet filtering, dynamic discovery,
 HTTP probes, external group membership or the live dashboard. Use the existing NetBird drift view for the
 live comparison. The report covers the modeled routes only.
+
+## NetBird management
+
+Run `nix run .#netbird-plan` with the auditor credential to preview the current checkout against NetBird.
+See [NetBird management](docs/netbird-management.md) for MCP tools, protected resources and the optional
+owner-approved writer on lugh.

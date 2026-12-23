@@ -1,6 +1,6 @@
 # modules/features/networking/netbird-api.nix
 # Read-only access to the NetBird account's settings (policies, groups, peers), so the policy list in
-# modules/base/netbird.nix can be checked against what is really set. The token belongs to a NetBird service user with
+# modules/netbird-policies.nix can be checked against what is really set. The token belongs to a NetBird service user with
 # the read-only Auditor role (CosmosAuditor; sops: netbird-api-token in secrets/common.yaml), so nothing here can change
 # the account (a write was refused with 403 when it was set up). The token expires 2027-11-22: then `netbird-api` fails
 # with 401, and a new token from the dashboard goes into the same sops key.

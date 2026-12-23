@@ -3,12 +3,12 @@
 # drops anything no policy allows, before the hosts' own firewalls see it, and its policies only ever allow, so no broad
 # policy (NetBird's default "All", a group-wide all-to-all) may cover the homelab's hosts.
 #
-# The dashboard is where policies are made (the repo has read-only access, CosmosAuditor); this file says what should be
-# there and why. From it:
+# CosmosAuditor compares this declaration to NetBird. Only entries marked managed can be changed by the
+# separately approved writer on lugh (docs/netbird-management.md). From this declaration:
 #   - the homelab map (modules/topology.nix) gains each host's groups and an "Access over NetBird" section;
 #   - the agent's netbird_access tool, view "drift", compares it with the live account (missing, extra, changed), and
 #     the morning check mentions any drift.
-# So: change a policy in the dashboard, then here (or the morning check will say they disagree).
+
 { config, lib, ... }:
 let
   inherit (lib) mkOption types;
@@ -47,6 +47,7 @@ in
               default = [ ];
               description = "For a group whose members aren't checked: the ones of ours known to be in it (for the map only).";
             };
+            managed = lib.mkEnableOption "owner-approved NetBird management";
             owner = mkOption {
               type = types.str;
               default = "owner";
@@ -85,6 +86,7 @@ in
               type = types.bool;
               default = false;
             };
+            managed = lib.mkEnableOption "owner-approved NetBird management";
             owner = mkOption {
               type = types.str;
               default = "owner";
@@ -156,10 +158,12 @@ in
         description = "the infrastructure server";
       };
       CosmosNvr = {
+        managed = true;
         members = [ "kuebiko" ];
         description = "the camera recorder";
       };
       CosmosNas = {
+        managed = true;
         members = [ "nisaba" ];
         description = "the NAS (nisaba): media, and later the backups";
       };
@@ -312,6 +316,7 @@ in
         broad = "all TCP until the mapped ports are settled (2026-11-22)";
       };
       CosmosNvrProxy = {
+        managed = true;
         from = [ "CosmosInfra" ];
         to = [ "CosmosNvr" ];
         protocol = "tcp";
@@ -319,6 +324,7 @@ in
         why = "lugh's nginx serves Frigate on kuebiko as frigate.gatica.one (frigate.nix)";
       };
       CosmosMediaProxy = {
+        managed = true;
         from = [ "CosmosInfra" ];
         to = [ "CosmosNas" ];
         protocol = "tcp";

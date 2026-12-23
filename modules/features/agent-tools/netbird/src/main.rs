@@ -31,6 +31,9 @@ struct Args {
     /// modules/netbird-policies.nix as JSON, for the drift view.
     #[arg(long)]
     declared: Option<PathBuf>,
+    /// Fixed read-only planner supplied by the NixOS module.
+    #[arg(long)]
+    planner: Option<PathBuf>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema, Clone, Copy)]
@@ -81,6 +84,26 @@ impl Netbird {
         }
     }
 
+    async fn preview(&self, mode: &'static str) -> CallToolResult {
+        let args = self.args.clone();
+        let result = tokio::task::spawn_blocking(move || -> Result<serde_json::Value> {
+            let program = args.planner.as_ref().context("planner not installed")?;
+            let output = std::process::Command::new(program)
+                .arg(mode)
+                .arg(&args.token_file)
+                .output()?;
+            if !output.status.success() {
+                bail!("{}", String::from_utf8_lossy(&output.stderr).trim());
+            }
+            Ok(serde_json::from_slice(&output.stdout)?)
+        })
+        .await;
+        CallToolResult::structured(match result.map_err(anyhow::Error::from).and_then(|r| r) {
+            Ok(value) => value,
+            Err(e) => json!({ "error": format!("{e:#}") }),
+        })
+    }
+
     fn view(&self, view: View) -> Result<String> {
         Ok(match view {
             View::Policies => access::policies(&self.get::<Vec<access::Policy>>("policies")?),
@@ -109,6 +132,26 @@ impl Netbird {
 
 #[tool_router]
 impl Netbird {
+    /// Compare deployed managed groups and policies with NetBird. Preview only. The owner approves on lugh.
+    #[tool(annotations(
+        read_only_hint = true,
+        destructive_hint = false,
+        idempotent_hint = true
+    ))]
+    async fn plan(&self) -> CallToolResult {
+        self.preview("plan").await
+    }
+
+    /// Validate the deployed management scope without contacting NetBird.
+    #[tool(annotations(
+        read_only_hint = true,
+        destructive_hint = false,
+        idempotent_hint = true
+    ))]
+    async fn validate(&self) -> CallToolResult {
+        self.preview("validate").await
+    }
+
     /// The NetBird mesh's live access settings (read-only). `policies`: who may reach what (NetBird drops anything no
     /// policy allows). `groups`: which peers are in each group. `peers`: each device's NetBird IP, DNS name, whether
     /// it's connected and its groups. `drift`: the live settings checked against the repo's declared ones
