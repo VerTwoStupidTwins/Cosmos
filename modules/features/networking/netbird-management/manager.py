@@ -13,7 +13,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 API = "https://api.netbird.io/api"
 PROTECTED = {"CosmosAdmin", "CosmosAdminAccess", "CosmosNasDirect", "CosmosNasProxy",
-             "CosmosPlayers", "CosmosSitesShared"}
+             "CosmosPlayers"}
 
 
 def require(condition, message):
