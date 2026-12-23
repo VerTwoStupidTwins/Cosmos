@@ -1,10 +1,12 @@
-//! A read-only MCP server over the NetBird mesh's access settings: who may reach what (policies), which peers are in
+//! An MCP server over the NetBird mesh's access settings: who may reach what (policies), which peers are in
 //! each group, each peer's address and whether it's connected, and how all that differs from what the repo declares.
-//! The token belongs to the CosmosAuditor service user (Auditor role: NetBird refuses its writes), so this can only
-//! look.
+//! The token belongs to the CosmosAuditor service user (Auditor role: NetBird refuses its writes), so only the separate
+//! writer can apply a change, after the Telegram owner approves it.
 
 mod access;
 
+use std::io::Write;
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -34,6 +36,9 @@ struct Args {
     /// Fixed read-only planner supplied by the NixOS module.
     #[arg(long)]
     planner: Option<PathBuf>,
+    /// Only configured for Hermes on lugh.
+    #[arg(long)]
+    approval_socket: Option<PathBuf>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema, Clone, Copy)]
@@ -52,6 +57,13 @@ enum View {
 #[derive(Deserialize, schemars::JsonSchema)]
 struct AccessRequest {
     view: View,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ApplyRequest {
+    /// The complete fingerprint returned by plan for one deployed change.
+    fingerprint: String,
 }
 
 #[derive(Clone)]
@@ -132,6 +144,36 @@ impl Netbird {
 
 #[tool_router]
 impl Netbird {
+    /// Request one deployed change. Wait for the owner's Telegram decision and verified result.
+    /// Never retry a failed or interrupted request automatically. Check live drift first.
+    #[tool(annotations(
+        read_only_hint = false,
+        destructive_hint = true,
+        idempotent_hint = false,
+        open_world_hint = true
+    ))]
+    async fn request_apply(&self, Parameters(req): Parameters<ApplyRequest>) -> CallToolResult {
+        let path = self.args.approval_socket.clone();
+        let result = tokio::task::spawn_blocking(move || -> Result<serde_json::Value> {
+            if req.fingerprint.len() != 64
+                || !req.fingerprint.bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                bail!("Expected a full plan fingerprint");
+            }
+            let mut stream = UnixStream::connect(path.context("Approvals disabled")?)?;
+            stream.set_read_timeout(Some(Duration::from_secs(510)))?;
+            writeln!(stream, "request:{}", req.fingerprint)?;
+            Ok(serde_json::from_reader(stream)?)
+        })
+        .await;
+        CallToolResult::structured(match result.map_err(anyhow::Error::from).and_then(|r| r) {
+            Ok(value) => value,
+            Err(_) => {
+                json!({"error":"No confirmed result. Check live drift before requesting another change."})
+            }
+        })
+    }
+
     /// Compare deployed managed groups and policies with NetBird. Preview only. The owner approves on lugh.
     #[tool(annotations(
         read_only_hint = true,
@@ -180,7 +222,7 @@ impl ServerHandler for Netbird {
             .with_server_info(Implementation::new("netbird", env!("CARGO_PKG_VERSION")))
             .with_instructions(
                 "The NetBird mesh's access settings, read-only: policies, groups, peers, and drift from the repo. \
-                 Nothing here can change anything.",
+                 Only request_apply, when available, can request a change through owner approval.",
             )
     }
 }
@@ -191,10 +233,14 @@ async fn main() -> Result<()> {
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(20))
         .build();
+    let mut tool_router = Netbird::tool_router();
+    if args.approval_socket.is_none() {
+        tool_router.remove_route("request_apply");
+    }
     let netbird = Netbird {
         args: std::sync::Arc::new(args),
         agent,
-        tool_router: Netbird::tool_router(),
+        tool_router,
     };
     netbird.serve(stdio()).await?.waiting().await?;
     Ok(())

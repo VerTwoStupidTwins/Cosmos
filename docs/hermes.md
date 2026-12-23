@@ -74,7 +74,7 @@ Hermes names each tool `mcp__<server>__<tool>`. The in-repo Rust tools (`modules
 |---|---|
 | observe | metrics, firing alerts and logs from every host, read from Prometheus and Loki on lugh (read-only) |
 | monitor | lugh's own health, services, hardware, and config versus the repo — the `host-monitor` package (`modules/features/monitor.nix`), reused as an MCP server |
-| netbird | read-only access, drift, validation and [managed change previews](netbird-management.md) with CosmosAuditor |
+| netbird | read-only previews with CosmosAuditor and [owner-approved NetBird requests](netbird-management.md) on lugh |
 | figures | SVG diagrams Hermes draws, web images, and pictures the owner sent (or the art tool drew before 2026-12-15, still in stateDir `art/`), saved into a vault's `_attachments/Figures` |
 | memory | the memory service (above) |
 

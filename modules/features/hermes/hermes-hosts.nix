@@ -304,19 +304,25 @@ in
                 ${pkgs.coreutils}/bin/install -o hermes-telegram -g hermes-telegram -m 0600 "$old" "$new"
               fi
             ''}";
-            ExecStart = lib.escapeShellArgs [
-              (lib.getExe telegram)
-              "--token-file"
-              config.sops.secrets.hermes-telegram-token.path
-              "--owner-file"
-              config.sops.secrets.hermes-telegram-owner.path
-              "--chat-file"
-              config.sops.secrets.hermes-telegram-chat.path
-              "--database"
-              "host=/run/postgresql dbname=${hostsDb}"
-              "--incidents"
-              "host=/run/postgresql dbname=${incidentsDb}"
-            ];
+            ExecStart = lib.escapeShellArgs (
+              [
+                (lib.getExe telegram)
+                "--token-file"
+                config.sops.secrets.hermes-telegram-token.path
+                "--owner-file"
+                config.sops.secrets.hermes-telegram-owner.path
+                "--chat-file"
+                config.sops.secrets.hermes-telegram-chat.path
+                "--database"
+                "host=/run/postgresql dbname=${hostsDb}"
+                "--incidents"
+                "host=/run/postgresql dbname=${incidentsDb}"
+              ]
+              ++ lib.optionals config.netbirdManagement.telegram [
+                "--netbird-socket"
+                "/run/netbird-approval/approval.sock"
+              ]
+            );
             User = "hermes-telegram";
             Group = "hermes-telegram";
             StateDirectory = "hermes-telegram";

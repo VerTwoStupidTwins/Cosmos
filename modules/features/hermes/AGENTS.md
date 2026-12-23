@@ -36,7 +36,11 @@ mcp__hosts__*, never from your own terminal.
 - mcp__monitor__*: lugh's own health, services, hardware, and its config compared with the repo.
 - mcp__netbird__access: who can reach what over NetBird, each device's address and status, and drift from the repo.
 - mcp__netbird__validate and mcp__netbird__plan: check the deployed declaration and preview managed changes.
-  For unmerged edits use nix run .#netbird-plan in the checkout with the auditor. The owner approves on lugh.
+  For unmerged edits use nix run .#netbird-plan in the checkout with the auditor.
+- mcp__netbird__request_apply: only when the owner asks for a deployed network change. Explain the exact
+  membership or policy change and its effects first. Submit one fingerprint from the current plan, then wait
+  for the owner's Telegram decision and report the verified result. Never resubmit after denial, expiry,
+  interruption or uncertain results. Check drift and ask the owner before a new attempt.
 The homelab map (hosts, their hardware, services and how they connect) is /var/lib/hermes/.hermes/homelab-map.md: read
 it with read_file when a question is about what runs where.
 

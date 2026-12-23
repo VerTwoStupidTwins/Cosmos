@@ -13,6 +13,8 @@
 //! It carries no conversation: the owner talks with Hermes in Hermes' own apps, and a message here is answered with
 //! that. The Bot API is used directly, by long polling: nothing listens on the internet.
 
+mod netbird;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -49,6 +51,9 @@ struct Args {
     /// How often to look for new requests and incidents.
     #[arg(long, default_value_t = 5)]
     poll_seconds: u64,
+    /// Private local broker for owner-approved network changes.
+    #[arg(long)]
+    netbird_socket: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -77,6 +82,8 @@ struct State {
     /// The topic the bridge made for itself at its first start, for requests outside incidents.
     #[serde(default)]
     approvals_topic: Option<i64>,
+    #[serde(default)]
+    netbird: Option<netbird::Announcement>,
 }
 
 /// The name of the topic the bridge makes for itself.
@@ -497,11 +504,16 @@ impl Bridge {
         // Incidents first, so a request made with its incident finds the incident's topic.
         let incidents = self.sync_incidents(&mut state).await;
         let requests = self.sync_requests(&mut state).await;
-        if *incidents.as_ref().unwrap_or(&true) || *requests.as_ref().unwrap_or(&true) {
+        let network = self.sync_netbird(&mut state).await;
+        if *network.as_ref().unwrap_or(&false)
+            || *incidents.as_ref().unwrap_or(&true)
+            || *requests.as_ref().unwrap_or(&true)
+        {
             self.save(&state).await?;
         }
         incidents?;
         requests?;
+        network?;
         Ok(())
     }
 
@@ -533,6 +545,21 @@ impl Bridge {
         let Some((choice, number)) = data.split_once(':') else {
             return Ok(());
         };
+        if choice.starts_with("nb-") {
+            let decision = self.netbird_press(query, choice, number).await;
+            answer(if decision.is_err() {
+                "Not accepted. Check the approval message and live drift."
+            } else if choice == "nb-approve" {
+                "Approved. Checking live state before applying."
+            } else {
+                "Denied."
+            })
+            .await;
+            return decision;
+        }
+        if !matches!(choice, "approve" | "deny") {
+            return Ok(());
+        }
         let Ok(number) = number.parse::<i64>() else {
             return Ok(());
         };
