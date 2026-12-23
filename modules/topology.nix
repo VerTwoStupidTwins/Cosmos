@@ -170,14 +170,14 @@ in
             };
           };
 
-          # The NAS shared with the brother: not a NixOS host of this flake, so described here.
+          # The NAS shared with the brother: not a NixOS host of this flake, so described here. It left
+          # NetBird on 2026-12-23 (only the owner's devices stay in it for now); its NFS shares are
+          # reached over the LAN instead.
           nodes.hestia = config.lib.topology.mkDevice "hestia" {
-            info = "Shared NAS (Fedora 45), the owner's and his brother's; NFS shares, reached over NetBird only";
-            interfaceGroups = [ [ "nb-wt0" ] ];
-            interfaces.nb-wt0 = {
-              network = "netbird";
-              virtual = true;
-              addresses = [ "100.94.252.21" ];
+            info = "Shared NAS (Fedora 45), the owner's and his brother's; NFS shares, over the LAN";
+            interfaceGroups = [ [ "lan" ] ];
+            interfaces.lan = {
+              network = "home";
             };
           };
 

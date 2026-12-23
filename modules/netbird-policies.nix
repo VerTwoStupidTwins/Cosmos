@@ -113,7 +113,9 @@ in
       kuebiko.ip = "100.94.93.103";
       nisaba.ip = "100.94.69.175";
       boox.ip = "100.94.143.140";
-      hestia.ip = "100.94.252.21";
+      # hestia, the shared NAS, left NetBird on 2026-12-23: only the owner's devices stay in it for
+      # now, and its NFS shares are reached over the LAN instead. Its group (SharedNas) and the two
+      # policies that existed only for it (CosmosNasDirect, CosmosNasProxy) went with it.
       macuil.ip = "100.94.229.104";
       odin.ip = "100.94.232.106";
     };
@@ -185,17 +187,12 @@ in
         ];
         description = "the owner's desktops: odin (main laptop), tenjin (note-taking laptop) and brigid (at home)";
       };
-      SharedNas = {
-        members = [ "hestia" ];
-        description = "the NAS shared with the brother (hestia), on the LAN but always reached over NetBird";
-      };
       players = {
         description = "the owner's tabletop players' devices, joined with the players setup key (it puts them here); not checked, since they come and go";
       };
       Olympus = {
         owner = "brother";
-        known = [ "hestia" ];
-        description = "the brother's devices (hestia, the NAS, among them); his to change, so not checked";
+        description = "the brother's devices; his to change, so not checked";
       };
     };
 
@@ -308,13 +305,6 @@ in
         ports = [ "22" ];
         why = "the desktops deploy to macuil (rebuild-macuil, deploy.nix)";
       };
-      CosmosNasProxy = {
-        from = [ "CosmosInfra" ];
-        to = [ "SharedNas" ];
-        protocol = "tcp";
-        why = "lugh's nginx fronted hestia's web services; unused since Jellyfin and Seerr moved to nisaba (2026-12-03), to remove";
-        broad = "all TCP until the mapped ports are settled (2026-11-22)";
-      };
       CosmosNvrProxy = {
         managed = true;
         from = [ "CosmosInfra" ];
@@ -352,13 +342,6 @@ in
         ports = [ "22" ];
         why = "Hermes' hosts tool on lugh logs into each host's hermes-diag account for checks and approved fixes (base/hermes-remote.nix); that account takes only lugh's NetBird address and one key";
       };
-      CosmosNasDirect = {
-        from = [ "CosmosAdmin" ];
-        to = [ "SharedNas" ];
-        protocol = "tcp";
-        why = "the owner's devices reach the NAS directly: NFS (2049), its admin pages";
-        broad = "all TCP until the used ports are settled (2026-11-22)";
-      };
       CosmosBackup = {
         from = [ "CosmosWatched" ];
         to = [ "CosmosNas" ];
@@ -389,7 +372,7 @@ in
         protocol = "all";
         bidirectional = true;
         owner = "brother";
-        why = "the brother's devices reach each other, the NAS (hestia) included: his NFS mounts";
+        why = "the brother's devices reach each other";
       };
     };
   };
