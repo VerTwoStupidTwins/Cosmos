@@ -93,3 +93,24 @@ expectations too, so removing a filesystem cannot silently fall back to the root
 
 This static check cannot verify live mounts, directory contents, database readiness or units generated
 outside the inspected NixOS settings.
+
+## Network coverage
+
+Run `nix build .#network-coverage --out-link result-network` and read `result-network` for the Markdown report.
+Run `nix build -L .#checks.x86_64-linux.network-coverage` for the same check and regression tests as CI.
+The report remains available when the validation finds errors.
+
+The check follows remote web upstreams, static mesh scrapes, ping and DNS probes, and telemetry from monitored
+hosts to lugh. It compares destination ports with declared NetBird grants and the destination's global and
+`nb-wt0` firewall rules. Same-host traffic skips the mesh checks. The expected proxy and exporter sets also
+catch removed routes. Missing grants, blocked routes and duplicate TCP claims in `monitor.ports` or the
+NAS media port map fail CI. Review broad grants and unused ports separately, since other clients can need them.
+
+[The audit](modules/checks/network/audit.py) expects the current infrastructure, NAS and recorder roles,
+the always-on hosts in CosmosServers and monitored hosts in CosmosWatched. Changing these expectations
+never edits NetBird. Keep explicit grants in [the policy declarations](modules/netbird-policies.nix).
+External groups with unknown membership cannot prove a route.
+
+This is a static check. It does not inspect actual listeners, custom packet filtering, dynamic discovery,
+HTTP probes, external group membership or the live dashboard. Use the existing NetBird drift view for the
+live comparison. The report covers the modeled routes only.
