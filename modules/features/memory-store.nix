@@ -1,16 +1,17 @@
 # modules/features/memory-store.nix
 {
-  # Long-term memory and search by meaning, on Qdrant.
+  # The homelab's knowledge database ("homelab" on lugh's PostgreSQL) and what fills it.
   #
   # The memory service: the Rust memory server (agent-tools/memory) serving MCP over HTTP on loopback for Hermes and
-  # its memory plugin (hermes.nix), and consolidating conversations once they go quiet. Its SQLite file is the truth;
-  # Qdrant only indexes it, so the collection can be wiped and rebuilt from that at any time. On its first start it took
-  # over the database of the Matrix agent that came before it.
+  # its memory plugin (hermes.nix), and consolidating conversations once they go quiet. Its truth — items, topics,
+  # exchanges and every change to them — lives in PostgreSQL beside the index derived from it, so anything derived can
+  # be wiped and rebuilt at any time. On its first start it took over the old Matrix agent's database file, and moved
+  # that file's points into PostgreSQL once; Qdrant, which used to hold the vectors, is gone with the move.
   #
-  # Search by meaning in the notes vaults: each vault has a collection of its own, embedded and reranked by nabu's
-  # models, and a <collection>-index service that keeps it in step. The notes tools search it (memory.vaultSearchArgs).
-  #
-  # Qdrant listens on localhost; its dashboard is at memory.gatica.one (mesh only), opened with the read-only key.
+  # Search by meaning in the notes vaults: each vault's sections are indexed in the same database under a source type
+  # of their own, embedded and reranked by nabu's models, and a <collection>-index service keeps them in step. The
+  # notes tools search them (memory.vaultSearchArgs). A new source — books next — is an adapter that writes rows here:
+  # no new service, no new tooling.
   flake.modules.nixos.memory-store =
     {
       config,
@@ -19,8 +20,8 @@
       ...
     }:
     let
-      port = 6333;
-      hostSecrets = ../../secrets/${config.networking.hostName}.yaml;
+      database = "homelab";
+      dsn = "host=/run/postgresql dbname=${database}";
 
       servicePort = 8095;
       stateDir = "/var/lib/memory";
@@ -31,8 +32,6 @@
         version = "0.1.0";
         src = ./agent-tools/memory;
         cargoLock.lockFile = ./agent-tools/memory/Cargo.lock;
-        # Under Nix, libsqlite3-sys links the system SQLite rather than its bundled copy.
-        buildInputs = [ pkgs.sqlite ];
         meta.mainProgram = "memory";
       };
 
@@ -44,8 +43,8 @@
         // lib.mapAttrs' (name: path: lib.nameValuePair "notes-${name}" path) config.notes.extraVaultPaths
       );
       vaultSearchArgs = collection: [
-        "--qdrant"
-        "http://127.0.0.1:${toString port}"
+        "--database"
+        dsn
         "--collection"
         collection
         "--models"
@@ -76,7 +75,7 @@
           type = lib.types.functionTo (lib.types.listOf lib.types.str);
           readOnly = true;
           default = vaultSearchArgs;
-          description = "The notes tool's arguments for searching a vault's collection by meaning.";
+          description = "The notes tool's arguments for searching a vault's sections by meaning.";
         };
       };
 
@@ -92,11 +91,11 @@
             description = "Long-term memory (MCP over HTTP on loopback)";
             wantedBy = [ "multi-user.target" ];
             after = [
-              "qdrant.service"
+              "postgresql.service"
               "network-online.target"
             ];
             wants = [
-              "qdrant.service"
+              "postgresql.service"
               "network-online.target"
             ];
             serviceConfig = {
@@ -107,10 +106,20 @@
               ExecStartPre = "+${takeOver}";
               ExecStart = lib.escapeShellArgs [
                 (lib.getExe memory)
-                "--data"
+                "--database"
+                dsn
+                # The old SQLite file, moved into PostgreSQL on the first start only.
+                "--import"
                 "${stateDir}/memory.sqlite"
-                "--qdrant"
-                "http://127.0.0.1:${toString port}"
+                # grafana and the owner inspect with psql; notes and Hermes write through their tools.
+                "--reader"
+                "grafana"
+                "--reader"
+                "twins"
+                "--writer"
+                "notes"
+                "--writer"
+                "hermes"
                 # nabu's llama-swap: embedding, reranker, and helper for consolidation.
                 "--models"
                 "http://nabu.netbird.cloud:8080"
@@ -118,8 +127,6 @@
                 "127.0.0.1:${toString servicePort}"
                 "--hermes"
               ];
-              # memory reads it from $CREDENTIALS_DIRECTORY.
-              LoadCredential = [ "qdrant-api-key:${config.sops.secrets.qdrant-api-key.path}" ];
               Restart = "always";
               RestartSec = 5;
               NoNewPrivileges = true;
@@ -160,7 +167,7 @@
               after = [
                 "network-online.target"
                 "netbird-wt0.service"
-                "qdrant.service"
+                "postgresql.service"
               ];
               serviceConfig = {
                 ExecStart = lib.escapeShellArgs (
@@ -172,10 +179,9 @@
                   ]
                   ++ vaultSearchArgs collection
                 );
-                DynamicUser = true;
-                # Reads the vault; writes only to Qdrant.
-                SupplementaryGroups = [ "notes" ];
-                LoadCredential = [ "qdrant-api-key:${config.sops.secrets.qdrant-api-key.path}" ];
+                # The notes role: reads the vault, writes its chunks to PostgreSQL over the local socket.
+                User = "notes";
+                Group = "notes";
                 ProtectHome = true;
                 PrivateTmp = true;
                 NoNewPrivileges = true;
@@ -188,75 +194,34 @@
           monitor.units = map (collection: "${collection}-index") (lib.attrNames indexedVaults);
         }
         {
-          # The read/write key is the memory server's; the read-only key opens the dashboard and lets Prometheus scrape.
-          sops.secrets.qdrant-api-key.sopsFile = hostSecrets;
-          sops.secrets.qdrant-read-key = {
-            sopsFile = hostSecrets;
-            owner = lib.mkIf config.services.prometheus.enable "prometheus";
+          # The knowledge database joins the instance hermes-hosts declares (incidents, hosts): one more database and
+          # two more roles, and pgvector for the vectors. Its data dumps with every other database nightly.
+          services.postgresql = {
+            enable = true;
+            package = pkgs.postgresql.withPackages (ps: [ ps.pgvector ]);
+            ensureDatabases = [ database ];
+            ensureUsers = map (name: { inherit name; }) [
+              "memory"
+              "notes"
+            ];
           };
-          sops.templates."qdrant.env".content = ''
-            QDRANT__SERVICE__API_KEY=${config.sops.placeholder.qdrant-api-key}
-            QDRANT__SERVICE__READ_ONLY_API_KEY=${config.sops.placeholder.qdrant-read-key}
+
+          # The knowledge database belongs to the memory service, as incidents and hosts belong to theirs; pgvector is
+          # there before the service's first migration runs.
+          systemd.services.postgresql-setup.script = lib.mkAfter ''
+            psql -tAc "ALTER DATABASE ${database} OWNER TO memory"
+            psql -d ${database} -qc "CREATE EXTENSION IF NOT EXISTS vector"
           '';
 
-          services.qdrant = {
-            enable = true;
-            # nixpkgs' 1.18.2 fails to build: its zstd-sys looks for the system libzstd through pkg-config, which the
-            # package doesn't provide. Its own test suite is skipped; the memory server's tests run against it instead.
-            package = pkgs.qdrant.overrideAttrs (old: {
-              buildInputs = old.buildInputs ++ [ pkgs.zstd ];
-              doCheck = false;
-            });
-            settings = {
-              service = {
-                host = "127.0.0.1";
-                http_port = port;
-                grpc_port = null; # REST only
-                enable_cors = false;
-              };
-              telemetry_disabled = true;
-              # Its metrics read /proc/sys/vm/max_map_count, which the service's sandbox hides, and warn every 30 s.
-              log_level = "INFO,qdrant::common::metrics=error";
-            };
-          };
-          # The keys come from the environment, never the config file in the Nix store.
-          systemd.services.qdrant.serviceConfig.EnvironmentFile = config.sops.templates."qdrant.env".path;
-
           # For the homelab map (modules/topology.nix).
-          topology.self.services.qdrant = {
-            name = "Qdrant";
-            info = "127.0.0.1:6333, dashboard memory.gatica.one";
-            details.role.text = "Memory and vault search index (dense + BM25 vectors); memory's truth is SQLite in /var/lib/memory.";
-          };
-
-          web.sites.memory = {
-            inherit port;
-            healthPath = "/healthz";
-            homepage = {
-              name = "Memory";
-              group = "Infrastructure";
-              icon = "qdrant.png";
-              description = "Qdrant: long-term memory and vault search";
-              path = "/dashboard";
-            };
+          topology.self.services.postgresql = {
+            name = "PostgreSQL";
+            info = "local socket; databases incidents, hosts, ${database}";
+            details.role.text = "The knowledge database: the memory service's truth and the index derived from every source (pgvector), with headroom for more domains.";
           };
 
           # promtool can't check a credentials file that only exists at runtime (sops), so only the syntax is checked.
           services.prometheus.checkConfig = lib.mkIf config.services.prometheus.enable "syntax-only";
-          services.prometheus.scrapeConfigs = lib.mkIf config.services.prometheus.enable [
-            {
-              job_name = "qdrant";
-              static_configs = [
-                {
-                  targets = [ "127.0.0.1:${toString port}" ];
-                  labels.host = config.networking.hostName;
-                }
-              ];
-              authorization.credentials_file = config.sops.secrets.qdrant-read-key.path;
-            }
-          ];
-
-          monitor.units = [ "qdrant" ];
         }
       ];
     };
