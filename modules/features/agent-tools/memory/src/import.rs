@@ -6,6 +6,7 @@
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
+use rusqlite::types::Value as Sql;
 use rusqlite::Connection;
 use serde_json::Value;
 
@@ -52,6 +53,26 @@ fn json_or(value: &str) -> Value {
     serde_json::from_str(value).unwrap_or(Value::Null)
 }
 
+/// One SQLite cell as the literal PostgreSQL wants. Cells used to be read as strings, which turned every INTEGER
+/// into NULL — ids included — because rusqlite won't hand a String over an integer column; taking the storage
+/// type instead keeps ids, versions and the 0/1 flags what they are. Booleans were integers here, JSON columns text.
+fn cell(column: &str, value: Sql) -> V {
+    match value {
+        Sql::Null => V::Null,
+        Sql::Integer(n) if column == "core" || column == "retracted" => V::Bool(n != 0),
+        Sql::Integer(n) => V::Int(n),
+        Sql::Real(f) => V::Int(f.round() as i64),
+        Sql::Blob(bytes) => V::Str(String::from_utf8_lossy(&bytes).into_owned()),
+        Sql::Text(s) => match column {
+            "core" | "retracted" => V::Bool(s != "0"),
+            "links" => V::Ints(serde_json::from_str::<Vec<i64>>(&s).unwrap_or_default()),
+            "tags" => V::Strings(serde_json::from_str::<Vec<String>>(&s).unwrap_or_default()),
+            "before" | "after" => V::Json(json_or(&s)),
+            _ => V::Str(s),
+        },
+    }
+}
+
 pub async fn from_sqlite(store: &mut Store, path: &Path) -> Result<()> {
     if !path.exists() {
         eprintln!("memory: no {} to take over from", path.display());
@@ -88,16 +109,7 @@ pub async fn from_sqlite(store: &mut Store, path: &Path) -> Result<()> {
         while let Some(row) = rows.next()? {
             let mut values: Vec<V> = Vec::new();
             for (i, c) in point_cols.iter().enumerate() {
-                let raw: Option<String> = row.get(i).ok();
-                let v = match (c.as_str(), raw.as_ref()) {
-                    (_, None) => V::Null,
-                    ("core" | "retracted", Some(s)) => V::Bool(s != "0"),
-                    ("links", Some(s)) => V::Ints(serde_json::from_str::<Vec<i64>>(&s).unwrap_or_default()),
-                    ("tags", Some(s)) => V::Strings(serde_json::from_str::<Vec<String>>(&s).unwrap_or_default()),
-                    ("version", Some(s)) => V::Int(s.parse().unwrap_or(0)),
-                    _ => V::Str(raw.unwrap()),
-                };
-                values.push(v);
+                values.push(cell(c, row.get::<_, Sql>(i)?));
             }
             let cols = point_cols.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(", ");
             let vals = values.iter().map(|v| v.sql()).collect::<Vec<_>>().join(", ");
@@ -108,32 +120,44 @@ pub async fn from_sqlite(store: &mut Store, path: &Path) -> Result<()> {
 
     // ---- changes: rows first, then the two self-references once every change exists to point at
     let mut changes = 0;
-    let mut links: Vec<(i64, V, V)> = Vec::new(); // (id, undoes, undone_by)
+    let mut links: Vec<(i64, Option<i64>, Option<i64>)> = Vec::new(); // (id, undoes, undone_by)
     {
+        // undoes and undone_by stay out of the INSERT: a change can point at one that comes after it —
+        // undone_by always does — and the foreign keys to this table only hold once every row exists.
+        let insert_cols: Vec<String> = change_cols.iter().filter(|c| *c != "undoes" && *c != "undone_by").cloned().collect();
         let select = change_cols.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(", ");
+        let cols = insert_cols.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(", ");
         let mut stmt = sqlite.prepare(&format!("SELECT {select} FROM changes ORDER BY id"))?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
-            let get = |c: &str| change_cols.iter().position(|x| x == c).and_then(|i| row.get::<_, Option<String>>(i).ok().flatten());
-            let id: i64 = get("id").unwrap_or_default().parse().unwrap_or(0);
             let mut values: Vec<V> = Vec::new();
-            for c in &change_cols {
-                let raw = get(c);
-                let v = match (c.as_str(), raw.as_ref()) {
-                    (_, None) => V::Null,
-                    ("before" | "after", Some(s)) => V::Json(json_or(&s)),
-                    _ => V::Str(raw.unwrap()),
-                };
-                values.push(v);
+            let mut id = 0;
+            let mut undoes = None;
+            let mut undone_by = None;
+            for (i, c) in change_cols.iter().enumerate() {
+                let v = cell(c, row.get::<_, Sql>(i)?);
+                match c.as_str() {
+                    "id" => {
+                        if let V::Int(n) = v { id = n; }
+                        values.push(v); // OVERRIDING SYSTEM VALUE needs the explicit id, so it stays in the INSERT
+                    }
+                    "undoes" => {
+                        if let V::Int(n) = v { undoes = Some(n); }
+                    }
+                    "undone_by" => {
+                        if let V::Int(n) = v { undone_by = Some(n); }
+                    }
+                    _ => values.push(v),
+                }
             }
-            let cols = change_cols.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(", ");
             let vals = values.iter().map(|v| v.sql()).collect::<Vec<_>>().join(", ");
             tx.execute(&format!("INSERT INTO memory.changes ({cols}) OVERRIDING SYSTEM VALUE VALUES ({vals})"), &[]).await?;
-            links.push((id, get("undoes").map(|s| V::Int(s.parse().unwrap_or(0))).unwrap_or(V::Null), get("undone_by").map(|s| V::Int(s.parse().unwrap_or(0))).unwrap_or(V::Null)));
+            links.push((id, undoes, undone_by));
             changes += 1;
         }
         for (id, undoes, undone_by) in links {
-            tx.execute("UPDATE memory.changes SET undoes = $2, undone_by = $3 WHERE id = $1", &[&id, &undoes.sql().parse::<i64>().ok(), &undone_by.sql().parse::<i64>().ok()]).await?;
+            let params: &[&(dyn tokio_postgres::types::ToSql + Sync)] = &[&id, &undoes, &undone_by];
+            tx.execute("UPDATE memory.changes SET undoes = $2, undone_by = $3 WHERE id = $1", params).await?;
         }
     }
 
