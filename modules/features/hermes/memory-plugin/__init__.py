@@ -1,7 +1,7 @@
 """Hermes' side of the homelab's long-term memory.
 
-The memory itself is the Rust `memory` service on lugh (modules/features/agent-tools/memory): SQLite holds items,
-summaries of past conversations and the exchanges themselves, and Qdrant searches them by meaning. It serves MCP over
+The memory itself is the Rust `memory` service on lugh (modules/features/agent-tools/memory): PostgreSQL holds items,
+summaries of past conversations and the exchanges themselves, and pgvector searches them by meaning. It serves MCP over
 HTTP without sessions, so every call here is one JSON-RPC POST. This provider only connects Hermes' turn hooks to it:
 
 - system_prompt_block: how memory works and the core items, taken once when a conversation starts (Hermes keeps the

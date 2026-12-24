@@ -4,7 +4,7 @@ let
 in
 {
   # The homelab's infrastructure server: it watches every host (metrics, logs, dashboards, alerts to the phone through
-  # ntfy), runs the homelab's agent (Hermes, with its memory on Qdrant), and builds for the others and keeps
+  # ntfy), runs the homelab's agent (Hermes, with its memory in PostgreSQL), and builds for the others and keeps
   # their builds in the binary cache. For play: game streaming from the B580 (Wolf) and Foundry VTT, with modded
   # Minecraft servers to come, all over NetBird.
   cosmos.inventory.lugh = {
