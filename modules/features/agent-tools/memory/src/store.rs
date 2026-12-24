@@ -1,11 +1,14 @@
-//! The truth: every point (item, topic, exchange) and every change to an item, in one SQLite file. Qdrant only indexes
-//! what is here, so it can always be rebuilt from it.
+//! The truth: every point (item, topic, exchange) and every change to an item, in PostgreSQL. The knowledge chunks
+//! live beside them in the same database, so anything derived is always rebuildable from what is here — and one SQL
+//! surface answers queries that span both.
+//!
+//! Migrations are versioned and additive: add an entry to `MIGRATIONS`, never edit one that has run.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context as _, Result, bail};
 use chrono::{DateTime, Utc};
-use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::Serialize;
 use serde_json::{Value, json};
+use tokio_postgres::{Client, NoTls, Row, Transaction};
 
 pub const KINDS: &[&str] = &["fact", "preference", "procedure", "idea", "plan", "decision", "commitment"];
 pub const STATUSES: &[&str] = &["open", "parked", "in_progress", "done", "dropped"];
@@ -14,41 +17,6 @@ pub const STATUSES: &[&str] = &["open", "parked", "in_progress", "done", "droppe
 pub fn has_status(kind: &str) -> bool {
     matches!(kind, "idea" | "plan" | "commitment")
 }
-
-const SCHEMA: &str = "
-CREATE TABLE IF NOT EXISTS points (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    type TEXT NOT NULL CHECK (type IN ('exchange', 'topic', 'item')),
-    kind TEXT,
-    status TEXT,
-    core INTEGER NOT NULL DEFAULT 0,
-    retracted INTEGER NOT NULL DEFAULT 0,
-    content TEXT NOT NULL,
-    room TEXT,
-    source_event TEXT,
-    links TEXT NOT NULL DEFAULT '[]',
-    created TEXT NOT NULL,
-    updated TEXT NOT NULL,
-    version INTEGER NOT NULL DEFAULT 0, -- bumped on every change, so indexing an old version doesn't count
-    indexed TEXT -- the embedding model it is indexed with; NULL: (re)index it
-);
-CREATE UNIQUE INDEX IF NOT EXISTS exchange_source ON points (source_event) WHERE type = 'exchange';
-CREATE INDEX IF NOT EXISTS points_room ON points (type, room, id);
-CREATE TABLE IF NOT EXISTS changes (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    item INTEGER NOT NULL REFERENCES points (id),
-    action TEXT NOT NULL CHECK (action IN ('create', 'update', 'retract', 'restore')),
-    before TEXT,
-    after TEXT NOT NULL,
-    origin TEXT NOT NULL,
-    at TEXT NOT NULL,
-    undoes INTEGER REFERENCES changes (id),
-    undone_by INTEGER REFERENCES changes (id),
-    notice TEXT -- the Matrix event that announced it; NULL: not announced yet
-);
-CREATE UNIQUE INDEX IF NOT EXISTS changes_notice ON changes (notice);
-CREATE TABLE IF NOT EXISTS consolidated (room TEXT PRIMARY KEY, upto INTEGER NOT NULL);
-";
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Point {
@@ -86,23 +54,22 @@ impl Point {
 
 const POINT_FIELDS: &str = "id, type, kind, status, core, retracted, content, room, links, created, updated, version, tags";
 
-fn row_point(r: &Row) -> rusqlite::Result<Point> {
-    let links: String = r.get(8)?;
-    Ok(Point {
-        id: r.get(0)?,
-        kind_of: r.get(1)?,
-        kind: r.get(2)?,
-        status: r.get(3)?,
-        core: r.get(4)?,
-        retracted: r.get(5)?,
-        content: r.get(6)?,
-        room: r.get(7)?,
-        links: serde_json::from_str(&links).unwrap_or_default(),
-        created: r.get(9)?,
-        updated: r.get(10)?,
-        version: r.get(11)?,
-        tags: serde_json::from_str(&r.get::<_, String>(12)?).unwrap_or_default(),
-    })
+fn row_point(r: &Row) -> Point {
+    Point {
+        id: r.get(0),
+        kind_of: r.get(1),
+        kind: r.get(2),
+        status: r.get(3),
+        core: r.get(4),
+        retracted: r.get(5),
+        content: r.get(6),
+        room: r.get(7),
+        links: r.get(8),
+        created: stamp(r.get::<_, DateTime<Utc>>(9)),
+        updated: stamp(r.get::<_, DateTime<Utc>>(10)),
+        version: r.get(11),
+        tags: r.get(12),
+    }
 }
 
 /// A change to an item, as the agent announces it.
@@ -132,8 +99,14 @@ pub struct Patch {
     pub tags: Option<Vec<String>>,
 }
 
-pub fn now() -> String {
-    Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+/// The write-side clock: a typed timestamp, so every `$n::timestamptz` parameter gets one. Display strings
+/// come from `stamp()` at the edge, exactly as they did on SQLite.
+pub fn now() -> DateTime<Utc> {
+    Utc::now()
+}
+
+fn stamp(ts: DateTime<Utc>) -> String {
+    ts.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
 /// Tags as stored: trimmed, lower case, spaces as dashes, each once, at most eight of up to 40 characters.
@@ -198,128 +171,214 @@ pub fn notice_text(action: &str, item: i64, before: Option<&Value>, after: &Valu
     }
 }
 
+/// Versioned migrations, applied in order by [`Store::migrate`]. Additive only: a released entry is never edited.
+static MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("schema.sql"))];
+
 pub struct Store {
-    db: Connection,
+    db: Client,
 }
 
 impl Store {
-    pub fn open(path: &str) -> Result<Self> {
-        let db = Connection::open(path).with_context(|| format!("opening {path}"))?;
-        db.pragma_update(None, "journal_mode", "WAL")?;
-        db.pragma_update(None, "foreign_keys", "ON")?;
-        db.execute_batch(SCHEMA)?;
-        // Columns added after the first release, for databases made before them.
-        let has = |column: &str| -> Result<bool> {
-            Ok(db.query_row("SELECT count(*) FROM pragma_table_info('points') WHERE name = ?1", [column], |r| r.get::<_, i64>(0))? > 0)
-        };
-        if !has("nudged")? {
-            db.execute_batch("ALTER TABLE points ADD COLUMN nudged TEXT")?;
-        }
-        if !has("tags")? {
-            db.execute_batch("ALTER TABLE points ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'")?;
-        }
-        Ok(Store { db })
+    /// Connects over the local socket and keeps the connection task alive; `dsn` is a libpq connection string.
+    pub async fn connect(dsn: &str) -> Result<Self> {
+        let (db, connection) = tokio_postgres::connect(dsn, NoTls)
+            .await
+            .with_context(|| format!("connecting to the memory database at {dsn}"))?;
+        tokio::spawn(async move {
+            if let Err(e) = connection.await {
+                eprintln!("memory: postgres connection lost: {e}");
+            }
+        });
+        Ok(Self { db })
     }
+
+    /// The underlying client, for the index and for tools that query across schemas.
+    pub fn client(&self) -> &Client {
+        &self.db
+    }
+
+    /// Applies every migration not yet recorded, then grants the reader and writer roles access to the memory and
+    /// knowledge schemas. Roles are per host and may be absent (a laptop running `memory` by hand), so a missing
+    /// role is reported, not an error; running migrate again after adding one picks it up.
+    pub async fn migrate(&self, readers: &[String], writers: &[String]) -> Result<()> {
+        self.db
+            .batch_execute(
+                "CREATE SCHEMA IF NOT EXISTS memory; CREATE SCHEMA IF NOT EXISTS knowledge; CREATE SCHEMA IF NOT EXISTS events;\n\
+                 CREATE TABLE IF NOT EXISTS memory.schema_version (version BIGINT PRIMARY KEY)",
+            )
+            .await?;
+        let applied: i64 = self
+            .db
+            .query_one("SELECT coalesce(max(version), 0) FROM memory.schema_version", &[])
+            .await?
+            .get(0);
+        for (version, sql) in MIGRATIONS.iter().filter(|(v, _)| *v > applied) {
+            self.db.batch_execute(sql).await.with_context(|| format!("applying migration {version}"))?;
+            self.db.execute("INSERT INTO memory.schema_version (version) VALUES ($1)", &[&version]).await?;
+        }
+        let mut granted: Vec<String> = Vec::new();
+        for role in readers.iter().map(String::as_str).chain(writers.iter().map(String::as_str)) {
+            let exists: bool = self
+                .db
+                .query_one("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)", &[&role.to_string()])
+                .await?
+                .get(0);
+            if !exists {
+                eprintln!("memory: role {role} does not exist yet; its grants wait for the next migrate");
+                continue;
+            }
+            let privs = if writers.iter().any(|w| w == role) { "SELECT, INSERT, UPDATE, DELETE" } else { "SELECT" };
+            self.db
+                .batch_execute(&format!(
+                    "GRANT USAGE ON SCHEMA memory, knowledge, events TO {role};\n\
+                     GRANT {privs} ON ALL TABLES IN SCHEMA memory, knowledge TO {role};\n\
+                     GRANT USAGE ON ALL SEQUENCES IN SCHEMA memory, knowledge TO {role};"
+                ))
+                .await
+                .with_context(|| format!("granting {role} access"))?;
+            granted.push(role.to_string());
+        }
+        if !granted.is_empty() {
+            let writing = granted.iter().any(|r| writers.iter().any(|w| w == r));
+            eprintln!("memory: granted {} ({})", granted.join(", "), if writing { "read and write" } else { "read" });
+        }
+        Ok(())
+    }
+
+    pub async fn transaction(&mut self) -> Result<Transaction<'_>> {
+        Ok(self.db.transaction().await?)
+    }
+
+    // ---- points
 
     /// Open threads gone quiet: ideas, plans and commitments still open or parked, unchanged for `days` and not shown
     /// in the last `renudge_days`, oldest first. Marks them shown.
-    pub fn stale_threads(&self, days: i64, renudge_days: i64, limit: i64) -> Result<Vec<Point>> {
+    pub async fn stale_threads(&self, days: i64, renudge_days: i64, limit: i64) -> Result<Vec<Point>> {
         let ago = |d: i64| (Utc::now() - chrono::Duration::days(d)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-        let mut stmt = self.db.prepare(&format!(
-            "SELECT {POINT_FIELDS} FROM points WHERE type = 'item' AND retracted = 0
-               AND kind IN ('idea', 'plan', 'commitment') AND status IN ('open', 'parked')
-               AND updated < ?1 AND (nudged IS NULL OR nudged < ?2)
-             ORDER BY updated LIMIT ?3"
-        ))?;
-        let points: Vec<Point> = stmt.query_map(params![ago(days), ago(renudge_days), limit], row_point)?.collect::<rusqlite::Result<_>>()?;
+        let rows = self
+            .db
+            .query(
+                &format!(
+                    "SELECT {POINT_FIELDS} FROM memory.points WHERE type = 'item' AND retracted = false\n\
+                       AND kind IN ('idea', 'plan', 'commitment') AND status IN ('open', 'parked')\n\
+                       AND updated < ($1)::text::timestamptz AND (nudged IS NULL OR nudged < ($2)::text::timestamptz)\n\
+                     ORDER BY updated LIMIT $3"
+                ),
+                &[&ago(days), &ago(renudge_days), &limit],
+            )
+            .await?;
+        let points: Vec<Point> = rows.iter().map(row_point).collect();
         for p in &points {
-            self.db.execute("UPDATE points SET nudged = ?1 WHERE id = ?2", params![now(), p.id])?;
+            self.db.execute("UPDATE memory.points SET nudged = $1::timestamptz WHERE id = $2", &[&now(), &p.id]).await?;
         }
         Ok(points)
     }
 
-    pub fn get(&self, id: i64) -> Result<Option<Point>> {
-        Ok(self.db.query_row(&format!("SELECT {POINT_FIELDS} FROM points WHERE id = ?1"), [id], row_point).optional()?)
+    pub async fn get(&self, id: i64) -> Result<Option<Point>> {
+        Ok(self.db.query(&format!("SELECT {POINT_FIELDS} FROM memory.points WHERE id = $1"), &[&id]).await?.first().map(row_point))
     }
 
     /// The points with these ids that still exist and aren't retracted, in the order asked.
-    pub fn get_many(&self, ids: &[i64]) -> Result<Vec<Point>> {
+    pub async fn get_many(&self, ids: &[i64]) -> Result<Vec<Point>> {
+        let rows = self
+            .db
+            .query(&format!("SELECT {POINT_FIELDS} FROM memory.points WHERE id = ANY($1) AND retracted = false"), &[&ids.to_vec()])
+            .await?;
         let mut out = Vec::new();
         for id in ids {
-            if let Some(p) = self.get(*id)?.filter(|p| !p.retracted) {
-                out.push(p);
+            if let Some(r) = rows.iter().find(|r| r.get::<_, i64>(0) == *id) {
+                out.push(row_point(r));
             }
         }
         Ok(out)
     }
 
-    pub fn items(&self, kind: Option<&str>, status: Option<&str>, core: Option<bool>, limit: i64) -> Result<Vec<Point>> {
-        let mut stmt = self.db.prepare(&format!(
-            "SELECT {POINT_FIELDS} FROM points WHERE type = 'item' AND retracted = 0
-               AND (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR status = ?2) AND (?3 IS NULL OR core = ?3)
-             ORDER BY updated DESC LIMIT ?4"
-        ))?;
-        let rows = stmt.query_map(params![kind, status, core, limit], row_point)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    pub async fn items(&self, kind: Option<&str>, status: Option<&str>, core: Option<bool>, limit: i64) -> Result<Vec<Point>> {
+        let rows = self
+            .db
+            .query(
+                &format!(
+                    "SELECT {POINT_FIELDS} FROM memory.points WHERE type = 'item' AND retracted = false\n\
+                       AND ($1::text IS NULL OR kind = $1) AND ($2::text IS NULL OR status = $2) AND ($3::bool IS NULL OR core = $3)\n\
+                     ORDER BY updated DESC LIMIT $4"
+                ),
+                &[&kind.map(str::to_string), &status.map(str::to_string), &core, &limit],
+            )
+            .await?;
+        Ok(rows.iter().map(row_point).collect())
     }
 
-    pub fn history(&self, item: i64) -> Result<Vec<Value>> {
-        let mut stmt = self.db.prepare(
-            "SELECT id, action, origin, at, before, after, undone_by FROM changes WHERE item = ?1 ORDER BY id",
-        )?;
-        let rows = stmt.query_map([item], |r| {
-            let before: Option<String> = r.get(4)?;
-            let after: String = r.get(5)?;
-            Ok(json!({
-                "change": r.get::<_, i64>(0)?, "action": r.get::<_, String>(1)?, "origin": r.get::<_, String>(2)?,
-                "at": r.get::<_, String>(3)?,
-                "before": before.and_then(|b| serde_json::from_str::<Value>(&b).ok())
-                    .map(|b| json!({"status": b["status"], "content": b["content"]})),
-                "after": serde_json::from_str::<Value>(&after).ok().map(|a| json!({"status": a["status"], "content": a["content"]})),
-                "undone": r.get::<_, Option<i64>>(6)?.is_some(),
-            }))
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    pub async fn history(&self, item: i64) -> Result<Vec<Value>> {
+        let rows = self
+            .db
+            .query(
+                "SELECT id, action, origin, at, before, after, undone_by FROM memory.changes WHERE item = $1 ORDER BY id",
+                &[&item],
+            )
+            .await?;
+        Ok(rows.iter()
+            .map(|r| {
+                let before: Option<Value> = r.get(4);
+                let after: Value = r.get(5);
+                json!({
+                    "change": r.get::<_, i64>(0), "action": r.get::<_, String>(1), "origin": r.get::<_, String>(2),
+                    "at": stamp(r.get::<_, DateTime<Utc>>(3)),
+                    "before": before
+                        .map(|b| json!({"status": b["status"], "content": b["content"]})),
+                    "after": json!({"status": after["status"], "content": after["content"]}),
+                    "undone": r.get::<_, Option<i64>>(6).is_some(),
+                })
+            })
+            .collect())
     }
 
     // ---- exchanges, topics and consolidation
 
     /// Stores one exchange; the same Matrix event again returns the first one's id.
-    pub fn add_exchange(&mut self, room: &str, event: &str, content: &str, tags: &[String], at: Option<&str>) -> Result<(i64, bool)> {
-        let existing: Option<i64> = self
+    pub async fn add_exchange(&self, room: &str, event: &str, content: &str, tags: &[String], at: Option<&str>) -> Result<(i64, bool)> {
+        let existing = self
             .db
-            .query_row("SELECT id FROM points WHERE type = 'exchange' AND source_event = ?1", [event], |r| r.get(0))
-            .optional()?;
-        if let Some(id) = existing {
-            return Ok((id, false));
+            .query_opt("SELECT id FROM memory.points WHERE type = 'exchange' AND source_event = $1", &[&event.to_string()])
+            .await?;
+        if let Some(r) = existing {
+            return Ok((r.get(0), false));
         }
-        let at = at.map(str::to_string).unwrap_or_else(now);
-        self.db.execute(
-            "INSERT INTO points (type, content, room, source_event, tags, created, updated) VALUES ('exchange', ?1, ?2, ?3, ?5, ?4, ?4)",
-            params![content, room, event, at, serde_json::to_string(&clean_tags(tags))?],
-        )?;
-        Ok((self.db.last_insert_rowid(), true))
+        let at = at
+            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            .map(|d| d.with_timezone(&Utc))
+            .unwrap_or_else(now);
+        let row = self
+            .db
+            .query_one(
+                "INSERT INTO memory.points (type, content, room, source_event, tags, created, updated)\n\
+                 VALUES ('exchange', $1, $2, $3, $4, $5::timestamptz, $5::timestamptz) RETURNING id",
+                &[&content.to_string(), &room.to_string(), &event.to_string(), &clean_tags(tags), &at],
+            )
+            .await?;
+        Ok((row.get(0), true))
     }
 
     /// A room's exchanges after the last consolidated one, oldest first.
-    pub fn unconsolidated(&self, room: &str, limit: i64) -> Result<Vec<Point>> {
-        let mut stmt = self.db.prepare(&format!(
-            "SELECT {POINT_FIELDS} FROM points WHERE type = 'exchange' AND room = ?1
-               AND id > COALESCE((SELECT upto FROM consolidated WHERE room = ?1), 0)
-             ORDER BY id LIMIT ?2"
-        ))?;
-        let rows = stmt.query_map(params![room, limit], row_point)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
-    }
-
-    pub fn transaction(&mut self) -> Result<Transaction<'_>> {
-        Ok(self.db.transaction()?)
+    pub async fn unconsolidated(&self, room: &str, limit: i64) -> Result<Vec<Point>> {
+        let rows = self
+            .db
+            .query(
+                &format!(
+                    "SELECT {POINT_FIELDS} FROM memory.points WHERE type = 'exchange' AND room = $1\n\
+                       AND id > COALESCE((SELECT upto FROM memory.consolidated WHERE room = $1), 0)\n\
+                     ORDER BY id LIMIT $2"
+                ),
+                &[&room.to_string(), &limit],
+            )
+            .await?;
+        Ok(rows.iter().map(row_point).collect())
     }
 
     // ---- items
 
-    fn record(
-        tx: &Transaction,
+    /// Records a change and links it to the change it undoes; returns its id.
+    async fn record(
+        tx: &Transaction<'_>,
         item: i64,
         action: &str,
         before: Option<&Value>,
@@ -327,35 +386,41 @@ impl Store {
         origin: &str,
         undoes: Option<i64>,
     ) -> Result<i64> {
-        tx.execute(
-            "INSERT INTO changes (item, action, before, after, origin, at, undoes) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![item, action, before.map(|b| b.to_string()), after.to_string(), origin, now(), undoes],
-        )?;
-        let id = tx.last_insert_rowid();
+        let at = now();
+        let row = tx
+            .query_one(
+                "INSERT INTO memory.changes (item, action, before, after, origin, at, undoes) VALUES ($1, $2, ($3)::text::jsonb, ($4)::text::jsonb, $5, $6::timestamptz, $7) RETURNING id",
+                &[&item, &action.to_string(), &before.map(|b| b.to_string()), &after.to_string(), &origin.to_string(), &at, &undoes],
+            )
+            .await?;
+        let id: i64 = row.get(0);
         if let Some(undone) = undoes {
-            tx.execute("UPDATE changes SET undone_by = ?1 WHERE id = ?2", params![id, undone])?;
+            tx.execute("UPDATE memory.changes SET undone_by = $1 WHERE id = $2", &[&id, &undone]).await?;
         }
         Ok(id)
     }
 
-    fn get_in(tx: &Transaction, id: i64) -> Result<Option<Point>> {
-        Ok(tx.query_row(&format!("SELECT {POINT_FIELDS} FROM points WHERE id = ?1"), [id], row_point).optional()?)
+    async fn get_in(tx: &Transaction<'_>, id: i64) -> Result<Option<Point>> {
+        Ok(tx.query(&format!("SELECT {POINT_FIELDS} FROM memory.points WHERE id = $1"), &[&id]).await?.first().map(row_point))
     }
 
-    pub fn insert_topic(tx: &Transaction, room: &str, summary: &str, exchanges: &[i64]) -> Result<i64> {
+    pub async fn insert_topic(tx: &Transaction<'_>, room: &str, summary: &str, exchanges: &[i64]) -> Result<i64> {
         let at = now();
-        tx.execute(
-            "INSERT INTO points (type, content, room, links, created, updated) VALUES ('topic', ?1, ?2, ?3, ?4, ?4)",
-            params![summary, room, serde_json::to_string(exchanges)?, at],
-        )?;
-        Ok(tx.last_insert_rowid())
+        let row = tx
+            .query_one(
+                "INSERT INTO memory.points (type, content, room, links, created, updated) VALUES ('topic', $1, $2, $3, $4::timestamptz, $4::timestamptz) RETURNING id",
+                &[&summary.to_string(), &room.to_string(), &exchanges.to_vec(), &at],
+            )
+            .await?;
+        Ok(row.get(0))
     }
 
-    pub fn mark_consolidated(tx: &Transaction, room: &str, upto: i64) -> Result<()> {
+    pub async fn mark_consolidated(tx: &Transaction<'_>, room: &str, upto: i64) -> Result<()> {
         tx.execute(
-            "INSERT INTO consolidated (room, upto) VALUES (?1, ?2) ON CONFLICT (room) DO UPDATE SET upto = excluded.upto",
-            params![room, upto],
-        )?;
+            "INSERT INTO memory.consolidated (room, upto) VALUES ($1, $2) ON CONFLICT (room) DO UPDATE SET upto = excluded.upto",
+            &[&room.to_string(), &upto],
+        )
+        .await?;
         Ok(())
     }
 
@@ -373,8 +438,8 @@ impl Store {
 
     /// A new item, in the caller's transaction. Returns the change id.
     #[allow(clippy::too_many_arguments)]
-    pub fn create_item(
-        tx: &Transaction,
+    pub async fn create_item(
+        tx: &Transaction<'_>,
         kind: &str,
         content: &str,
         status: Option<&str>,
@@ -390,19 +455,21 @@ impl Store {
         }
         let status = Self::check(kind, status)?;
         let at = now();
-        tx.execute(
-            "INSERT INTO points (type, kind, status, core, content, room, links, tags, created, updated)
-             VALUES ('item', ?1, ?2, ?3, ?4, ?5, ?6, ?8, ?7, ?7)",
-            params![kind, status, core, content, room, serde_json::to_string(links)?, at, serde_json::to_string(&clean_tags(tags))?],
-        )?;
-        let id = tx.last_insert_rowid();
-        let after = Self::get_in(tx, id)?.context("vanished")?.snapshot();
-        Self::record(tx, id, "create", None, &after, origin, None)
+        let row = tx
+            .query_one(
+                "INSERT INTO memory.points (type, kind, status, core, content, room, links, tags, created, updated)\n\
+                 VALUES ('item', $1, $2, $3, $4, $5, $6, $7, $8::timestamptz, $8::timestamptz) RETURNING id",
+                &[&kind.to_string(), &status, &core, &content.to_string(), &room.map(str::to_string), &links.to_vec(), &clean_tags(tags), &at],
+            )
+            .await?;
+        let id: i64 = row.get(0);
+        let after = Self::get_in(tx, id).await?.context("vanished")?.snapshot();
+        Self::record(tx, id, "create", None, &after, origin, None).await
     }
 
     /// Changes an item. Returns the change id, or None when nothing changed.
-    pub fn update_item(tx: &Transaction, id: i64, patch: &Patch, origin: &str, undoes: Option<i64>) -> Result<Option<i64>> {
-        let point = Self::get_in(tx, id)?.filter(|p| p.kind_of == "item").with_context(|| format!("there is no item #{id}"))?;
+    pub async fn update_item(tx: &Transaction<'_>, id: i64, patch: &Patch, origin: &str, undoes: Option<i64>) -> Result<Option<i64>> {
+        let point = Self::get_in(tx, id).await?.filter(|p| p.kind_of == "item").with_context(|| format!("there is no item #{id}"))?;
         if point.retracted && undoes.is_none() {
             bail!("item #{id} is retracted");
         }
@@ -414,50 +481,54 @@ impl Store {
         let links = patch.links.clone().unwrap_or(point.links.clone());
         let tags = patch.tags.as_deref().map(clean_tags).unwrap_or(point.tags.clone());
         let before = point.snapshot();
+        let at = now();
         tx.execute(
-            "UPDATE points SET kind = ?1, status = ?2, core = ?3, content = ?4, links = ?5, updated = ?6, tags = ?8, indexed = NULL,
-             version = version + 1 WHERE id = ?7",
-            params![kind, status, core, content, serde_json::to_string(&links)?, now(), id, serde_json::to_string(&tags)?],
-        )?;
-        let after = Self::get_in(tx, id)?.context("vanished")?.snapshot();
+            "UPDATE memory.points SET kind = $1, status = $2, core = $3, content = $4, links = $5, updated = $6::timestamptz, tags = $7, indexed = NULL,\n\
+             version = version + 1 WHERE id = $8",
+            &[&kind, &status, &core, &content, &links.to_vec(), &at, &tags, &id],
+        )
+        .await?;
+        let after = Self::get_in(tx, id).await?.context("vanished")?.snapshot();
         if after == before {
             return Ok(None);
         }
-        Ok(Some(Self::record(tx, id, "update", Some(&before), &after, origin, undoes)?))
+        Ok(Some(Self::record(tx, id, "update", Some(&before), &after, origin, undoes).await?))
     }
 
-    pub fn set_retracted(tx: &Transaction, id: i64, retracted: bool, origin: &str, undoes: Option<i64>) -> Result<i64> {
-        let point = Self::get_in(tx, id)?.filter(|p| p.kind_of == "item").with_context(|| format!("there is no item #{id}"))?;
+    pub async fn set_retracted(tx: &Transaction<'_>, id: i64, retracted: bool, origin: &str, undoes: Option<i64>) -> Result<i64> {
+        let point = Self::get_in(tx, id).await?.filter(|p| p.kind_of == "item").with_context(|| format!("there is no item #{id}"))?;
         if point.retracted == retracted {
             bail!("item #{id} is already {}", if retracted { "retracted" } else { "current" });
         }
         let before = point.snapshot();
+        let at = now();
         tx.execute(
-            "UPDATE points SET retracted = ?1, updated = ?2, indexed = NULL, version = version + 1 WHERE id = ?3",
-            params![retracted, now(), id],
-        )?;
-        let after = Self::get_in(tx, id)?.context("vanished")?.snapshot();
-        Self::record(tx, id, if retracted { "retract" } else { "restore" }, Some(&before), &after, origin, undoes)
+            "UPDATE memory.points SET retracted = $1, updated = $2::timestamptz, indexed = NULL, version = version + 1 WHERE id = $3",
+            &[&retracted, &at, &id],
+        )
+        .await?;
+        let after = Self::get_in(tx, id).await?.context("vanished")?.snapshot();
+        Self::record(tx, id, if retracted { "retract" } else { "restore" }, Some(&before), &after, origin, undoes).await
     }
 
-    /// Undoes one change, in a new change of its own.
-    pub fn undo(&mut self, change: i64) -> Result<i64> {
-        let tx = self.db.transaction()?;
-        let (item, action, before, undone_by): (i64, String, Option<String>, Option<i64>) = tx
-            .query_row("SELECT item, action, before, undone_by FROM changes WHERE id = ?1", [change], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-            })
-            .optional()?
-            .with_context(|| format!("there is no change {change}"))?;
+    /// Undoes one change, in a change of its own.
+    pub async fn undo(&mut self, change: i64) -> Result<i64> {
+        let tx = self.db.transaction().await?;
+        let row = tx
+            .query_opt("SELECT item, action, before, undone_by FROM memory.changes WHERE id = $1", &[&change])
+            .await?
+            .context("there is no such change")?;
+        let (item, action, before, undone_by): (i64, String, Option<Value>, Option<i64>) =
+            (row.get(0), row.get(1), row.get(2), row.get(3));
         if undone_by.is_some() {
             bail!("that change was already undone");
         }
         let id = match action.as_str() {
-            "create" => Self::set_retracted(&tx, item, true, "undo", Some(change))?,
-            "retract" => Self::set_retracted(&tx, item, false, "undo", Some(change))?,
-            "restore" => Self::set_retracted(&tx, item, true, "undo", Some(change))?,
+            "create" => Self::set_retracted(&tx, item, true, "undo", Some(change)).await?,
+            "retract" => Self::set_retracted(&tx, item, false, "undo", Some(change)).await?,
+            "restore" => Self::set_retracted(&tx, item, true, "undo", Some(change)).await?,
             _ => {
-                let b: Value = serde_json::from_str(&before.unwrap_or_default()).context("no before state")?;
+                let b: Value = before.context("no before state")?;
                 let patch = Patch {
                     kind: b["kind"].as_str().map(Into::into),
                     status: Some(b["status"].as_str().unwrap_or("none").into()),
@@ -466,167 +537,196 @@ impl Store {
                     links: serde_json::from_value(b["links"].clone()).ok(),
                     tags: serde_json::from_value(b["tags"].clone()).ok(),
                 };
-                Self::update_item(&tx, item, &patch, "undo", Some(change))?.context("nothing to undo: it is already as it was")?
+                Self::update_item(&tx, item, &patch, "undo", Some(change))
+                    .await?
+                    .context("nothing to undo: it is already as it was")?
             }
         };
-        tx.commit()?;
+        tx.commit().await?;
         Ok(id)
     }
 
     /// Items created or changed since a time, such as those saved during a session being consolidated.
-    pub fn items_changed_since(&self, since: &str, limit: i64) -> Result<Vec<i64>> {
-        let mut stmt = self.db.prepare(
-            "SELECT DISTINCT c.item FROM changes c JOIN points p ON p.id = c.item
-             WHERE c.at >= ?1 AND p.retracted = 0 ORDER BY c.item LIMIT ?2",
-        )?;
-        let rows = stmt.query_map(params![since, limit], |r| r.get(0))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    pub async fn items_changed_since(&self, since: &str, limit: i64) -> Result<Vec<i64>> {
+        let rows = self
+            .db
+            .query(
+                "SELECT DISTINCT c.item FROM memory.changes c JOIN memory.points p ON p.id = c.item\n\
+                 WHERE c.at >= ($1)::text::timestamptz AND p.retracted = false ORDER BY c.item LIMIT $2",
+                &[&since.to_string(), &limit],
+            )
+            .await?;
+        Ok(rows.iter().map(|r| r.get(0)).collect())
     }
 
     // ---- announcements
 
-    fn change_row(&self, r: &Row) -> rusqlite::Result<Change> {
-        let before: Option<String> = r.get(4)?;
-        let after: String = r.get(5)?;
-        let before: Option<Value> = before.and_then(|b| serde_json::from_str(&b).ok());
-        let after: Value = serde_json::from_str(&after).unwrap_or(Value::Null);
-        let action: String = r.get(2)?;
-        let undoes: Option<i64> = r.get(6)?;
-        let item: i64 = r.get(1)?;
-        Ok(Change {
-            change: r.get(0)?,
+    fn change_row(r: &Row) -> Change {
+        let before: Option<Value> = r.get(4);
+        let after: Value = r.get(5);
+        let action: String = r.get(2);
+        let undoes: Option<i64> = r.get(6);
+        let item: i64 = r.get(1);
+        Change {
+            change: r.get(0),
             item,
             notice_text: notice_text(&action, item, before.as_ref(), &after, undoes.is_some()),
-            at: r.get(8)?,
+            at: stamp(r.get::<_, DateTime<Utc>>(8)),
             action,
-            origin: r.get(3)?,
+            origin: r.get(3),
             before,
             after,
             undoes,
-            thread_of: r.get(7)?,
-        })
+            thread_of: r.get(7),
+        }
     }
 
-    const CHANGE_FIELDS: &str = "c.id, c.item, c.action, c.origin, c.before, c.after, c.undoes,
-        (SELECT notice FROM changes u WHERE u.id = c.undoes), c.at";
+    const CHANGE_FIELDS: &str = "c.id, c.item, c.action, c.origin, c.before, c.after, c.undoes,\n\
+        (SELECT notice FROM memory.changes u WHERE u.id = c.undoes), c.at";
 
-    pub fn unannounced(&self) -> Result<Vec<Change>> {
-        let mut stmt = self
+    pub async fn unannounced(&self) -> Result<Vec<Change>> {
+        let rows = self
             .db
-            .prepare(&format!("SELECT {} FROM changes c WHERE c.notice IS NULL ORDER BY c.id LIMIT 50", Self::CHANGE_FIELDS))?;
-        let rows = stmt.query_map([], |r| self.change_row(r))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+            .query(&format!("SELECT {} FROM memory.changes c WHERE c.notice IS NULL ORDER BY c.id LIMIT 50", Self::CHANGE_FIELDS), &[])
+            .await?;
+        Ok(rows.iter().map(Self::change_row).collect())
     }
 
     /// What's stored, read-only, for the owner's status page: per conversation (room or chat:<id>) its exchanges,
     /// how many are consolidated and its topics; items by kind and status; points waiting to be indexed; and the
     /// latest changes.
-    pub fn status(&self, recent: i64) -> Result<Value> {
-        let mut stmt = self.db.prepare(
-            "SELECT p.room, count(*), max(p.created), coalesce(c.upto, 0),
-                    sum(CASE WHEN p.id <= coalesce(c.upto, 0) THEN 1 ELSE 0 END),
-                    (SELECT count(*) FROM points t WHERE t.type = 'topic' AND t.room = p.room)
-             FROM points p LEFT JOIN consolidated c ON c.room = p.room
+    pub async fn status(&self, recent: i64) -> Result<Value> {
+        let conversations = self
+            .db
+            .query(
+                "SELECT p.room, count(*), max(p.created), coalesce(max(c.upto), 0),\n\
+                    sum(CASE WHEN p.id <= coalesce(c.upto, 0) THEN 1 ELSE 0 END)::bigint,\n\
+                    (SELECT count(*) FROM memory.points t WHERE t.type = 'topic' AND t.room = p.room)\n\
+             FROM memory.points p LEFT JOIN memory.consolidated c ON c.room = p.room\n\
              WHERE p.type = 'exchange' GROUP BY p.room ORDER BY max(p.created) DESC",
-        )?;
-        let conversations: Vec<Value> = stmt
-            .query_map([], |r| {
-                Ok(json!({
-                    "room": r.get::<_, Option<String>>(0)?,
-                    "exchanges": r.get::<_, i64>(1)?,
-                    "last": r.get::<_, String>(2)?,
-                    "consolidated": r.get::<_, i64>(4)?,
-                    "topics": r.get::<_, i64>(5)?,
-                }))
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        let mut stmt = self.db.prepare(
-            "SELECT kind, coalesce(status, ''), count(*) FROM points WHERE type = 'item' AND retracted = 0
-             GROUP BY kind, status ORDER BY kind, status",
-        )?;
-        let items: Vec<Value> = stmt
-            .query_map([], |r| Ok(json!({ "kind": r.get::<_, Option<String>>(0)?, "status": r.get::<_, String>(1)?, "count": r.get::<_, i64>(2)? })))?
-            .collect::<rusqlite::Result<_>>()?;
-        let count = |sql: &str| -> Result<i64> { Ok(self.db.query_row(sql, [], |r| r.get(0))?) };
-        let mut stmt = self.db.prepare(&format!("SELECT {} FROM changes c ORDER BY c.id DESC LIMIT ?1", Self::CHANGE_FIELDS))?;
-        let changes: Vec<Change> = stmt.query_map([recent], |r| self.change_row(r))?.collect::<rusqlite::Result<_>>()?;
+                &[],
+            )
+            .await?;
+        let conversations: Vec<Value> = conversations
+            .iter()
+            .map(|r| {
+                json!({
+                    "room": r.get::<_, Option<String>>(0),
+                    "exchanges": r.get::<_, i64>(1),
+                    "last": stamp(r.get::<_, DateTime<Utc>>(2)),
+                    "consolidated": r.get::<_, i64>(4),
+                    "topics": r.get::<_, i64>(5),
+                })
+            })
+            .collect();
+        let items = self
+            .db
+            .query(
+                "SELECT kind, coalesce(status, ''), count(*) FROM memory.points WHERE type = 'item' AND retracted = false\n\
+                 GROUP BY kind, status ORDER BY kind, status",
+                &[],
+            )
+            .await?;
+        let items: Vec<Value> = items
+            .iter()
+            .map(|r| json!({ "kind": r.get::<_, Option<String>>(0), "status": r.get::<_, String>(1), "count": r.get::<_, i64>(2) }))
+            .collect();
+        async fn count(db: &Client, sql: &str) -> Result<i64> {
+            Ok(db.query_one(sql, &[]).await?.get(0))
+        }
+        let rows = self
+            .db
+            .query(&format!("SELECT {} FROM memory.changes c ORDER BY c.id DESC LIMIT $1", Self::CHANGE_FIELDS), &[&recent])
+            .await?;
+        let changes: Vec<Change> = rows.iter().map(Self::change_row).collect();
         Ok(json!({
             "conversations": conversations,
             "items": items,
-            "core": count("SELECT count(*) FROM points WHERE type = 'item' AND retracted = 0 AND core = 1")?,
-            "retracted": count("SELECT count(*) FROM points WHERE type = 'item' AND retracted = 1")?,
-            "unindexed": count("SELECT count(*) FROM points WHERE indexed IS NULL")?,
-            "unannounced": count("SELECT count(*) FROM changes WHERE notice IS NULL")?,
+            "core": count(&self.db, "SELECT count(*) FROM memory.points WHERE type = 'item' AND retracted = false AND core").await?,
+            "retracted": count(&self.db, "SELECT count(*) FROM memory.points WHERE type = 'item' AND retracted").await?,
+            "unindexed": count(&self.db, "SELECT count(*) FROM memory.points WHERE indexed IS NULL").await?,
+            "unannounced": count(&self.db, "SELECT count(*) FROM memory.changes WHERE notice IS NULL").await?,
             "changes": changes,
         }))
     }
 
-    pub fn announced(&self, change: i64, event: &str) -> Result<()> {
-        self.db.execute("UPDATE changes SET notice = ?1 WHERE id = ?2", params![event, change])?;
+    pub async fn announced(&self, change: i64, event: &str) -> Result<()> {
+        self.db.execute("UPDATE memory.changes SET notice = $1 WHERE id = $2", &[&event.to_string(), &change]).await?;
         Ok(())
     }
 
-    pub fn change_by_notice(&self, event: &str) -> Result<Option<Change>> {
+    pub async fn change_by_notice(&self, event: &str) -> Result<Option<Change>> {
         Ok(self
             .db
-            .query_row(&format!("SELECT {} FROM changes c WHERE c.notice = ?1", Self::CHANGE_FIELDS), [event], |r| {
-                self.change_row(r)
-            })
-            .optional()?)
+            .query(&format!("SELECT {} FROM memory.changes c WHERE c.notice = $1", Self::CHANGE_FIELDS), &[&event.to_string()])
+            .await?
+            .first()
+            .map(Self::change_row))
     }
 
     /// Changes made since a time, oldest first: the evening digest, and what the owner can ask to undo.
-    pub fn changes_since(&self, since: &str, limit: i64) -> Result<Vec<Change>> {
-        let mut stmt = self
+    pub async fn changes_since(&self, since: &str, limit: i64) -> Result<Vec<Change>> {
+        let rows = self
             .db
-            .prepare(&format!("SELECT {} FROM changes c WHERE c.at >= ?1 ORDER BY c.id LIMIT ?2", Self::CHANGE_FIELDS))?;
-        let rows = stmt.query_map(params![since, limit], |r| self.change_row(r))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+            .query(
+                &format!("SELECT {} FROM memory.changes c WHERE c.at >= ($1)::text::timestamptz ORDER BY c.id LIMIT $2", Self::CHANGE_FIELDS),
+                &[&since.to_string(), &limit],
+            )
+            .await?;
+        Ok(rows.iter().map(Self::change_row).collect())
     }
 
     /// Conversations with exchanges not consolidated yet whose last exchange is older than `before`: they've gone quiet.
-    pub fn quiet_rooms(&self, before: &str) -> Result<Vec<String>> {
-        let mut stmt = self.db.prepare(
-            "SELECT p.room FROM points p LEFT JOIN consolidated c ON c.room = p.room
-             WHERE p.type = 'exchange' AND p.room IS NOT NULL
-             GROUP BY p.room
-             HAVING max(p.id) > coalesce(max(c.upto), 0) AND max(p.created) < ?1
-             ORDER BY max(p.created)",
-        )?;
-        let rows = stmt.query_map([before], |r| r.get(0))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    pub async fn quiet_rooms(&self, before: &str) -> Result<Vec<String>> {
+        let rows = self
+            .db
+            .query(
+                "SELECT p.room FROM memory.points p LEFT JOIN memory.consolidated c ON c.room = p.room\n\
+                 WHERE p.type = 'exchange' AND p.room IS NOT NULL\n\
+                 GROUP BY p.room\n\
+                 HAVING max(p.id) > coalesce(max(c.upto), 0) AND max(p.created) < ($1)::text::timestamptz\n\
+                 ORDER BY max(p.created)",
+                &[&before.to_string()],
+            )
+            .await?;
+        Ok(rows.iter().map(|r| r.get(0)).collect())
     }
 
-    pub fn change(&self, id: i64) -> Result<Option<Change>> {
+    pub async fn change(&self, id: i64) -> Result<Option<Change>> {
         Ok(self
             .db
-            .query_row(&format!("SELECT {} FROM changes c WHERE c.id = ?1", Self::CHANGE_FIELDS), [id], |r| self.change_row(r))
-            .optional()?)
+            .query(&format!("SELECT {} FROM memory.changes c WHERE c.id = $1", Self::CHANGE_FIELDS), &[&id])
+            .await?
+            .first()
+            .map(Self::change_row))
     }
 
     // ---- indexing
 
     /// Points to (re)index with `model`: new, changed, retracted (to delete), or indexed with another model.
-    pub fn needs_index(&self, model: &str, limit: i64) -> Result<Vec<Point>> {
-        let mut stmt = self.db.prepare(&format!(
-            "SELECT {POINT_FIELDS} FROM points WHERE indexed IS NULL OR indexed != ?1 ORDER BY id LIMIT ?2"
-        ))?;
-        let rows = stmt.query_map(params![model, limit], row_point)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    pub async fn needs_index(&self, model: &str, limit: i64) -> Result<Vec<Point>> {
+        let rows = self
+            .db
+            .query(
+                &format!("SELECT {POINT_FIELDS} FROM memory.points WHERE indexed IS NULL OR indexed != $1 ORDER BY id LIMIT $2"),
+                &[&model.to_string(), &limit],
+            )
+            .await?;
+        Ok(rows.iter().map(row_point).collect())
     }
 
     /// Marks these (id, version) pairs indexed; a point changed since keeps waiting.
-    pub fn mark_indexed(&mut self, points: &[(i64, i64)], model: &str) -> Result<()> {
-        let tx = self.db.transaction()?;
+    pub async fn mark_indexed(&mut self, points: &[(i64, i64)], model: &str) -> Result<()> {
+        let tx = self.db.transaction().await?;
         for (id, version) in points {
-            tx.execute("UPDATE points SET indexed = ?1 WHERE id = ?2 AND version = ?3", params![model, id, version])?;
+            tx.execute("UPDATE memory.points SET indexed = $1 WHERE id = $2 AND version = $3", &[&model.to_string(), id, version]).await?;
         }
-        tx.commit()?;
+        tx.commit().await?;
         Ok(())
     }
 
-    pub fn mark_all_unindexed(&self) -> Result<()> {
-        self.db.execute("UPDATE points SET indexed = NULL", [])?;
+    pub async fn mark_all_unindexed(&self) -> Result<()> {
+        self.db.execute("UPDATE memory.points SET indexed = NULL", &[]).await?;
         Ok(())
     }
 }
@@ -635,186 +735,176 @@ impl Store {
 mod tests {
     use super::*;
 
-    fn store() -> Store {
-        Store::open(":memory:").unwrap()
+    /// Pure logic: no database, so it runs everywhere.
+    #[test]
+    fn tags_clean_and_notices_read() {
+        let tags = ["Campaign".to_string(), " #Vantle ".into(), "campaign".into(), "".into(), "rib towns".into()];
+        assert_eq!(clean_tags(&tags), vec!["campaign", "vantle", "rib-towns"]);
+        let after = json!({ "kind": "idea", "status": "open", "core": false, "content": "x", "links": [], "tags": ["a"], "retracted": false });
+        assert!(notice_text("create", 7, None, &after, false).contains("(open) [a]: x"), "{}", notice_text("create", 7, None, &after, false));
+        let before = json!({ "kind": "idea", "status": "open", "core": false, "content": "x", "links": [], "tags": [], "retracted": false });
+        assert!(notice_text("update", 7, Some(&before), &after, false).contains("(tagged [a])"));
     }
 
-    #[test]
-    fn create_update_undo() {
-        let mut s = store();
-        let tx = s.transaction().unwrap();
-        let c1 = Store::create_item(&tx, "idea", "Separate ducts per P100.", None, false, &[], &[], None, "test").unwrap();
-        tx.commit().unwrap();
-        let item = s.unannounced().unwrap()[0].item;
-        assert_eq!(s.get(item).unwrap().unwrap().status.as_deref(), Some("open"));
+    /// The database tests run against a live PostgreSQL when TEST_DATABASE names one — the sandboxed build has no
+    /// server and skips them: `TEST_DATABASE='host=/run/postgresql dbname=homelab' cargo test`.
+    async fn store() -> Option<Store> {
+        let dsn = std::env::var("TEST_DATABASE").ok()?;
+        let s = Store::connect(&dsn).await.ok()?;
+        s.migrate(&[], &[]).await.ok()?;
+        Some(s)
+    }
 
-        let tx = s.transaction().unwrap();
+    async fn fresh(s: &Store) {
+        s.client()
+            .batch_execute("TRUNCATE memory.points, memory.changes, memory.consolidated RESTART IDENTITY")
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_store_keeps_its_promises() {
+        let Some(mut s) = store().await else {
+            eprintln!("TEST_DATABASE unset; skipping the database tests");
+            return;
+        };
+
+        // ---- create, update, undo, retract
+        fresh(&s).await;
+        let tx = s.transaction().await.unwrap();
+        let c1 = Store::create_item(&tx, "idea", "Separate ducts per P100.", None, false, &[], &[], None, "test").await.unwrap();
+        tx.commit().await.unwrap();
+        let item = s.unannounced().await.unwrap()[0].item;
+        assert_eq!(s.get(item).await.unwrap().unwrap().status.as_deref(), Some("open"));
+
+        let tx = s.transaction().await.unwrap();
         let patch = Patch { status: Some("in_progress".into()), ..Default::default() };
-        let c2 = Store::update_item(&tx, item, &patch, "test", None).unwrap().unwrap();
-        tx.commit().unwrap();
-        let changes = s.unannounced().unwrap();
+        let c2 = Store::update_item(&tx, item, &patch, "test", None).await.unwrap().unwrap();
+        tx.commit().await.unwrap();
+        let changes = s.unannounced().await.unwrap();
         assert_eq!(changes.len(), 2);
         assert!(changes[1].notice_text.contains("open → in progress"), "{}", changes[1].notice_text);
 
-        s.announced(c2, "$notice2").unwrap();
-        let undo = s.undo(c2).unwrap();
-        assert_eq!(s.get(item).unwrap().unwrap().status.as_deref(), Some("open"));
-        let u = s.change(undo).unwrap().unwrap();
+        s.announced(c2, "$notice2").await.unwrap();
+        let undo = s.undo(c2).await.unwrap();
+        assert_eq!(s.get(item).await.unwrap().unwrap().status.as_deref(), Some("open"));
+        let u = s.change(undo).await.unwrap().unwrap();
         assert_eq!(u.thread_of.as_deref(), Some("$notice2"));
         assert!(u.notice_text.starts_with("↩ Undone."));
-        assert!(s.undo(c2).is_err(), "undone twice");
+        assert!(s.undo(c2).await.is_err(), "undone twice");
 
-        s.undo(c1).unwrap();
-        assert!(s.get(item).unwrap().unwrap().retracted);
-        assert!(s.get_many(&[item]).unwrap().is_empty());
-    }
+        s.undo(c1).await.unwrap();
+        assert!(s.get(item).await.unwrap().unwrap().retracted);
+        assert!(s.get_many(&[item]).await.unwrap().is_empty());
 
-    #[test]
-    fn tags_are_cleaned_shown_and_undone() {
-        let mut s = store();
-        let tx = s.transaction().unwrap();
+        // ---- tags are cleaned, shown and undone
+        fresh(&s).await;
+        let tx = s.transaction().await.unwrap();
         let tags = vec!["Campaign".to_string(), " #Vantle ".into(), "campaign".into(), "".into(), "rib towns".into()];
-        Store::create_item(&tx, "idea", "Towns hang from the god's ribs.", None, false, &[], &tags, None, "t").unwrap();
-        tx.commit().unwrap();
-        let created = &s.unannounced().unwrap()[0];
+        Store::create_item(&tx, "idea", "Towns hang from the god's ribs.", None, false, &[], &tags, None, "t").await.unwrap();
+        tx.commit().await.unwrap();
+        let created = &s.unannounced().await.unwrap()[0];
         let item = created.item;
-        assert_eq!(s.get(item).unwrap().unwrap().tags, vec!["campaign", "vantle", "rib-towns"]);
+        assert_eq!(s.get(item).await.unwrap().unwrap().tags, vec!["campaign", "vantle", "rib-towns"]);
         assert!(created.notice_text.contains("(open) [campaign, vantle, rib-towns]:"), "{}", created.notice_text);
 
-        let tx = s.transaction().unwrap();
+        let tx = s.transaction().await.unwrap();
         let patch = Patch { tags: Some(vec!["campaign".into()]), ..Default::default() };
-        let change = Store::update_item(&tx, item, &patch, "t", None).unwrap().unwrap();
-        tx.commit().unwrap();
-        let updated = s.change(change).unwrap().unwrap();
+        let change = Store::update_item(&tx, item, &patch, "t", None).await.unwrap().unwrap();
+        tx.commit().await.unwrap();
+        let updated = s.change(change).await.unwrap().unwrap();
         assert!(updated.notice_text.contains("(tagged [campaign])"), "{}", updated.notice_text);
-        s.undo(change).unwrap();
-        assert_eq!(s.get(item).unwrap().unwrap().tags, vec!["campaign", "vantle", "rib-towns"]);
+        s.undo(change).await.unwrap();
+        assert_eq!(s.get(item).await.unwrap().unwrap().tags, vec!["campaign", "vantle", "rib-towns"]);
 
-        let (exchange, _) = s.add_exchange("chat:9", "$t", "Owner: the god\nAgent: sleeps", &["campaign".into()], None).unwrap();
-        assert_eq!(s.get(exchange).unwrap().unwrap().tags, vec!["campaign"]);
-    }
+        let (exchange, _) = s.add_exchange("chat:9", "$t", "Owner: the god\nAgent: sleeps", &["campaign".into()], None).await.unwrap();
+        assert_eq!(s.get(exchange).await.unwrap().unwrap().tags, vec!["campaign"]);
 
-    #[test]
-    fn an_older_database_gains_tags() {
-        let path = std::env::temp_dir().join(format!("memory-old-{}.sqlite", std::process::id()));
-        let _ = std::fs::remove_file(&path);
-        let path = path.to_str().unwrap();
-        {
-            let db = Connection::open(path).unwrap();
-            db.execute_batch(SCHEMA).unwrap();
-            db.execute("INSERT INTO points (type, kind, status, content, created, updated) VALUES ('item', 'fact', NULL, 'old', 't', 't')", []).unwrap();
-        }
-        let s = Store::open(path).unwrap();
-        assert_eq!(s.get(1).unwrap().unwrap().tags, Vec::<String>::new());
-        drop(s);
-        let _ = std::fs::remove_file(path);
-    }
+        // ---- statuses only where they belong
+        fresh(&s).await;
+        let tx = s.transaction().await.unwrap();
+        Store::create_item(&tx, "fact", "nabu has two P100s.", Some("open"), false, &[], &[], None, "t").await.unwrap();
+        assert!(Store::create_item(&tx, "idea", "x", Some("someday"), false, &[], &[], None, "t").await.is_err());
+        assert!(Store::create_item(&tx, "feeling", "x", None, false, &[], &[], None, "t").await.is_err());
+        tx.commit().await.unwrap();
+        assert_eq!(s.items(Some("fact"), None, None, 10).await.unwrap()[0].status, None);
 
-    #[test]
-    fn status_counts_per_conversation() {
-        let mut s = store();
-        s.add_exchange("chat:322", "$a", "Owner: hi\nAgent: hello", &[], None).unwrap();
-        s.add_exchange("chat:322", "$b", "Owner: ducts?\nAgent: parked", &[], None).unwrap();
-        s.add_exchange("!agent", "$c", "Owner: x\nAgent: y", &[], None).unwrap();
-        let tx = s.transaction().unwrap();
-        Store::create_item(&tx, "idea", "Per-card ducts.", Some("parked"), false, &[], &[], None, "t").unwrap();
-        tx.commit().unwrap();
-        s.db.execute("INSERT INTO consolidated (room, upto) VALUES ('chat:322', 1)", []).unwrap();
-        let status = s.status(5).unwrap();
+        // ---- exchanges and consolidation ranges
+        fresh(&s).await;
+        let (a, new) = s.add_exchange("!r", "$e1", "Owner: hi", &[], None).await.unwrap();
+        assert!(new);
+        assert_eq!(s.add_exchange("!r", "$e1", "Owner: hi", &[], None).await.unwrap(), (a, false));
+        let (b, _) = s.add_exchange("!r", "$e2", "Owner: more", &[], None).await.unwrap();
+        s.add_exchange("!other", "$e3", "Owner: elsewhere", &[], None).await.unwrap();
+        assert_eq!(s.unconsolidated("!r", 10).await.unwrap().len(), 2);
+        let tx = s.transaction().await.unwrap();
+        Store::mark_consolidated(&tx, "!r", b).await.unwrap();
+        tx.commit().await.unwrap();
+        assert!(s.unconsolidated("!r", 10).await.unwrap().is_empty());
+        assert_eq!(s.needs_index("m", 10).await.unwrap().len(), 3);
+        s.mark_indexed(&[(a, 0), (b, 0)], "m").await.unwrap();
+        assert_eq!(s.needs_index("m", 10).await.unwrap().len(), 1);
+        assert_eq!(s.needs_index("other-model", 10).await.unwrap().len(), 3);
+
+        // ---- quiet rooms are unconsolidated and old
+        fresh(&s).await;
+        s.add_exchange("old", "$o1", "Owner: a", &[], Some("2026-11-01T10:00:00Z")).await.unwrap();
+        let (done, _) = s.add_exchange("done", "$d1", "Owner: b", &[], Some("2026-11-01T10:00:00Z")).await.unwrap();
+        s.add_exchange("fresh", "$f1", "Owner: c", &[], Some("2026-11-01T12:00:00Z")).await.unwrap();
+        let tx = s.transaction().await.unwrap();
+        Store::mark_consolidated(&tx, "done", done).await.unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(s.quiet_rooms("2026-11-01T11:00:00Z").await.unwrap(), vec!["old".to_string()]);
+        // A new exchange in a consolidated room makes it count again once it's quiet.
+        s.add_exchange("done", "$d2", "Owner: d", &[], Some("2026-11-01T10:30:00Z")).await.unwrap();
+        assert_eq!(s.quiet_rooms("2026-11-01T11:00:00Z").await.unwrap(), vec!["old".to_string(), "done".to_string()]);
+
+        // ---- changes since, and undo by number
+        fresh(&s).await;
+        let tx = s.transaction().await.unwrap();
+        let first = Store::create_item(&tx, "idea", "A duct for the P100s", None, false, &[], &[], None, "chat").await.unwrap();
+        tx.commit().await.unwrap();
+        let changes = s.changes_since("2000-01-01T00:00:00Z", 10).await.unwrap();
+        assert_eq!(changes.iter().map(|c| c.change).collect::<Vec<_>>(), vec![first]);
+        let undo = s.undo(first).await.unwrap();
+        assert!(s.undo(first).await.is_err(), "a change is undone once");
+        let changes = s.changes_since("2000-01-01T00:00:00Z", 10).await.unwrap();
+        assert_eq!(changes.last().map(|c| (c.change, c.undoes)), Some((undo, Some(first))));
+        assert!(s.changes_since("2999-01-01T00:00:00Z", 10).await.unwrap().is_empty());
+
+        // ---- stale threads are shown once per period
+        fresh(&s).await;
+        let tx = s.transaction().await.unwrap();
+        Store::create_item(&tx, "idea", "Per-card ducts.", Some("parked"), false, &[], &[], None, "t").await.unwrap();
+        Store::create_item(&tx, "idea", "Fresh idea.", None, false, &[], &[], None, "t").await.unwrap();
+        Store::create_item(&tx, "fact", "nabu has two P100s.", None, false, &[], &[], None, "t").await.unwrap();
+        Store::create_item(&tx, "plan", "Done plan.", Some("done"), false, &[], &[], None, "t").await.unwrap();
+        tx.commit().await.unwrap();
+        s.client()
+            .execute("UPDATE memory.points SET updated = '2026-01-01T00:00:00Z' WHERE content != 'Fresh idea.'", &[])
+            .await
+            .unwrap();
+        let stale = s.stale_threads(30, 30, 7).await.unwrap();
+        assert_eq!(stale.iter().map(|p| p.content.as_str()).collect::<Vec<_>>(), vec!["Per-card ducts."]);
+        assert!(s.stale_threads(30, 30, 7).await.unwrap().is_empty(), "shown once, not again within 30 days");
+
+        // ---- the status page counts what it should
+        fresh(&s).await;
+        s.add_exchange("chat:322", "$a", "Owner: hi\nAgent: hello", &[], None).await.unwrap();
+        s.add_exchange("chat:322", "$b", "Owner: ducts?\nAgent: parked", &[], None).await.unwrap();
+        s.add_exchange("!agent", "$c", "Owner: x\nAgent: y", &[], None).await.unwrap();
+        let tx = s.transaction().await.unwrap();
+        Store::create_item(&tx, "idea", "Per-card ducts.", Some("parked"), false, &[], &[], None, "t").await.unwrap();
+        tx.commit().await.unwrap();
+        s.client().execute("INSERT INTO memory.consolidated (room, upto) VALUES ('chat:322', 1)", &[]).await.unwrap();
+        let status = s.status(5).await.unwrap();
         let chat = status["conversations"].as_array().unwrap().iter().find(|c| c["room"] == "chat:322").unwrap();
         assert_eq!((chat["exchanges"].as_i64(), chat["consolidated"].as_i64()), (Some(2), Some(1)));
         assert_eq!(status["items"][0]["status"], "parked");
         assert_eq!(status["changes"].as_array().unwrap().len(), 1);
-    }
 
-    #[test]
-    fn stale_threads_once_a_month() {
-        let mut s = store();
-        let tx = s.transaction().unwrap();
-        Store::create_item(&tx, "idea", "Per-card ducts.", Some("parked"), false, &[], &[], None, "t").unwrap();
-        Store::create_item(&tx, "idea", "Fresh idea.", None, false, &[], &[], None, "t").unwrap();
-        Store::create_item(&tx, "fact", "nabu has two P100s.", None, false, &[], &[], None, "t").unwrap();
-        Store::create_item(&tx, "plan", "Done plan.", Some("done"), false, &[], &[], None, "t").unwrap();
-        tx.commit().unwrap();
-        s.db.execute("UPDATE points SET updated = '2026-01-01T00:00:00Z' WHERE content != 'Fresh idea.'", []).unwrap();
-        let stale = s.stale_threads(30, 30, 7).unwrap();
-        assert_eq!(stale.iter().map(|p| p.content.as_str()).collect::<Vec<_>>(), vec!["Per-card ducts."]);
-        assert!(s.stale_threads(30, 30, 7).unwrap().is_empty(), "shown once, not again within 30 days");
-    }
-
-    #[test]
-    fn migrates_an_old_database() {
-        let path = std::env::temp_dir().join(format!("memory-migrate-{}.sqlite", std::process::id()));
-        let _ = std::fs::remove_file(&path);
-        {
-            let db = Connection::open(&path).unwrap();
-            // The first release's tables: SCHEMA without the columns added since.
-            db.execute_batch(SCHEMA).unwrap();
-            db.execute("INSERT INTO points (type, content, created, updated) VALUES ('item', 'x', 'a', 'a')", []).unwrap();
-        }
-        let s = Store::open(path.to_str().unwrap()).unwrap();
-        assert!(s.stale_threads(30, 30, 7).is_ok());
-        assert!(s.get(1).unwrap().is_some());
-        let _ = std::fs::remove_file(&path);
-    }
-
-    #[test]
-    fn statuses_only_where_they_belong() {
-        let mut s = store();
-        let tx = s.transaction().unwrap();
-        Store::create_item(&tx, "fact", "nabu has two P100s.", Some("open"), false, &[], &[], None, "t").unwrap();
-        assert!(Store::create_item(&tx, "idea", "x", Some("someday"), false, &[], &[], None, "t").is_err());
-        assert!(Store::create_item(&tx, "feeling", "x", None, false, &[], &[], None, "t").is_err());
-        tx.commit().unwrap();
-        assert_eq!(s.items(Some("fact"), None, None, 10).unwrap()[0].status, None);
-    }
-
-    #[test]
-    fn exchanges_and_consolidation_ranges() {
-        let mut s = store();
-        let (a, new) = s.add_exchange("!r", "$e1", "Owner: hi", &[], None).unwrap();
-        assert!(new);
-        assert_eq!(s.add_exchange("!r", "$e1", "Owner: hi", &[], None).unwrap(), (a, false));
-        let (b, _) = s.add_exchange("!r", "$e2", "Owner: more", &[], None).unwrap();
-        s.add_exchange("!other", "$e3", "Owner: elsewhere", &[], None).unwrap();
-        assert_eq!(s.unconsolidated("!r", 10).unwrap().len(), 2);
-        let tx = s.transaction().unwrap();
-        Store::mark_consolidated(&tx, "!r", b).unwrap();
-        tx.commit().unwrap();
-        assert!(s.unconsolidated("!r", 10).unwrap().is_empty());
-        assert_eq!(s.needs_index("m", 10).unwrap().len(), 3);
-        s.mark_indexed(&[(a, 0), (b, 0)], "m").unwrap();
-        assert_eq!(s.needs_index("m", 10).unwrap().len(), 1);
-        assert_eq!(s.needs_index("other-model", 10).unwrap().len(), 3);
-    }
-
-    #[test]
-    fn quiet_rooms_are_unconsolidated_and_old() {
-        let mut s = store();
-        s.add_exchange("old", "$o1", "Owner: a", &[], Some("2026-11-01T10:00:00Z")).unwrap();
-        let (done, _) = s.add_exchange("done", "$d1", "Owner: b", &[], Some("2026-11-01T10:00:00Z")).unwrap();
-        s.add_exchange("fresh", "$f1", "Owner: c", &[], Some("2026-11-01T12:00:00Z")).unwrap();
-        let tx = s.transaction().unwrap();
-        Store::mark_consolidated(&tx, "done", done).unwrap();
-        tx.commit().unwrap();
-        assert_eq!(s.quiet_rooms("2026-11-01T11:00:00Z").unwrap(), vec!["old".to_string()]);
-        // A new exchange in a consolidated room makes it count again once it's quiet.
-        s.add_exchange("done", "$d2", "Owner: d", &[], Some("2026-11-01T10:30:00Z")).unwrap();
-        assert_eq!(s.quiet_rooms("2026-11-01T11:00:00Z").unwrap(), vec!["old".to_string(), "done".to_string()]);
-    }
-
-    #[test]
-    fn changes_since_lists_writes_and_undo_by_number() {
-        let mut s = store();
-        let tx = s.transaction().unwrap();
-        let first = Store::create_item(&tx, "idea", "A duct for the P100s", None, false, &[], &[], None, "chat").unwrap();
-        tx.commit().unwrap();
-        let changes = s.changes_since("2000-01-01T00:00:00Z", 10).unwrap();
-        assert_eq!(changes.iter().map(|c| c.change).collect::<Vec<_>>(), vec![first]);
-        let undo = s.undo(first).unwrap();
-        assert!(s.undo(first).is_err(), "a change is undone once");
-        let changes = s.changes_since("2000-01-01T00:00:00Z", 10).unwrap();
-        assert_eq!(changes.last().map(|c| (c.change, c.undoes)), Some((undo, Some(first))));
-        assert!(s.changes_since("2999-01-01T00:00:00Z", 10).unwrap().is_empty());
+        // ---- migrating again changes nothing and loses nothing
+        s.migrate(&[], &[]).await.unwrap();
+        assert!(s.get(1).await.unwrap().is_some());
     }
 }

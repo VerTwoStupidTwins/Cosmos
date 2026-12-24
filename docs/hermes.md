@@ -41,11 +41,11 @@ Auxiliary roles have timeouts (`modules/features/hermes.nix`): compression on ma
 
 ## Memory
 
-`modules/features/memory-store.nix` runs a Rust memory server (`modules/features/agent-tools/memory`) serving MCP over HTTP on loopback (port 8095). SQLite at `/var/lib/agent/memory.sqlite` is the truth; Qdrant (port 6333, localhost; dashboard at memory.gatica.one, mesh only, read-only key) only indexes it, so the collection can be wiped and rebuilt from the SQLite at any time. It consolidates conversations once they go quiet, and on its first start it took over the database of the Matrix agent that came before it.
+`modules/features/memory-store.nix` runs a Rust memory server (`modules/features/agent-tools/memory`) serving MCP over HTTP on loopback (port 8095). Its truth — items, topics, exchanges and every change to them — is the `homelab` knowledge database on lugh's PostgreSQL; the index derived from it (pgvector vectors beside a tsvector keyword index) sits in the same database, so anything derived can be wiped and rebuilt from the truth at any time, and inspection is plain SQL. Grafana and the owner read it with psql; notes and Hermes write through their tools. It consolidates conversations once they go quiet, and on its first start it took over the database of the Matrix agent that came before it, then moved that file's points into PostgreSQL once.
 
 Hermes' memory provider is the in-repo plugin `modules/features/hermes/memory-plugin` ("cosmos-memory"): recall for every message, every exchange stored, `memory_*` tools. `COSMOS_MEMORY_URL` points at the service, and Hermes waits for `memory.service` because conversations start with memory's core block. Hermes' built-in MEMORY.md and USER.md are off (`memory_enabled`/`user_profile_enabled` false) — memory is ours.
 
-Vault search by meaning: each vault has its own Qdrant collection, embedded and reranked by nabu's models, kept in step by a `<collection>-index` service. The notes tools search it via `memory.vaultSearchArgs`; the Qdrant key (sops) is readable by `hermes` because Hermes starts its MCP servers itself.
+Vault search by meaning: each vault's sections are indexed under a source type of their own in the same `homelab` database, embedded and reranked by nabu's models, kept in step by a `<collection>-index` service. The notes tools search them via `memory.vaultSearchArgs`. A new source — books next — is an adapter that writes rows here: no new service, no new tooling.
 
 ## Vaults and vault tools
 
@@ -145,7 +145,7 @@ Voice messages go to nabu's Whisper through Hermes' OpenAI-style transcription (
 
 ## Secrets
 
-Secrets live in sops. `secrets/common.yaml`: `hermes-desktop-token`, `tavily-api-key`, `netbird-api-token`. `secrets/lugh.yaml`: `grafana-mcp-token`, `qdrant-api-key`, `hermes-dashboard-password`, `hermes-dashboard-secret`, `hermes-oidc-secret`, `pi-hosts-ssh-key` (the hosts tool's). The Telegram bridge's are in common.yaml: `telegram-bot-token`, `telegram-allowed-users`, `pi-telegram-chat`. The two named pi were made for the Pi agent this was first built for. Name the files and keys, never values.
+Secrets live in sops. `secrets/common.yaml`: `hermes-desktop-token`, `tavily-api-key`, `netbird-api-token`. `secrets/lugh.yaml`: `grafana-mcp-token`, `hermes-dashboard-password`, `hermes-dashboard-secret`, `hermes-oidc-secret`, `pi-hosts-ssh-key` (the hosts tool's). The Telegram bridge's are in common.yaml: `telegram-bot-token`, `telegram-allowed-users`, `pi-telegram-chat`. The two named pi were made for the Pi agent this was first built for. Name the files and keys, never values.
 
 ## Deployment
 

@@ -7,7 +7,7 @@
 //!
 //! `notes watch` is the transcriber service: it turns each handwritten Excalidraw drawing into an inbox note.
 //!
-//! `notes index` keeps the vault's index for search by meaning in step with it (meaning.rs); with --qdrant, `serve`
+//! `notes index` keeps the vault's index for search by meaning in step with it (meaning.rs); with --database, `serve`
 //! searches that index too.
 
 mod inbox;
@@ -98,7 +98,7 @@ fn main() -> Result<()> {
             tokio::runtime::Runtime::new()?.block_on(serve(cli.vault, inbox, read_only, create_only, filing, index))
         }
         Command::Index { meaning } => {
-            let index = meaning::Index::new(&meaning)?.context("--qdrant is needed")?;
+            let index = meaning::Index::new(&meaning)?.context("--database is needed")?;
             meaning::watch(&Library { root: cli.vault }, &index)
         }
         Command::Watch { state, api, model, prompt, request } => {

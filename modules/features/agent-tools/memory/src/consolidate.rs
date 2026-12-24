@@ -114,7 +114,7 @@ fn describe(p: &Point) -> String {
 
 pub async fn run(app: &App, room: &str) -> Result<Value> {
     app.index_pending().await?;
-    let exchanges = app.store.lock().await.unconsolidated(room, MAX_EXCHANGES)?;
+    let exchanges = app.store.lock().await.unconsolidated(room, MAX_EXCHANGES).await?;
     let Some(last) = exchanges.last().map(|e| e.id) else {
         return Ok(json!({ "exchanges": 0, "topics": [], "changes": 0 }));
     };
@@ -131,16 +131,16 @@ pub async fn run(app: &App, room: &str) -> Result<Value> {
         .and_then(|e| chrono::DateTime::parse_from_rfc3339(&e.created).ok())
         .map(|t| (t - chrono::Duration::minutes(15)).with_timezone(&chrono::Utc).to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
         .unwrap_or_default();
-    let mut near: BTreeSet<i64> = app.store.lock().await.items_changed_since(&first, 10)?.into_iter().collect();
+    let mut near: BTreeSet<i64> = app.store.lock().await.items_changed_since(&first, 10).await?.into_iter().collect();
     for id in &ids {
-        for (item, _) in app.qdrant.near_point(*id, &items_only, 4).await? {
+        for (item, _) in app.index.near_point(*id, &items_only, 4).await? {
             near.insert(item);
         }
         if near.len() >= 15 {
             break;
         }
     }
-    let mut known_points = app.store.lock().await.get_many(&near.into_iter().collect::<Vec<_>>())?;
+    let mut known_points = app.store.lock().await.get_many(&near.into_iter().collect::<Vec<_>>()).await?;
     let known: HashSet<i64> = known_points.iter().map(|p| p.id).collect();
 
     let known_text =
@@ -160,12 +160,12 @@ pub async fn run(app: &App, room: &str) -> Result<Value> {
     for mut c in changes.drain(..) {
         if c.update.is_none() {
             let v = app.models.embed(&[item_text(&c.kind, &c.content)]).await?.remove(0);
-            if let Some((id, sim)) = app.qdrant.similar(&v, &items_only, 1).await?.first().copied() {
+            if let Some((id, sim)) = app.index.similar(&v, &items_only, 1).await?.first().copied() {
                 if sim >= DUPLICATE_SIMILARITY {
                     eprintln!("memory: dropped a new {} that repeats #{id} ({sim:.2}): {}", c.kind, c.content);
                     continue;
                 }
-                let same_kind = app.store.lock().await.get(id)?.filter(|p| p.kind.as_deref() == Some(c.kind.as_str()));
+                let same_kind = app.store.lock().await.get(id).await?.filter(|p| p.kind.as_deref() == Some(c.kind.as_str()));
                 if sim >= SIMILAR_SIMILARITY && let Some(existing) = same_kind {
                     eprintln!("memory: a new {} is close to #{id} ({sim:.2}), so it updates it", c.kind);
                     c.update = Some(id);
@@ -181,15 +181,15 @@ pub async fn run(app: &App, room: &str) -> Result<Value> {
 
     let written = {
         let mut store = app.store.lock().await;
-        let tx = store.transaction()?;
+        let tx = store.transaction().await?;
         for (summary, covered) in &topics {
-            Store::insert_topic(&tx, room, summary, covered)?;
+            Store::insert_topic(&tx, room, summary, covered).await?;
         }
         let mut written = 0;
         for c in &kept {
             match c.update {
                 None => {
-                    Store::create_item(&tx, &c.kind, &c.content, c.status.as_deref(), false, &c.links, &session_tags, Some(room), "session")?;
+                    Store::create_item(&tx, &c.kind, &c.content, c.status.as_deref(), false, &c.links, &session_tags, Some(room), "session").await?;
                     written += 1;
                 }
                 Some(id) => {
@@ -206,14 +206,14 @@ pub async fn run(app: &App, room: &str) -> Result<Value> {
                         links: Some(links),
                         tags: None,
                     };
-                    if Store::update_item(&tx, id, &patch, "session", None)?.is_some() {
+                    if Store::update_item(&tx, id, &patch, "session", None).await?.is_some() {
                         written += 1;
                     }
                 }
             }
         }
-        Store::mark_consolidated(&tx, room, last)?;
-        tx.commit()?;
+        Store::mark_consolidated(&tx, room, last).await?;
+        tx.commit().await?;
         written
     };
     if let Err(e) = app.index_pending().await {

@@ -56,11 +56,7 @@ in
           "serve"
         ]
         ++ serveArgs
-        ++ config.memory.vaultSearchArgs collection
-        ++ [
-          "--qdrant-key-file"
-          config.sops.secrets.qdrant-api-key-hermes.path
-        ];
+        ++ config.memory.vaultSearchArgs collection;
       };
 
       # Metrics, alerts and logs from every host (agent-tools/observe), read from the observability stack on lugh.
@@ -422,14 +418,6 @@ in
         # (forgejoToken, above), not a secret here.
         grafana-mcp-token = {
           sopsFile = ../../secrets/${config.networking.hostName}.yaml;
-          owner = "hermes";
-          mode = "0400";
-        };
-        # Qdrant's key again, for the wiki tool's search by meaning: Hermes starts its MCP servers itself, so they get
-        # no systemd credentials.
-        qdrant-api-key-hermes = {
-          sopsFile = ../../secrets/${config.networking.hostName}.yaml;
-          key = "qdrant-api-key";
           owner = "hermes";
           mode = "0400";
         };
