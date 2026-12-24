@@ -49,6 +49,8 @@
       };
 
       web.sites.budget = {
+        monitoredUnits = [ "actual" ];
+        listener = "actual";
         inherit port;
         healthPath = "/health";
         # Bank files and backups can be imported.
@@ -61,11 +63,6 @@
           icon = "actual-budget.png";
           description = "Budget";
         };
-      };
-
-      monitor = {
-        units = [ "actual" ];
-        ports.actual = port;
       };
     };
 }

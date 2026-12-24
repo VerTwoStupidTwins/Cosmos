@@ -35,6 +35,7 @@
       };
 
       web.sites.foundry = {
+        monitoredUnits = [ "foundryvtt" ];
         inherit port;
         shared = true;
         healthPath = "/api/status";
@@ -50,7 +51,5 @@
           description = "Tabletop games";
         };
       };
-
-      monitor.units = [ "foundryvtt" ];
     };
 }

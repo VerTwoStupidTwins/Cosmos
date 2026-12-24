@@ -28,6 +28,8 @@
       };
 
       web.sites.garage = {
+        monitoredUnits = [ "lubelogger" ];
+        listener = "lubelogger";
         inherit port;
         sso = true;
         # A static file: it answers once LubeLogger serves, and skips the sign-in without showing anything.
@@ -46,11 +48,6 @@
             url = "http://127.0.0.1:${toString port}";
           };
         };
-      };
-
-      monitor = {
-        units = [ "lubelogger" ];
-        ports.lubelogger = port;
       };
     };
 }

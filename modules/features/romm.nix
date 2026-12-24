@@ -53,6 +53,12 @@
       # The nixpkgs module makes the nginx site itself (frontend, API, downloads through X-Accel-Redirect); this adds
       # the certificate, the NetBird-only access, the start-page card and the probe.
       web.sites.roms = {
+        monitoredUnits = [
+          "romm"
+          "romm-worker"
+          "romm-scheduler"
+          "romm-watcher"
+        ];
         selfServed = true;
         healthPath = "/api/heartbeat";
         homepage = {
@@ -63,14 +69,7 @@
         };
       };
 
-      monitor = {
-        units = [
-          "romm"
-          "romm-worker"
-          "romm-scheduler"
-          "romm-watcher"
-        ];
-        ports.romm = port;
-      };
+      # The application module owns nginx, so the web site has no local proxy port.
+      monitor.ports.romm = port;
     };
 }

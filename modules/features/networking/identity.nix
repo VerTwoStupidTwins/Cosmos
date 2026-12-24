@@ -38,6 +38,8 @@
       };
 
       web.sites.id = {
+        monitoredUnits = [ "pocket-id" ];
+        listener = "pocket-id";
         inherit port;
         healthPath = "/healthz";
         homepage = {
@@ -83,19 +85,10 @@
       };
 
       web.sites.auth = {
+        monitoredUnits = [ "oauth2-proxy" ];
+        listener = "oauth2-proxy";
         port = authPort;
         healthPath = "/ping";
-      };
-
-      monitor = {
-        units = [
-          "pocket-id"
-          "oauth2-proxy"
-        ];
-        ports = {
-          pocket-id = port;
-          oauth2-proxy = authPort;
-        };
       };
     };
 }

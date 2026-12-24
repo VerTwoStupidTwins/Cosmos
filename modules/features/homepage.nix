@@ -36,12 +36,12 @@ in
       };
 
       sites = lib.filterAttrs (_: site: site.homepage != null) config.web.sites;
-      hrefOf = name: site: "https://${name}.gatica.one${site.homepage.path}";
+      hrefOf = site: site.url + site.homepage.path;
       card = name: site: {
         ${site.homepage.name} = {
-          href = hrefOf name site;
+          href = hrefOf site;
           inherit (site.homepage) icon description;
-          siteMonitor = "https://${name}.gatica.one${site.healthPath}";
+          siteMonitor = site.healthUrl;
         }
         # A tagged card gets an id, for the short name and pill drawn over it (homepage.css, tagCSS below).
         // lib.optionalAttrs (site.homepage.tag != null) { id = "tag-${name}"; }
@@ -319,7 +319,7 @@ in
         ${sites.${name}.homepage.name} = [
           {
             inherit (sites.${name}.homepage) icon;
-            href = hrefOf name sites.${name};
+            href = hrefOf sites.${name};
           }
         ];
       };
@@ -630,7 +630,7 @@ in
                     ${homepage.name} = [
                       {
                         inherit (homepage) icon description;
-                        href = hrefOf name sites.${name};
+                        href = hrefOf sites.${name};
                       }
                     ];
                   }
@@ -812,6 +812,8 @@ in
       };
 
       web.sites.home = {
+        monitoredUnits = [ "homepage-dashboard" ];
+        listener = "homepage";
         inherit port;
         healthPath = "/api/healthcheck";
         sso = true;
@@ -858,11 +860,6 @@ in
         name = "Homepage";
         info = "home.gatica.one";
         details.role.text = "The start page: every site, the hosts and DNS at a glance.";
-      };
-
-      monitor = {
-        units = [ "homepage-dashboard" ];
-        ports.homepage = port;
       };
     };
 }

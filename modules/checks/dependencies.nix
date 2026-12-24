@@ -3,7 +3,7 @@
 { config, lib, ... }:
 let
   describe =
-    _: system:
+    host: system:
     let
       c = system.config;
       oci = c.virtualisation.oci-containers;
@@ -11,17 +11,7 @@ let
     {
       postgresTarget = c.systemd.targets.postgresql.enable or false;
       mounts = lib.mapAttrs (_: fs: lib.elem "nofail" fs.options) c.fileSystems;
-      services = lib.mapAttrs (_: unit: {
-        inherit (unit)
-          enable
-          requires
-          after
-          before
-          wants
-          bindsTo
-          ;
-        paths = unit.unitConfig.RequiresMountsFor or [ ];
-      }) c.systemd.services;
+      services = config.cosmos.serviceRegistry.${host}.units;
       containers = lib.mapAttrs' (
         name: container:
         lib.nameValuePair (container.serviceName or "${oci.backend}-${name}") (

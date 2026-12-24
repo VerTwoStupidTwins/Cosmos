@@ -236,9 +236,7 @@ in
           }
           # Every site behind the web gateway, at its health path: a site that stops answering, or whose
           # certificate is about to run out, raises an alert without being listed here.
-          (probe "http_2xx" (
-            lib.mapAttrsToList (name: site: "https://${name}.gatica.one${site.healthPath}") config.web.sites
-          ))
+          (probe "http_2xx" (lib.mapAttrsToList (_: site: site.healthUrl) config.web.sites))
           (probe "icmp" (map (h: "${h}.netbird.cloud") servers))
           (probe "dns_gatica" config.observability.dnsProbeTargets)
         ];
@@ -303,6 +301,8 @@ in
       };
 
       web.sites.grafana = {
+        monitoredUnits = [ "grafana" ];
+        listener = "grafana";
         healthPath = "/api/health";
         port = ports.grafana;
         websockets = true;
@@ -316,6 +316,8 @@ in
 
       # Their own pages, for queries and for silencing alerts from tenjin; neither has a sign-in of its own.
       web.sites.prometheus = {
+        monitoredUnits = [ "prometheus" ];
+        listener = "prometheus";
         port = ports.prometheus;
         healthPath = "/-/healthy";
         sso = true;
@@ -327,6 +329,8 @@ in
         };
       };
       web.sites.alertmanager = {
+        monitoredUnits = [ "alertmanager" ];
+        listener = "alertmanager";
         port = ports.alertmanager;
         healthPath = "/-/healthy";
         sso = true;
@@ -340,20 +344,14 @@ in
 
       monitor = {
         units = [
-          "prometheus"
-          "alertmanager"
           "alertmanager-ntfy"
           "prometheus-blackbox-exporter"
           "loki"
-          "grafana"
           "tempo"
         ];
         ports = {
           inherit (ports)
-            prometheus
-            alertmanager
             loki
-            grafana
             tempo
             ;
           alertmanager-ntfy = ports.alertmanagerNtfy;

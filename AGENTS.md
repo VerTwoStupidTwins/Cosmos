@@ -46,6 +46,8 @@ carries sops and installs the Git hooks.
 - A full build of a host: `rebuild-<host> build` on a desktop (every host but the desktop itself builds on lugh), or
   `nix build --no-link .#nixosConfigurations.<host>.config.system.build.toplevel` anywhere else. For a pull request,
   CI does this for every host.
+- Declare local web monitoring in `web.sites.<name>.monitoredUnits` and `listener` (see README.md). Keep
+  standalone and remote backend checks on the host running them. Use `cosmos.serviceRegistry` in flake reports.
 - Register active Rust tools in `modules/features/agent-tools/packages.nix`. Take `agentTools` in the outer flake
   module and use `(agentTools pkgs).memory` (for example) inside the host module. Build one with
   `nix build --no-link .#agent-memory` or all with `nix build --no-link .#checks.x86_64-linux.agent-tools`.

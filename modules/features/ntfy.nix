@@ -37,6 +37,8 @@
       };
 
       web.sites.ntfy = {
+        monitoredUnits = [ "ntfy-sh" ];
+        listener = "ntfy";
         healthPath = "/v1/health";
         inherit port;
         websockets = true;
@@ -46,11 +48,6 @@
           icon = "ntfy.png";
           description = "Alerts to the phone";
         };
-      };
-
-      monitor = {
-        units = [ "ntfy-sh" ];
-        ports.ntfy = port;
       };
     };
 }

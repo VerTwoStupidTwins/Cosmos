@@ -12,14 +12,17 @@ let
     in
     "| ${name} | ${host.description} | ${host.monitoring} | ${yesNo host.station} | ${yesNo host.nvidia} | ${yesNo (backups ? nisaba)} |"
   );
-  sites = rows nixosConfigurations (
-    host: system:
-    rows (system.config.web.sites or { }) (
-      name: site:
+  sites = rows config.cosmos.serviceRegistry (
+    host: registry:
+    rows registry.sites (
+      _: site:
       let
-        title = if site.homepage == null then name else site.homepage.name;
+        backend =
+          (if site.backendHost == null then "unknown" else site.backendHost)
+          + lib.optionalString (site.backendPort != null) ":${toString site.backendPort}";
+        units = lib.concatStringsSep ", " site.monitoredUnits;
       in
-      "| [${title}](https://${name}.gatica.one) | ${host} | `${site.healthPath}` |"
+      "| [${site.title}](${site.url}) | ${host} | ${backend} | ${units} | `${site.healthPath}` |"
     )
   );
 in
@@ -37,8 +40,8 @@ in
       directory = pkgs.writeText "service-directory.md" ''
         # Web services
 
-        | Site | Proxy host | Health path |
-        | --- | --- | --- |
+        | Site | Proxy host | Backend | Monitored local units | Health path |
+        | --- | --- | --- | --- | --- |
         ${lib.concatStringsSep "\n" (lib.filter (s: s != "") (lib.splitString "\n" sites))}
       '';
     in

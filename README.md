@@ -76,6 +76,33 @@ continuous monitoring, `intermittent` to skip downtime alerts and ping probes, o
 Keep the `nixos.observed` import, exporter settings, station access and explicit NetBird grants in sync.
 CI checks these relationships and builds both reports.
 
+## Service registry
+
+Run `nix build .#service-registry --out-link result-registry` for a JSON snapshot of the current worktree.
+Read `hosts.lugh.sites` for web routes, `hosts.lugh.units` for monitored systemd services and dependencies,
+and `hosts.lugh.listeners` for expected TCP listeners. This describes declarations. Use the host monitor to
+check live status. The version 1 export omits unit commands, environments, widgets and raw upstream URLs.
+
+Declare a web route once in the feature that owns it. For a local application the site can opt into
+monitoring its unit and checking its existing proxy port.
+
+```nix
+web.sites.inventory = {
+  inherit port;
+  monitoredUnits = [ "homebox" ];
+  listener = "homebox";
+  healthPath = "/api/v1/status";
+};
+```
+
+The unit names and listener label can differ from the site name. Keep remote backend checks on the
+backend host. Keep standalone ports and non-web units under `monitor`. Homepage and Prometheus use the
+same generated health URL. CI validates site URLs, backend hosts, local units and listener mappings.
+
+The flake reads `cosmos.serviceRegistry.<host>` for documentation, network, dependency and backup checks.
+The JSON field `backupScheduled` describes the host job. Consult backup coverage for individual state paths.
+Backup selection, firewall rules and NetBird grants remain explicit.
+
 ## Secrets coverage
 
 Run `nix build .#secrets-coverage --out-link result-secrets` and read `result-secrets` for host counts

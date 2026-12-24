@@ -83,6 +83,8 @@
       };
 
       web.sites.grammar = {
+        monitoredUnits = [ "languagetool" ];
+        listener = "languagetool";
         inherit port;
         healthPath = "/v2/languages";
         # It has no page of its own, so the card is mostly its up/down dot; it links to the language list.
@@ -93,11 +95,6 @@
           description = "Grammar checking for Obsidian and the browser";
           path = "/v2/languages";
         };
-      };
-
-      monitor = {
-        units = [ "languagetool" ];
-        ports.languagetool = port;
       };
     };
 }

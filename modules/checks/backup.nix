@@ -3,21 +3,18 @@
 { config, lib, ... }:
 let
   describe =
-    _: system:
+    host: system:
     let
       c = system.config;
       job = c.services.restic.backups.nisaba or null;
       pg = c.services.postgresqlBackup;
-      units = lib.filterAttrs (_: u: u.enable && u.serviceConfig ? StateDirectory) c.systemd.services;
+      registry = config.cosmos.serviceRegistry.${host};
     in
     {
       paths = c.backup.paths or [ ];
       exclude = if job == null then [ ] else job.exclude;
-      scheduled = job != null && (job.timerConfig.OnCalendar or null) != null;
-      services = lib.mapAttrs (_: u: {
-        state = u.serviceConfig.StateDirectory;
-        dynamic = u.serviceConfig.DynamicUser or false;
-      }) units;
+      scheduled = registry.backupScheduled;
+      services = registry.state;
       volumes = lib.mapAttrs (
         _: container: lib.filter (v: !(lib.hasSuffix ":ro" v)) container.volumes
       ) c.virtualisation.oci-containers.containers;

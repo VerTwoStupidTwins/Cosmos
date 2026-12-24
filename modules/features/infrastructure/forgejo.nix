@@ -249,6 +249,10 @@
       };
 
       web.sites.git = {
+        monitoredUnits = [
+          "forgejo"
+          "forgejo-runner-lugh"
+        ];
         inherit port;
         healthPath = "/api/healthz";
         homepage = {
@@ -261,10 +265,5 @@
           client_max_body_size 512M;
         '';
       };
-
-      monitor.units = [
-        "forgejo"
-        "forgejo-runner-lugh"
-      ];
     };
 }

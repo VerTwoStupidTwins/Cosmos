@@ -37,6 +37,8 @@ in
       };
 
       web.sites.cache = {
+        monitoredUnits = [ "atticd" ];
+        listener = "attic";
         inherit port;
         homepage = {
           name = "Binary cache";
@@ -58,11 +60,6 @@ in
           proxy_request_buffering off;
           proxy_read_timeout 600s;
         '';
-      };
-
-      monitor = {
-        units = [ "atticd" ];
-        ports.attic = port;
       };
     };
 

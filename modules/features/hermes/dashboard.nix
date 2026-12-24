@@ -28,6 +28,10 @@ in
     # The dashboard, through nginx with the wildcard certificate. Nothing signs in in front of it: the desktop and
     # phone apps bring their own credentials, and the dashboard asks everyone else to sign in.
     web.sites.${site} = {
+      monitoredUnits = [
+        "hermes-agent"
+        "hermes-backend"
+      ];
       inherit port;
       healthPath = "/api/health";
       websockets = true;
@@ -50,11 +54,6 @@ in
       info = "${site}.${domain}";
       details.role.text = "The homelab's agent: desktop, phone and web chats, thinking with nabu's models.";
     };
-
-    monitor.units = [
-      "hermes-agent"
-      "hermes-backend"
-    ];
   };
 
   # Hermes Desktop on a workstation, connected to lugh's backend.

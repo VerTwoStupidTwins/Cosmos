@@ -12,25 +12,12 @@ let
       ;
   };
   describe =
-    _: system:
+    host: system:
     let
       c = system.config;
       fw = c.networking.firewall;
       exporters = c.services.prometheus.exporters;
-      # Extract only authority and port. Paths and query strings have no bearing on routing.
-      upstream =
-        _: site:
-        let
-          m = builtins.match "(https?)://([a-zA-Z0-9.-]+)(:([0-9]+))?(/.*)?" site.upstream;
-        in
-        if m == null then
-          null
-        else
-          {
-            scheme = builtins.elemAt m 0;
-            host = builtins.elemAt m 1;
-            port = builtins.elemAt m 3;
-          };
+      registry = config.cosmos.serviceRegistry.${host};
     in
     {
       firewall = {
@@ -41,7 +28,7 @@ let
         ]
         ++ lib.optional (fw.interfaces ? nb-wt0) (firewallPorts fw.interfaces.nb-wt0);
       };
-      listeners = c.monitor.ports;
+      inherit (registry) listeners;
       dns =
         if c.services.blocky.enable then
           {
@@ -49,9 +36,7 @@ let
           }
         else
           null;
-      sites = lib.mapAttrs upstream (
-        lib.filterAttrs (_: site: site.upstream != null) (c.web.sites or { })
-      );
+      sites = registry.upstreams;
       exporters = lib.genAttrs [ "node" "smartctl" "nvidia-gpu" ] (
         name: if exporters.${name}.enable then exporters.${name}.port else null
       );

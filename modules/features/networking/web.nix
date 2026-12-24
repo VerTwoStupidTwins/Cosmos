@@ -23,12 +23,32 @@ in
         default = { };
         type = lib.types.attrsOf (
           lib.types.submodule (
-            { config, ... }:
+            { config, name, ... }:
             {
               # Shared sites (by default those fronting the shared NAS) answer anyone NetBird lets reach lugh, the brother's
               # devices included; private ones only the owner's devices and lugh itself, and 403 to the rest.
               config.shared = lib.mkDefault (config.upstream != null);
               options = {
+                url = lib.mkOption {
+                  type = lib.types.str;
+                  readOnly = true;
+                  default = "https://${name}.${domain}";
+                };
+                healthUrl = lib.mkOption {
+                  type = lib.types.str;
+                  readOnly = true;
+                  default = config.url + config.healthPath;
+                };
+                monitoredUnits = lib.mkOption {
+                  type = lib.types.listOf lib.types.str;
+                  default = [ ];
+                  description = "Local systemd services the host monitor should watch for this site.";
+                };
+                listener = lib.mkOption {
+                  type = lib.types.nullOr lib.types.str;
+                  default = null;
+                  description = "Optional monitor label for the local TCP port. Remote upstreams are checked separately.";
+                };
                 shared = lib.mkOption {
                   type = lib.types.bool;
                   description = "Whether others on the NetBird account (the brother's devices) may use it; by default only NAS-fronted sites.";
@@ -150,6 +170,18 @@ in
       };
 
       config = {
+        # Local checks stay opt-in. A proxy must never claim its upstream's port on this host.
+        monitor.units = [ "nginx" ] ++ lib.concatMap (site: site.monitoredUnits) (lib.attrValues cfg.sites);
+        monitor.ports = lib.mkMerge (
+          [ { nginx = 443; } ]
+          ++ lib.mapAttrsToList (
+            _: site:
+            lib.optionalAttrs (site.listener != null && site.port != null) {
+              ${site.listener} = site.port;
+            }
+          ) cfg.sites
+        );
+
         sops.secrets.spaceship-api.sopsFile = ../../../secrets/${config.networking.hostName}.yaml;
 
         security.acme = {
@@ -249,11 +281,6 @@ in
         networking.hosts.${peers.${config.networking.hostName}.ip} = map (name: "${name}.${domain}") (
           builtins.attrNames cfg.sites
         );
-
-        monitor = {
-          units = [ "nginx" ];
-          ports.nginx = 443;
-        };
       };
     };
 }

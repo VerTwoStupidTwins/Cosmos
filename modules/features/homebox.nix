@@ -52,6 +52,8 @@
       };
 
       web.sites.inventory = {
+        monitoredUnits = [ "homebox" ];
+        listener = "homebox";
         inherit port;
         healthPath = "/api/v1/status";
         extraConfig = ''
@@ -63,11 +65,6 @@
           icon = "homebox.png";
           description = "What's where";
         };
-      };
-
-      monitor = {
-        units = [ "homebox" ];
-        ports.homebox = port;
       };
     };
 }

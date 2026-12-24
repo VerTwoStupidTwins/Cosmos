@@ -53,6 +53,8 @@
       };
 
       web.sites.rss = {
+        monitoredUnits = [ "miniflux" ];
+        listener = "miniflux";
         inherit port;
         healthPath = "/healthcheck";
         homepage = {
@@ -73,10 +75,5 @@
       services.homepage-dashboard.environmentFiles = [
         config.sops.templates."homepage-miniflux.env".path
       ];
-
-      monitor = {
-        units = [ "miniflux" ];
-        ports.miniflux = port;
-      };
     };
 }
