@@ -37,7 +37,7 @@ lugh serves its own coder model on its Arc B580 via llama-swap on 127.0.0.1:8080
 
 Claude runs through the owner's subscription via the `claude-subscription-directsdk` plugin (`NousResearch/hermes-official-plugins`). Hermes' plugin staging fails on the read-only Nix store, so the plugin is staged as a writable copy at activation; log in once as `sudo -u hermes -H claude auth login`, and `CLAUDE_SUBSCRIPTION_DIRECTSDK_COMMAND` points at the `claude-code` package.
 
-Auxiliary roles have timeouts (`modules/features/hermes.nix`): compression on main (900s, `no_progress_timeout` 600 — a large summary spends minutes reading its prompt with no streamed output); title generation, background review, curator and vision on helper (120s, 300s, 600s, 120s); approval on decision (30s). The helper's 96K is less than a conversation, so main compacts its own chats.
+Auxiliary roles have timeouts (`modules/features/hermes/models.nix`): compression on main (900s, `no_progress_timeout` 600 — a large summary spends minutes reading its prompt with no streamed output); title generation, background review, curator and vision on helper (120s, 300s, 600s, 120s); approval on decision (30s). The helper's 96K is less than a conversation, so main compacts its own chats.
 
 ## Memory
 
@@ -162,9 +162,19 @@ The owner deploys, not agents: each host runs a commit from main. Changes to Her
 
 ## Where things live
 
+Lugh imports `nixos.hermes` once. The feature files below contribute to that same module through import-tree.
+Keep tool permissions beside the server they protect. The code profile inherits the merged settings and
+restricts its own tools in `code-profile.nix`.
+
 | Topic | Path |
 |---|---|
-| The whole integration | `modules/features/hermes.nix` |
+| Gateway, backend, credentials and runtime packages | `modules/features/hermes.nix` |
+| Models, delegation and voice | `modules/features/hermes/models.nix` |
+| Plugins, memory provider, telemetry and plugin check | `modules/features/hermes/plugins.nix` |
+| Profile settings and activation | `modules/features/hermes/code-profile.nix` |
+| Repository clone, account and Forgejo MCP | `modules/features/hermes/forgejo.nix` |
+| Monitoring, NixOS, Grafana and Context7 MCP | `modules/features/hermes/mcp.nix` |
+| Vault sockets, permissions and tool filters | `modules/features/hermes/vaults.nix` |
 | Dashboard | `modules/features/hermes/hermes-dashboard.nix` |
 | Memory service | `modules/features/memory-store.nix`, `modules/features/agent-tools/memory` |
 | Vaults and sync | `modules/features/notes.nix` |

@@ -77,7 +77,7 @@ in
       ];
     };
 
-    # Traces: each turn of an agent as one tree of model calls, tools, approvals and subagents (Hermes, hermes.nix),
+    # Traces: each turn of an agent as one tree of model calls, tools, approvals and subagents (Hermes, hermes/plugins.nix),
     # pushed over OTLP/HTTP on loopback, and every host's Nix commands, builds and substitutions, through its Alloy. Grafana shows them (Explore → Tempo). Single binary on the local disk, kept 30
     # days; no usage reports to Grafana Labs.
     services.tempo = {

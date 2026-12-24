@@ -4,7 +4,7 @@
   # The homelab's knowledge database ("homelab" on lugh's PostgreSQL) and what fills it.
   #
   # The memory service: the Rust memory server (agent-tools/memory) serving MCP over HTTP on loopback for Hermes and
-  # its memory plugin (hermes.nix), and consolidating conversations once they go quiet. Its truth — items, topics,
+  # its memory plugin (hermes/plugins.nix), and consolidating conversations once they go quiet. Its truth — items, topics,
   # exchanges and every change to them — lives in PostgreSQL beside the index derived from it, so anything derived can
   # be wiped and rebuilt at any time. On its first start it took over the old Matrix agent's database file, and moved
   # that file's points into PostgreSQL once; Qdrant, which used to hold the vectors, is gone with the move.

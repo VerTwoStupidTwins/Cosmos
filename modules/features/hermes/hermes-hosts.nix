@@ -90,7 +90,7 @@ in
     in
     {
       # Hermes trusts both servers, so it doesn't ask again on top of the hosts tool's own approvals. The code profile
-      # has neither (hermes.nix): it changes the repository, not the hosts.
+      # has neither (code-profile.nix): it changes the repository, not the hosts.
       services.hermes-agent.mcpServers = {
         hosts = {
           command = lib.getExe pkgs.socat;

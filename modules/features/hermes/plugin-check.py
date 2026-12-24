@@ -1,4 +1,4 @@
-"""One real Hermes turn with lugh's settings and plugins, against a model that isn't there (hermes.nix builds it).
+"""One real Hermes turn with lugh's settings and plugins, against a model that isn't there (plugins.nix builds it).
 
 Hermes and its plugins are pinned apart, and several plugins reach into Hermes' internals, so an update of one can
 break every message while everything still builds: on 2026-12-21 a VCC pinned for Hermes 0.23 met Hermes 1.0. This

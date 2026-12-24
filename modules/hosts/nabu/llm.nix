@@ -86,7 +86,7 @@ in
         nixos.radiance
       ];
 
-      # Hermes on lugh thinks with these models (modules/features/hermes.nix).
+      # Hermes on lugh thinks with these models (modules/features/hermes/models.nix).
       llm.openOnMesh = true;
 
       # main: Qwen4 35B-A3B, OpenUncensored's rank-2 ablation as davetha's Radiance IQ4R-V4 container (GPTQ-fitted 4-bit

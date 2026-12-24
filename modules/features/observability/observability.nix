@@ -203,7 +203,7 @@ in
         webExternalUrl = "https://prometheus.gatica.one";
         retentionTime = "90d";
         # Also takes metrics pushed over OTLP at /api/v1/otlp/v1/metrics, on loopback only (Hermes' tokens, costs and
-        # timings, hermes.nix).
+        # timings, hermes/plugins.nix).
         extraFlags = [ "--web.enable-otlp-receiver" ];
         globalConfig.scrape_interval = "30s";
         ruleFiles = [ rules ];
