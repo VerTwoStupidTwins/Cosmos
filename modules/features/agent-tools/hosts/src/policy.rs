@@ -21,7 +21,6 @@ const NEVER_PREFIX: &[&str] = &[
     "mysql",
     "mariadb",
     "redis",
-    "qdrant",
     "nix-daemon",
     "dbus",
     "polkit",
