@@ -76,6 +76,25 @@ continuous monitoring, `intermittent` to skip downtime alerts and ping probes, o
 Keep the `nixos.observed` import, exporter settings, station access and explicit NetBird grants in sync.
 CI checks these relationships and builds both reports.
 
+## Secrets coverage
+
+Run `nix build .#secrets-coverage --out-link result-secrets` and read `result-secrets` for host counts
+and potentially unused keys. Check consumers outside the flake before removing any key. The report
+contains key names, so keep it out of public logs and Git.
+
+Run `cosmos-check` for all checks on lugh or `nix build -L --no-link .#checks.x86_64-linux.secrets-coverage`
+for this check alone. CI checks the following against the evaluated NixOS configurations.
+
+- Secret aliases resolve to keys in the host file or `common.yaml`.
+- Each flat YAML file has encrypted values, an encrypted MAC and age envelopes. Recipient sets match
+  the first matching rule in `.sops.yaml` and the named anchors for the admin and intended hosts.
+- Secrets and rendered templates use known owners and groups with modes `0400` or `0440`.
+- Enabled systemd services using `EnvironmentFile` or `LoadCredential` under `/run/secrets/` or
+  `/run/secrets-for-users/` refer to declared paths.
+
+The check reads encrypted files and declaration metadata without an admin key. It cannot verify the
+MAC, prove that recipients can decrypt, or infer access through arbitrary scripts or runtime paths.
+
 ## Backup coverage
 
 Run `nix build .#backup-coverage --out-link result-coverage` and read `result-coverage` for a Markdown report
