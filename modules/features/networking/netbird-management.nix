@@ -1,6 +1,11 @@
 # modules/features/networking/netbird-management.nix
 # Neither Hermes nor Telegram can read the credential that the approved writer uses on lugh.
-{ config, lib, ... }:
+{
+  agentTools,
+  config,
+  lib,
+  ...
+}:
 let
   declared = builtins.toJSON config.cosmos.netbird;
   tools =
@@ -8,13 +13,7 @@ let
     let
       declaration = pkgs.writeText "netbird-declared.json" declared;
       manager = "${lib.getExe pkgs.python3} -I -B ${./netbird-management/manager.py} ${declaration}";
-      server = pkgs.rustPlatform.buildRustPackage {
-        pname = "netbird";
-        version = "0.1.0";
-        src = ../agent-tools/netbird;
-        cargoLock.lockFile = ../agent-tools/netbird/Cargo.lock;
-        meta.mainProgram = "netbird";
-      };
+      server = (agentTools pkgs).netbird;
       preview = pkgs.writeShellScript "netbird-preview" ''
         case "$1" in
           validate|plan) exec ${manager} "$1" "$2" ;;

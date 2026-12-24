@@ -1,5 +1,5 @@
 # modules/features/hermes/hermes-hosts.nix
-{ config, ... }:
+{ agentTools, config, ... }:
 let
   # The hosts Hermes may reach: the ones NetBird's CosmosAgentSSH policy opens to lugh (netbird-policies.nix).
   hostNames = config.cosmos.netbird.groups.CosmosWatched.members;
@@ -31,18 +31,7 @@ in
       psql = "${config.services.postgresql.package}/bin/psql";
       hostsSocket = "/run/hermes-hosts/hosts.sock";
 
-      tool =
-        name:
-        pkgs.rustPlatform.buildRustPackage {
-          pname = name;
-          version = "0.1.0";
-          src = ../agent-tools/${name};
-          cargoLock.lockFile = ../agent-tools/${name}/Cargo.lock;
-          meta.mainProgram = name;
-        };
-      incidents = tool "incidents";
-      hosts = tool "hosts";
-      telegram = tool "telegram";
+      inherit (agentTools pkgs) incidents hosts telegram;
 
       hostsArgs = [
         (lib.getExe hosts)

@@ -1,4 +1,5 @@
 # modules/features/notes.nix
+{ agentTools, ... }:
 {
   # The owner's Obsidian vault on lugh, kept in step with every other device by Obsidian Sync: Obsidian's own headless
   # client (ob) runs as the notes user and syncs /var/lib/notes/vault continuously. The agent works on the notes there
@@ -48,13 +49,7 @@
       };
 
       # The agent's note tools and the transcriber, one program; its tests run with the build.
-      notesTool = pkgs.rustPlatform.buildRustPackage {
-        pname = "notes";
-        version = "0.1.0";
-        src = ./agent-tools/notes;
-        cargoLock.lockFile = ./agent-tools/notes/Cargo.lock;
-        meta.mainProgram = "notes";
-      };
+      notesTool = (agentTools pkgs).notes;
 
       sandbox = {
         ProtectSystem = "strict";

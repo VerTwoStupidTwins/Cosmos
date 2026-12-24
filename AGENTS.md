@@ -43,6 +43,9 @@ carries sops and installs the Git hooks.
 - A full build of a host: `rebuild-<host> build` on a desktop (every host but the desktop itself builds on lugh), or
   `nix build --no-link .#nixosConfigurations.<host>.config.system.build.toplevel` anywhere else. For a pull request,
   CI does this for every host.
+- Register active Rust tools in `modules/features/agent-tools/packages.nix`. Take `agentTools` in the outer flake
+  module and use `(agentTools pkgs).memory` (for example) inside the host module. Build one with
+  `nix build --no-link .#agent-memory` or all with `nix build --no-link .#checks.x86_64-linux.agent-tools`.
 - Rust tools: `cargo check` and `cargo test` in the tool's folder (`nix shell nixpkgs#cargo nixpkgs#rustc` if they're
   not on PATH), then the host evaluation, since Nix builds them from `Cargo.lock`.
 - A change to a shared module (`base`, `desktop`, `server`, …) affects several hosts: evaluate each of them.

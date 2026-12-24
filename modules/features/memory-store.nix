@@ -1,4 +1,5 @@
 # modules/features/memory-store.nix
+{ agentTools, ... }:
 {
   # The homelab's knowledge database ("homelab" on lugh's PostgreSQL) and what fills it.
   #
@@ -27,15 +28,7 @@
       stateDir = "/var/lib/memory";
       agentDatabase = "/var/lib/agent/memory.sqlite";
 
-      memory = pkgs.rustPlatform.buildRustPackage {
-        pname = "memory";
-        version = "0.1.0";
-        src = ./agent-tools/memory;
-        cargoLock.lockFile = ./agent-tools/memory/Cargo.lock;
-        # Under Nix, libsqlite3-sys links the system SQLite rather than its bundled copy.
-        buildInputs = [ pkgs.sqlite ];
-        meta.mainProgram = "memory";
-      };
+      inherit (agentTools pkgs) memory;
 
       # Each vault by its collection's name, where the notes vaults are (notes.nix).
       indexedVaults = lib.optionalAttrs (config ? notes) (

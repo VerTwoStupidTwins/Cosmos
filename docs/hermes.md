@@ -83,6 +83,15 @@ Hermes names each tool `mcp__<server>__<tool>`. The in-repo Rust tools (`modules
 
 From nixpkgs: `mcp-nixos` (NixOS packages and options), `mcp-grafana` (`--disable-write --disable-admin`, `GRAFANA_URL=https://grafana.gatica.one`, service-account token from sops `secrets/lugh.yaml`), `forgejo-mcp` (git.gatica.one as Hermes' own account), `context7-mcp` (current library docs — an Upstash service, so what's looked up leaves the house). Plus the vault tools over sockets (above).
 
+## Building the Rust tools
+
+Build one tool with `nix build .#agent-memory` and find its executable at `result/bin/memory`.
+Replace `memory` with any active tool directory name. The flake prefix keeps package names distinct
+while installed commands keep their original names.
+
+Run `nix build --no-link .#checks.x86_64-linux.agent-tools` for the full set. Each Rust build runs
+its Cargo tests. Cached packages reuse the tested build. CI picks up this check automatically.
+
 The `web` agent-tool (`modules/features/agent-tools/web`) is kept as source but nothing builds or registers it; Hermes' web search is the built-in backend, set to tavily (`web.backend = "tavily"`, `TAVILY_API_KEY` from sops).
 
 ## Hosts and incidents

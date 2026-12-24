@@ -1,5 +1,10 @@
 # modules/features/hermes.nix
-{ config, inputs, ... }:
+{
+  agentTools,
+  config,
+  inputs,
+  ...
+}:
 let
   domain = "gatica.one";
   publicUrl = config.cosmos.hermesUrl;
@@ -60,23 +65,11 @@ in
       };
 
       # Metrics, alerts and logs from every host (agent-tools/observe), read from the observability stack on lugh.
-      observe = pkgs.rustPlatform.buildRustPackage {
-        pname = "observe";
-        version = "0.1.0";
-        src = ./agent-tools/observe;
-        cargoLock.lockFile = ./agent-tools/observe/Cargo.lock;
-        meta.mainProgram = "observe";
-      };
+      inherit (agentTools pkgs) observe;
       # The figures tool (agent-tools/figures): diagrams Hermes draws as SVG, images from the web and pictures the owner
       # sent, saved into a vault's _attachments/Figures for notes to embed. Add only, like the inbox tools. --art-dir is
       # where the art tool kept the pictures nabu's image model drew until 2026-12-15, still there to keep by name.
-      figures = pkgs.rustPlatform.buildRustPackage {
-        pname = "figures";
-        version = "0.1.0";
-        src = ./agent-tools/figures;
-        cargoLock.lockFile = ./agent-tools/figures/Cargo.lock;
-        meta.mainProgram = "figures";
-      };
+      inherit (agentTools pkgs) figures;
       figuresServer = vault: {
         inherit vault;
         command = lib.getExe figures;

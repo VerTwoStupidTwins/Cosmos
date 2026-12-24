@@ -11,7 +11,7 @@
 #   reach the helper's socket, so no command can climb back to root.
 #
 # sudo is for wheel only on every host (security.nix), hence a socket rather than sudo rules.
-{ config, ... }:
+{ agentTools, config, ... }:
 let
   # The hosts tool's key. Its private half is in secrets/lugh.yaml, still as pi-hosts-ssh-key: it was made for the Pi
   # agent.
@@ -24,13 +24,7 @@ in
   flake.modules.nixos.base =
     { lib, pkgs, ... }:
     let
-      hermes-remote = pkgs.rustPlatform.buildRustPackage {
-        pname = "hermes-remote";
-        version = "0.1.0";
-        src = ../features/agent-tools/hermes-remote;
-        cargoLock.lockFile = ../features/agent-tools/hermes-remote/Cargo.lock;
-        meta.mainProgram = "hermes-remote";
-      };
+      inherit (agentTools pkgs) hermes-remote;
     in
     {
       users.users.hermes-diag = {
