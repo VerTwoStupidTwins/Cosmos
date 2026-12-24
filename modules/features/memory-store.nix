@@ -32,6 +32,8 @@
         version = "0.1.0";
         src = ./agent-tools/memory;
         cargoLock.lockFile = ./agent-tools/memory/Cargo.lock;
+        # Under Nix, libsqlite3-sys links the system SQLite rather than its bundled copy.
+        buildInputs = [ pkgs.sqlite ];
         meta.mainProgram = "memory";
       };
 
