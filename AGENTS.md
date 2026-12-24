@@ -37,6 +37,9 @@ the message with that in mind.
 Run these in the checkout, inside the dev shell (direnv loads it on the desktops; elsewhere `nix develop`), which
 carries sops and installs the Git hooks.
 
+- On a desktop with SSH access to lugh, prefer `cosmos-check <host>`, `cosmos-check`, `cosmos-test <tool>` and
+  `cosmos-build <host>` to offload evaluation and builds. Stage new files first. See README.md for snapshot and
+  comparison behavior. Use the local commands below when SSH is unavailable.
 - Quick: evaluate the host you changed without building it. This takes about a minute and catches type errors,
   missing options and wrong paths:
   `nix eval --raw .#nixosConfigurations.<host>.config.system.build.toplevel.drvPath`

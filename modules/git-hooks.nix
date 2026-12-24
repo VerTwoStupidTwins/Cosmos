@@ -114,7 +114,10 @@
       # sops for editing secrets/*.yaml (.sops.yaml says who can read each); it finds the admin key through 1Password
       # (SOPS_AGE_KEY_CMD, modules/desktop/1password.nix).
       devShells.default = pkgs.mkShellNoCC {
-        packages = [ pkgs.sops ];
+        packages = [
+          pkgs.sops
+          config.packages.cosmos-remote-tools
+        ];
         # The installer points core.hooksPath at a path relative to the checkout it runs in, which means nothing in
         # another worktree, so commits there skipped every hook without a word. An absolute path makes them run in
         # every worktree, or refuse to commit (no .pre-commit-config.yaml) until the dev shell has been entered there.

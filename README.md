@@ -34,6 +34,32 @@ The built hosts are on a NetBird mesh, back up daily with restic, and report to 
 | `secrets/` | sops-encrypted secrets, one file per host |
 | `assets/hosts/<host>/` | Each host's picture for these READMEs and its icon for the homepage |
 
+## Remote development
+
+From any directory in a trusted Cosmos worktree, use the dev shell (`nix develop` or direnv). The
+deployment desktops also install these commands on rebuild. They use your usual SSH login to lugh.
+The dev shell installs Git hooks locally. Host evaluation and builds run on lugh.
+
+| Command | Work on lugh |
+| --- | --- |
+| `cosmos-check` | Build every x86_64-linux flake check, continuing after individual failures |
+| `cosmos-check odin` | Evaluate one host and print its system derivation without building it |
+| `cosmos-build lugh` | Build a host and print its output path, without switching or copying it back |
+| `cosmos-test memory` | Build one agent package, including Cargo tests on a cache miss |
+| `cosmos-diff main` | Compare the local Git ref with the worktree across all host derivations |
+
+Nix snapshots tracked files including unstaged edits. Use `git add` for new files first. Untracked
+files and Git history stay local. Only run trusted changes. The snapshot includes tracked secrets in
+their encrypted form. Keep plaintext secrets out of tracked files and builds.
+
+Each run uses a private temporary directory on lugh. The directory is removed on normal exit or failure.
+Nix store paths remain subject to garbage collection. Logs are stored under
+`${XDG_STATE_HOME:-~/.local/state}/cosmos` on the caller. Treat logs as private.
+
+Both sides of a diff use path flakes without Git revision metadata. Hosts embedding a source snapshot
+can change even if services are identical. A successful diff exits zero even when it reports changes.
+Use the existing `rebuild-<host>` workflow for deployment from a clean main checkout.
+
 ## Generated reports
 
 Build the Markdown reports from the current checkout. They describe the configured systems, including machines
