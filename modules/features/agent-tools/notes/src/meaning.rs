@@ -73,8 +73,10 @@ impl Index {
     /// None without a database DSN.
     pub fn new(config: &Config) -> Result<Option<Self>> {
         let Some(database) = &config.database else { return Ok(None) };
-        // The queries below are sync to callers; this one connection task serves them all.
-        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().context("starting the index runtime")?;
+        // The queries below are sync to callers; this one connection task serves them all. A bare builder leaves
+        // tokio's IO and time drivers off, and the PostgreSQL connection over its unix socket then panics inside
+        // tokio — "A Tokio 1.x context was found, but IO is disabled" — so enable_all turns both on.
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().context("starting the index runtime")?;
         let (db, connection) = rt.block_on(tokio_postgres::connect(database, NoTls))
             .with_context(|| format!("connecting to the knowledge database at {database}"))?;
         rt.spawn(connection);
