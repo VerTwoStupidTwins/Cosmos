@@ -1,6 +1,6 @@
 //! Search by meaning. Each note is cut into sections at its headings, and each section is embedded by nabu's embedding
-//! model into a Qdrant collection of the vault's own, with a BM25 keyword vector beside it (as the memory server does).
-//! A search runs both, fuses them by rank and has the reranker order what comes back.
+//! model into the knowledge database beside the memory service's own points, with a tsvector keyword index beside it
+//! (as the memory server does). A search runs both legs, fuses them by rank and has the reranker order what comes back.
 //!
 //! The index holds nothing the vault doesn't, so it can be dropped and rebuilt at any time. Each section carries its
 //! note's fingerprint and the embedding model's name; a sync re-embeds the notes whose fingerprint (or model) changed
@@ -11,11 +11,10 @@ use crate::library::{Library, clip};
 use crate::note::{Note, fingerprint};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::PathBuf;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 use std::time::Duration;
+use tokio_postgres::{Client, NoTls};
 
 /// Sections are cut at headings, then held between these sizes (in characters): a short one joins the next, and a
 /// long one is split between paragraphs. About 50 to 600 tokens, small enough for a match to point somewhere.
@@ -27,13 +26,10 @@ const SYNC_DURING_SEARCH: usize = 40;
 
 #[derive(clap::Args, Clone)]
 pub struct Config {
-    /// Qdrant's URL; without it, there's no search by meaning.
+    /// The knowledge database's DSN (a libpq connection string); without it, there's no search by meaning.
     #[arg(long)]
-    pub qdrant: Option<String>,
-    /// Qdrant's read/write API key, as a file; default: the qdrant-api-key credential from systemd.
-    #[arg(long)]
-    pub qdrant_key_file: Option<PathBuf>,
-    /// The vault's collection in Qdrant.
+    pub database: Option<String>,
+    /// The vault's collection in the knowledge database.
     #[arg(long, default_value = "notes")]
     pub collection: String,
     /// The OpenAI-style API with the embedding model and the reranker (nabu's llama-swap).
@@ -49,8 +45,10 @@ pub struct Config {
 }
 
 pub struct Index {
-    qdrant: String,
-    key: String,
+    /// One connection task serves every query; the mutex serialises access — a transaction borrows the client
+    /// exclusively, and the watcher thread and search requests share one Index.
+    db: std::sync::Mutex<Client>,
+    rt: tokio::runtime::Runtime,
     collection: String,
     models: String,
     embedding: String,
@@ -72,18 +70,17 @@ pub struct Synced {
 }
 
 impl Index {
-    /// None without a Qdrant URL.
+    /// None without a database DSN.
     pub fn new(config: &Config) -> Result<Option<Self>> {
-        let Some(qdrant) = &config.qdrant else { return Ok(None) };
-        let key_file = match &config.qdrant_key_file {
-            Some(file) => file.clone(),
-            None => PathBuf::from(std::env::var("CREDENTIALS_DIRECTORY").context("no --qdrant-key-file, and no systemd credentials")?)
-                .join("qdrant-api-key"),
-        };
-        let key = std::fs::read_to_string(&key_file).with_context(|| format!("reading {}", key_file.display()))?;
+        let Some(database) = &config.database else { return Ok(None) };
+        // The queries below are sync to callers; this one connection task serves them all.
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build().context("starting the index runtime")?;
+        let (db, connection) = rt.block_on(tokio_postgres::connect(database, NoTls))
+            .with_context(|| format!("connecting to the knowledge database at {database}"))?;
+        rt.spawn(connection);
         Ok(Some(Index {
-            qdrant: qdrant.trim_end_matches('/').into(),
-            key: key.trim().into(),
+            db: std::sync::Mutex::new(db),
+            rt,
             collection: config.collection.clone(),
             models: config.models.trim_end_matches('/').into(),
             embedding: config.embedding_model.clone(),
@@ -142,93 +139,51 @@ impl Index {
         Ok(scores)
     }
 
-    // ---- Qdrant
+    // ---- the knowledge database
 
-    fn call(&self, method: &str, path: &str, body: Option<Value>) -> Result<(u16, Value)> {
-        let request = self.http.request(method, &format!("{}{path}", self.qdrant)).set("api-key", &self.key);
-        let response = match body {
-            Some(body) => request.send_json(body),
-            None => request.call(),
-        };
-        match response {
-            Ok(r) => Ok((r.status(), r.into_json().unwrap_or(Value::Null))),
-            Err(ureq::Error::Status(code, r)) => Ok((code, r.into_json().unwrap_or(Value::Null))),
-            Err(e) => Err(e).with_context(|| format!("can't reach Qdrant at {}", self.qdrant)),
-        }
-    }
-
-    fn ok(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
-        let (status, value) = self.call(method, path, body)?;
-        if !(200..300).contains(&status) {
-            bail!("Qdrant {path}: {status} {}", value["status"]["error"].as_str().map(String::from).unwrap_or(value.to_string()));
-        }
-        Ok(value["result"].clone())
-    }
-
-    fn path(&self, rest: &str) -> String {
-        format!("/collections/{}{rest}", self.collection)
-    }
-
-    /// Makes the collection fit the embedding model's vectors, once per process.
+    /// Ready once the database answers; the memory service's migration made these tables, and its Index::ensure typed
+    /// the embedding column — this side only reads and writes chunks.
     fn ensure(&self) -> Result<()> {
         if self.dims.get().is_some() {
             return Ok(());
         }
+        let _rows: i64 = {
+            let db = self.db.lock().unwrap();
+            self.block_on(db.query_one("SELECT count(*) FROM knowledge.chunks", &[]))?.get(0)
+        };
         let dims = self.embed(&[query_text("probe")])?.remove(0).len();
-        let (status, info) = self.call("GET", &self.path(""), None)?;
-        let fits = status == 200 && info["result"]["config"]["params"]["vectors"]["text"]["size"].as_u64() == Some(dims as u64);
-        if !fits {
-            if status == 200 {
-                eprintln!("notes: {} has vectors of another size; rebuilding it for {dims}", self.collection);
-                self.ok("DELETE", &self.path(""), None)?;
-            } else if status != 404 {
-                bail!("Qdrant {}: {status} {info}", self.path(""));
-            }
-            self.ok(
-                "PUT",
-                &self.path(""),
-                Some(json!({
-                    "vectors": { "text": { "size": dims, "distance": "Cosine" } },
-                    "sparse_vectors": { "words": { "modifier": "idf" } },
-                })),
-            )?;
-            for field in ["path", "folders"] {
-                self.ok("PUT", &self.path("/index?wait=true"), Some(json!({ "field_name": field, "field_schema": "keyword" })))?;
-            }
-            eprintln!("notes: created the Qdrant collection {} ({dims} dimensions)", self.collection);
-        }
         let _ = self.dims.set(dims);
         Ok(())
     }
 
-    /// Every indexed note: its fingerprint and model, and its sections' point ids.
-    fn indexed(&self) -> Result<HashMap<String, Indexed>> {
-        let mut notes: HashMap<String, Indexed> = HashMap::new();
-        let mut offset = Value::Null;
-        loop {
-            let page = self.ok(
-                "POST",
-                &self.path("/points/scroll"),
-                Some(json!({ "limit": 1000, "offset": offset, "with_vector": false,
-                             "with_payload": ["path", "fingerprint", "model"] })),
-            )?;
-            for point in page["points"].as_array().into_iter().flatten() {
-                let (Some(id), Some(path)) = (point["id"].as_u64(), point["payload"]["path"].as_str()) else { continue };
-                let note = notes.entry(path.into()).or_default();
-                note.ids.push(id);
-                note.fingerprint = point["payload"]["fingerprint"].as_str().unwrap_or("").into();
-                note.model = point["payload"]["model"].as_str().unwrap_or("").into();
-            }
-            offset = page["next_page_offset"].clone();
-            if offset.is_null() {
-                return Ok(notes);
-            }
-        }
+    fn block_on<T>(&self, f: impl std::future::Future<Output = Result<T, tokio_postgres::Error>>) -> Result<T> {
+        self.rt.block_on(f).map_err(Into::into)
     }
 
-    fn delete(&self, ids: &[u64]) -> Result<()> {
-        for batch in ids.chunks(500) {
-            self.ok("POST", &self.path("/points/delete?wait=true"), Some(json!({ "points": batch })))?;
+    /// Every indexed note: its fingerprint and model.
+    fn indexed(&self) -> Result<HashMap<String, Indexed>> {
+        let db = self.db.lock().unwrap();
+        let rows = self.block_on(
+            db.query(
+                "SELECT uri, max(fingerprint), max(model) FROM knowledge.chunks WHERE source_type = 'vault-section' GROUP BY uri",
+                &[],
+            ),
+        )?;
+        let prefix = format!("vault://{}/", self.collection);
+        Ok(rows.into_iter()
+            .filter_map(|r| {
+                let uri: String = r.get(0);
+                Some((uri.strip_prefix(&prefix)?.to_string(), Indexed { fingerprint: r.get(1), model: r.get(2) }))
+            })
+            .collect())
+    }
+
+    /// Drops every chunk of these notes.
+    fn delete(&self, uris: &[String]) -> Result<()> {
+        for batch in uris.chunks(500) {
+            let uris: Vec<String> = batch.to_vec();
+            let db = self.db.lock().unwrap();
+            self.block_on(db.execute("DELETE FROM knowledge.chunks WHERE source_type = 'vault-section' AND uri = ANY($1)", &[&uris]))?;
         }
         Ok(())
     }
@@ -247,40 +202,46 @@ impl Index {
         let plan = plan(&disk, &indexed, &self.embedding);
         let mut synced = Synced::default();
 
-        let gone: Vec<u64> = plan.drop.iter().flat_map(|path| indexed[path].ids.iter().copied()).collect();
+        let gone: Vec<String> = plan.drop.iter().map(|path| note_uri(&self.collection, path)).collect();
         self.delete(&gone)?;
         synced.dropped = plan.drop.len();
 
+        const INSERT: &str = "INSERT INTO knowledge.chunks (source_type, uri, title, heading, content, tags, meta, embedding, fingerprint, model) \
+                              VALUES ('vault-section', $1, $2, $3, $4, $5, $6, $7::vector, $8, $9)";
         let limit = limit.unwrap_or(usize::MAX);
         synced.waiting = plan.embed.len().saturating_sub(limit);
         for path in plan.embed.iter().take(limit) {
             let raw = &disk[path];
             let fingerprint = fingerprint(raw.as_bytes());
             let parts = sections(path, raw);
+            // The embedding sees the whole section with its note's title above it.
             let vectors = self.embed(&parts.iter().map(|s| document_text(path, s)).collect::<Vec<_>>())?;
             let folders = folders(path);
-            let mut ids = HashSet::new();
-            let points: Vec<Value> = parts
-                .iter()
-                .zip(vectors)
-                .enumerate()
-                .map(|(i, (section, dense))| {
-                    let id = point_id(path, i);
-                    ids.insert(id);
-                    let (indices, values) = document_words(&format!("{} {} {}", title(path), section.heading, section.text));
-                    json!({
-                        "id": id,
-                        "vector": { "text": dense, "words": { "indices": indices, "values": values } },
-                        "payload": { "path": path, "folders": folders, "heading": section.heading, "text": section.text,
-                                     "section": i, "fingerprint": fingerprint, "model": self.embedding },
-                    })
-                })
-                .collect();
-            self.ok("PUT", &self.path("/points?wait=true"), Some(json!({ "points": points })))?;
-            // A note with fewer sections than before leaves its old last ones behind otherwise.
-            let stale: Vec<u64> =
-                indexed.get(path).map(|old| old.ids.iter().copied().filter(|id| !ids.contains(id)).collect()).unwrap_or_default();
-            self.delete(&stale)?;
+            // A note's chunks are replaced in one transaction, so an out-of-date section can't outlive its note.
+            // The lock is what makes that exclusive: a transaction borrows the client until it commits.
+            let mut db = self.db.lock().unwrap();
+            let tx = self.rt.block_on(db.transaction())?;
+            for (i, (section, dense)) in parts.iter().zip(vectors).enumerate() {
+                // Bound first: a temporary built inside `vec![...]` would be dropped at the end of that statement.
+                let uri = note_uri(&self.collection, path);
+                let ttl = title(path);
+                let no_tags: Vec<String> = Vec::new();
+                let meta = json!({ "path": path, "folders": folders, "section": i });
+                let vec_txt = vector_text(&dense);
+                let params: Vec<&(dyn tokio_postgres::types::ToSql + Sync)> = vec![
+                    &uri,
+                    &ttl,
+                    &section.heading,
+                    &section.text,
+                    &no_tags,
+                    &meta,
+                    &vec_txt,
+                    &fingerprint,
+                    &self.embedding,
+                ];
+                self.rt.block_on(tx.execute(INSERT, &params))?;
+            }
+            self.rt.block_on(tx.commit())?;
             synced.embedded += 1;
             synced.sections += parts.len();
         }
@@ -306,30 +267,57 @@ impl Index {
             }
         }
 
-        let filter = if folder.is_empty() { json!({}) } else { json!({ "must": [{ "key": "folders", "match": { "value": folder } }] }) };
+        // The two legs searched apart and fused by rank (RRF), as the memory server's index does; a query whose terms
+        // match nothing falls back to meaning alone.
         let dense = self.embed(&[query_text(query)])?.remove(0);
-        let (indices, values) = query_words(query);
-        let mut prefetch = vec![json!({ "query": dense, "using": "text", "limit": 40, "filter": filter })];
-        if !indices.is_empty() {
-            prefetch.push(json!({ "query": { "indices": indices, "values": values }, "using": "words", "limit": 40, "filter": filter }));
-        }
-        let found = self.ok(
-            "POST",
-            &self.path("/points/query"),
-            Some(json!({ "prefetch": prefetch, "query": { "fusion": "rrf" }, "limit": 25, "with_payload": true })),
-        )?;
-        let hits: Vec<Hit> = found["points"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|p| {
-                let payload = &p["payload"];
-                Some(Hit {
-                    path: payload["path"].as_str()?.into(),
-                    heading: payload["heading"].as_str().unwrap_or("").into(),
-                    text: payload["text"].as_str().unwrap_or("").into(),
-                    score: None,
-                })
+        let folder_cond = if folder.is_empty() {
+            String::new()
+        } else {
+            format!(" AND meta->'folders' @> '{}'::jsonb", json!([folder]).to_string().replace('\'', "''"))
+        };
+        let mut fused: Vec<(String, f64)> = Vec::new();
+        let mut add = |uris: Vec<String>| {
+            for (rank, uri) in uris.into_iter().enumerate() {
+                match fused.iter_mut().find(|(u, _)| *u == uri) {
+                    Some((_, s)) => *s += 1.0 / (60.0 + rank as f64 + 1.0),
+                    None => fused.push((uri, 1.0 / (60.0 + rank as f64 + 1.0))),
+                }
+            }
+        };
+        // One lock for the three queries below; nothing else takes db while they run.
+        let db = self.db.lock().unwrap();
+        let rows = self.block_on(db.query(
+            &format!(
+                "SELECT uri FROM knowledge.chunks WHERE source_type = 'vault-section' AND embedding IS NOT NULL{folder_cond} \
+                 ORDER BY embedding <=> '{}'::vector LIMIT 40",
+                vector_text(&dense)
+            ),
+            &[],
+        ))?;
+        add(rows.iter().map(|r| r.get(0)).collect());
+        let escaped = query.replace('\'', "''");
+        let rows = self.block_on(db.query(
+            &format!(
+                "SELECT uri FROM knowledge.chunks WHERE source_type = 'vault-section' AND tsv @@ websearch_to_tsquery('english', '{escaped}'){folder_cond} \
+                 ORDER BY ts_rank(tsv, websearch_to_tsquery('english', '{escaped}')) DESC LIMIT 25"
+            ),
+            &[],
+        ))?;
+        add(rows.iter().map(|r| r.get(0)).collect());
+        fused.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        let order: Vec<String> = fused.into_iter().take(25).map(|(u, _)| u).collect();
+        let rows = self.block_on(db.query(
+            "SELECT uri, heading, content FROM knowledge.chunks WHERE source_type = 'vault-section' AND uri = ANY($1)",
+            &[&order],
+        ))?;
+        let by_uri: HashMap<String, (String, String)> = rows.iter().map(|r| (r.get(0), (r.get(1), r.get(2)))).collect();
+        let prefix = format!("vault://{}/", self.collection);
+        let hits: Vec<Hit> = order
+            .iter()
+            .filter_map(|uri| {
+                let path = uri.strip_prefix(&prefix)?;
+                let (heading, text) = by_uri.get(uri)?;
+                Some(Hit { path: path.into(), heading: heading.clone(), text: text.clone(), score: None })
             })
             .collect();
 
@@ -362,7 +350,6 @@ impl Index {
 struct Indexed {
     fingerprint: String,
     model: String,
-    ids: Vec<u64>,
 }
 
 struct Hit {
@@ -537,11 +524,14 @@ fn folders(path: &str) -> Vec<String> {
     (1..parts.len()).map(|n| parts[..n].join("/")).collect()
 }
 
-/// A section's point id: the same note and place always get the same one, so syncs that overlap agree. 63 bits, as
-/// some JSON readers lose the 64th.
-fn point_id(path: &str, section: usize) -> u64 {
-    let digest = Sha256::digest(format!("{path}\n{section}").as_bytes());
-    u64::from_be_bytes(digest[..8].try_into().unwrap()) >> 1
+/// A note's chunks' uri in the knowledge database: vault://<collection>/<path>.
+fn note_uri(collection: &str, path: &str) -> String {
+    format!("vault://{collection}/{path}")
+}
+
+/// A vector in pgvector's text form, for a `$n::vector` parameter.
+fn vector_text(v: &[f32]) -> String {
+    format!("[{}]", v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","))
 }
 
 // EmbeddingGemma's own prompts for retrieval.
@@ -554,62 +544,10 @@ fn document_text(path: &str, section: &Section) -> String {
     format!("title: {title} | text: {}", section.text.trim())
 }
 
-// ---- keyword vectors (as in the memory server's index.rs)
-
-const STOP_WORDS: &[&str] = &[
-    "a", "about", "after", "again", "all", "also", "am", "an", "and", "any", "are", "as", "at", "be", "been", "being",
-    "but", "by", "can", "could", "did", "do", "does", "for", "from", "had", "has", "have", "he", "her", "here", "him",
-    "his", "how", "i", "if", "in", "into", "is", "it", "its", "just", "me", "more", "my", "no", "not", "now", "of",
-    "on", "one", "or", "our", "out", "she", "so", "some", "than", "that", "the", "their", "them", "then", "there",
-    "these", "they", "this", "to", "too", "up", "us", "very", "was", "we", "were", "what", "when", "where", "which",
-    "who", "why", "will", "with", "would", "you", "your",
-];
-
-/// Lowercase words without stop words, with plurals folded ("fans" → "fan").
-fn tokens(text: &str) -> Vec<String> {
-    text.to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty() && !STOP_WORDS.contains(w))
-        .map(|w| {
-            if w.len() > 3 && w.ends_with('s') && !w.ends_with("ss") && !w.chars().any(|c| c.is_ascii_digit()) {
-                w[..w.len() - 1].to_string()
-            } else {
-                w.to_string()
-            }
-        })
-        .collect()
-}
-
-fn term(word: &str) -> u32 {
-    // FNV-1a: stable across versions, unlike std's hasher.
-    word.bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x01000193))
-}
-
-/// BM25's term-frequency part for a section (k1 1.2, b 0.75, a typical length of 150 words).
-fn document_words(text: &str) -> (Vec<u32>, Vec<f32>) {
-    let words = tokens(text);
-    let length = words.len().max(1) as f32;
-    let mut counts: BTreeMap<u32, f32> = BTreeMap::new();
-    for w in &words {
-        *counts.entry(term(w)).or_default() += 1.0;
-    }
-    let norm = 1.2 * (0.25 + 0.75 * length / 150.0);
-    counts.into_iter().map(|(t, tf)| (t, tf * 2.2 / (tf + norm))).unzip()
-}
-
-/// A query weighs each of its words once.
-fn query_words(text: &str) -> (Vec<u32>, Vec<f32>) {
-    let mut terms: Vec<u32> = tokens(text).iter().map(|w| term(w)).collect();
-    terms.sort_unstable();
-    terms.dedup();
-    let values = vec![1.0; terms.len()];
-    (terms, values)
-}
-
 // ---- keeping the index in step
 
 /// Syncs, then again whenever a note changes (events settle for five seconds) and at least hourly. While nabu or
-/// Qdrant is down, it retries each minute.
+/// database is down, it retries each minute.
 pub fn watch(library: &Library, index: &Index) -> Result<()> {
     use notify_debouncer_mini::{new_debouncer, notify::RecursiveMode};
     let (tx, rx) = std::sync::mpsc::channel();

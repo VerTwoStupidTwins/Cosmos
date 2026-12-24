@@ -49,20 +49,12 @@ fn an_empty_note_is_its_name() {
 }
 
 #[test]
-fn point_ids_are_stable_and_distinct() {
-    assert_eq!(point_id("Ideas/Duct fan.md", 0), point_id("Ideas/Duct fan.md", 0));
-    assert_ne!(point_id("Ideas/Duct fan.md", 0), point_id("Ideas/Duct fan.md", 1));
-    assert_ne!(point_id("Ideas/Duct fan.md", 0), point_id("Ideas/Duct fans.md", 0));
-    assert!(point_id("x.md", 3) < 1 << 63);
-}
-
-#[test]
 fn a_sync_embeds_what_changed_and_drops_what_is_gone() {
     let disk: BTreeMap<String, String> = [("same.md", "a"), ("changed.md", "new text"), ("new.md", "b"), ("remodelled.md", "c")]
         .into_iter()
         .map(|(p, t)| (p.to_string(), t.to_string()))
         .collect();
-    let old = |text: &str, model: &str| Indexed { fingerprint: fingerprint(text.as_bytes()), model: model.into(), ids: vec![1] };
+    let old = |text: &str, model: &str| Indexed { fingerprint: fingerprint(text.as_bytes()), model: model.into() };
     let indexed: HashMap<String, Indexed> = [
         ("same.md", old("a", "embedding")),
         ("changed.md", old("old text", "embedding")),
