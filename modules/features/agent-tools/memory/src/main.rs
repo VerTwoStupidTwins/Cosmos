@@ -1,18 +1,20 @@
 //! The homelab agent's long-term memory as an MCP server over stdio.
 //!
-//! SQLite (--data) holds everything: items (facts, preferences, ideas, plans…), topic summaries and past exchanges,
-//! and a log of every change to an item. Qdrant on localhost indexes them for search by meaning and keywords, and is
-//! rebuilt from SQLite whenever it is empty or the embedding model changes. The agent's code calls some tools itself
-//! (indexing, consolidation, announcements); the model gets the rest (recall, get, list, remember, update, retract).
+//! PostgreSQL (--database) holds everything: items (facts, preferences, ideas, plans…), topic summaries and past
+//! exchanges, and a log of every change to an item. Their vectors and keyword index sit beside them in the same
+//! database's knowledge schema, and are rebuilt from them whenever they are empty or the embedding model changes.
+//! The agent's code calls some tools itself (indexing, consolidation, announcements); the model gets the rest (recall,
+//! get, list, remember, update, retract).
 
 mod consolidate;
+mod import;
 mod index;
 mod models;
 mod store;
 
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
+use anyhow::{Context as _, Result};
 use clap::Parser;
 use rmcp::{
     ServerHandler, ServiceExt,
@@ -23,22 +25,26 @@ use rmcp::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, MutexGuard};
 
-use index::Qdrant;
+use index::Index;
 use models::{Models, document_text, item_text, query_text};
 use store::{Patch, Point, Store};
 
 #[derive(Parser)]
 struct Args {
-    /// The SQLite file.
+    /// The knowledge database's DSN (a libpq connection string); peer auth over the local socket on lugh.
+    #[arg(long, default_value = "host=/run/postgresql dbname=homelab")]
+    database: String,
+    /// A SQLite file to take over from on the first start: its points and changes carry over with their ids, once.
     #[arg(long)]
-    data: String,
-    #[arg(long, default_value = "http://127.0.0.1:6333")]
-    qdrant: String,
-    /// Qdrant's read/write API key; default: the qdrant-api-key credential from systemd.
-    #[arg(long)]
-    qdrant_key_file: Option<String>,
+    import: Option<std::path::PathBuf>,
+    /// Roles that may read the memory and knowledge schemas; repeatable, and a missing one waits for its next migrate.
+    #[arg(long = "reader")]
+    reader: Vec<String>,
+    /// Roles that may also write them; repeatable, as for --reader.
+    #[arg(long = "writer")]
+    writer: Vec<String>,
     #[arg(long, default_value = "http://nabu.netbird.cloud:8080")]
     models: String,
     #[arg(long, default_value = "embedding")]
@@ -88,15 +94,15 @@ and the homelab, built from past conversations. Memories relevant to the owner's
 before, or you need more, search with memory_recall before answering. The owner relies on memory being automatic and \
 will not ask for it: each conversation is also reviewed after it goes quiet, but save what matters as it comes up. \
 When the owner proposes an idea, decides or plans something, commits to something, or states a preference, call \
-memory_remember right away, with the status their words give it (parked when they put it off, in_progress when they \
-have started). When the conversation changes a kept item (an idea started, finished, dropped or put off), update it \
-with memory_update. Use memory_retract when they say a memory is wrong. Never save secrets or lookups. Every change \
+memory_remember right away, with the status their words give it (parked when they put it off, in_progress when \
+they have started). When the conversation changes a kept item (an idea started, finished, dropped or put off), update \
+it with memory_update. Use memory_retract when they say a memory is wrong. Never save secrets or lookups. Every change \
 is listed in the owner's evening memory digest; when they ask to undo one, find it with memory_changes and undo it \
 with memory_undo_change. Refer to items by number (#12).";
 
 pub struct App {
     pub store: Mutex<Store>,
-    pub qdrant: Qdrant,
+    pub index: Index,
     pub models: Models,
     ready: Mutex<Option<String>>,
     indexing: Mutex<()>,
@@ -112,37 +118,37 @@ fn clip(text: &str, n: usize) -> String {
 }
 
 impl App {
-    /// The embedding model's name and dimensions, once the collection is made to fit them.
+    /// The embedding model's name and dimensions, once the index is made to fit them.
     async fn model_key(&self) -> Result<String> {
         let mut ready = self.ready.lock().await;
         if let Some(key) = &*ready {
             return Ok(key.clone());
         }
         let dims = self.models.embed(&[query_text("probe")]).await?.remove(0).len();
-        if self.qdrant.ensure(dims).await? {
-            self.store.lock().await.mark_all_unindexed()?;
+        if self.index.ensure(&self.models.embedding, dims).await? {
+            self.store.lock().await.mark_all_unindexed().await?;
         }
         let key = format!("{}@{dims}", self.models.embedding);
         *ready = Some(key.clone());
         Ok(key)
     }
 
-    /// Brings Qdrant up to date with SQLite: new and changed points embedded, retracted ones removed.
+    /// Brings the index up to date with the store: new and changed points embedded, retracted ones removed.
     pub async fn index_pending(&self) -> Result<usize> {
         let key = self.model_key().await?;
         let _one_at_a_time = self.indexing.lock().await;
         let mut total = 0;
         loop {
-            let points = self.store.lock().await.needs_index(&key, 32)?;
+            let points = self.store.lock().await.needs_index(&key, 32).await?;
             if points.is_empty() {
                 return Ok(total);
             }
             let (gone, live): (Vec<&Point>, Vec<&Point>) = points.iter().partition(|p| p.retracted);
-            self.qdrant.delete(&gone.iter().map(|p| p.id).collect::<Vec<_>>()).await?;
+            self.index.delete(&gone.iter().map(|p| p.id).collect::<Vec<_>>()).await?;
             let vectors = self.models.embed(&live.iter().map(|p| document_text(p)).collect::<Vec<_>>()).await?;
-            self.qdrant.upsert(&live.into_iter().zip(vectors).collect::<Vec<_>>()).await?;
+            self.index.upsert(&live.into_iter().zip(vectors).collect::<Vec<_>>()).await?;
             let done: Vec<(i64, i64)> = points.iter().map(|p| (p.id, p.version)).collect();
-            self.store.lock().await.mark_indexed(&done, &key)?;
+            self.store.lock().await.mark_indexed(&done, &key).await?;
             total += points.len();
         }
     }
@@ -154,8 +160,8 @@ impl App {
             eprintln!("memory: indexing before a search failed: {e:#}");
         }
         let dense = self.models.embed(&[query_text(query)]).await?.remove(0);
-        let ids = self.qdrant.hybrid(&dense, query, filter, 30).await?;
-        let mut points = self.store.lock().await.get_many(&ids)?;
+        let ids = self.index.hybrid(&dense, query, filter, 30).await?;
+        let mut points = self.store.lock().await.get_many(&ids).await?;
         points.truncate(rerank_top);
         let docs: Vec<String> = points.iter().map(|p| clip(&p.content, 1500)).collect();
         match self.models.rerank(query, &docs).await {
@@ -168,22 +174,22 @@ impl App {
         }
     }
 
-    async fn write<T>(&self, f: impl FnOnce(&rusqlite::Transaction) -> Result<T>) -> Result<T> {
-        let result = {
-            let mut store = self.store.lock().await;
-            let tx = store.transaction()?;
-            let result = f(&tx)?;
-            tx.commit()?;
-            result
-        };
+    /// Takes the store for one write transaction: hold the guard across the writes and the commit, drop both, then
+    /// `sync_index` brings the index up to date with what changed.
+    async fn begin(&self) -> Result<MutexGuard<'_, Store>> {
+        Ok(self.store.lock().await)
+    }
+
+    /// Brings the index up to date after a write. A failure here isn't lost — the next write re-syncs, and search
+    /// reports an unindexed backlog — so it only warns.
+    async fn sync_index(&self) {
         if let Err(e) = self.index_pending().await {
             eprintln!("memory: indexing failed (retried later): {e:#}");
         }
-        Ok(result)
     }
 
     async fn change_json(&self, change: i64) -> Result<Value> {
-        let c = self.store.lock().await.change(change)?.context("change vanished")?;
+        let c = self.store.lock().await.change(change).await?.context("change vanished")?;
         Ok(json!({ "change": c.change, "item": c.item, "action": c.action, "now": c.after, "notice": c.notice_text }))
     }
 }
@@ -407,9 +413,9 @@ impl Memory {
         or_error(
             async {
                 let store = self.app.store.lock().await;
-                let p = store.get(req.id)?.with_context(|| format!("there is no #{}", req.id))?;
-                let links: Vec<Value> = store.get_many(&p.links)?.iter().map(|l| hit_json(l, None)).collect();
-                let history = if p.kind_of == "item" { store.history(p.id)? } else { vec![] };
+                let p = store.get(req.id).await?.with_context(|| format!("there is no #{}", req.id))?;
+                let links: Vec<Value> = store.get_many(&p.links).await?.iter().map(|l| hit_json(l, None)).collect();
+                let history = if p.kind_of == "item" { store.history(p.id).await? } else { vec![] };
                 Ok(json!({ "item": p, "links": links, "history": history }))
             }
             .await,
@@ -421,7 +427,7 @@ impl Memory {
     async fn list(&self, Parameters(req): Parameters<ListRequest>) -> CallToolResult {
         or_error(
             async {
-                let items = self.app.store.lock().await.items(req.kind.as_deref(), req.status.as_deref(), req.core, req.limit.clamp(1, 200))?;
+                let items = self.app.store.lock().await.items(req.kind.as_deref(), req.status.as_deref(), req.core, req.limit.clamp(1, 200)).await?;
                 Ok(json!({ "items": items.iter().map(|p| hit_json(p, None)).collect::<Vec<_>>() }))
             }
             .await,
@@ -438,15 +444,19 @@ impl Memory {
                 let v = self.app.models.embed(&[item_text(&req.kind, &req.content)]).await?.remove(0);
                 self.app.index_pending().await?;
                 let items = filter(&["item".into()], &[], &[], None, vec![]);
-                if let Some((id, sim)) = self.app.qdrant.similar(&v, &items, 1).await?.first()
+                if let Some((id, sim)) = self.app.index.similar(&v, &items, 1).await?.first()
                     && *sim >= consolidate::DUPLICATE_SIMILARITY
                 {
                     return Ok(json!({ "error": format!("#{id} already says this ({sim:.2}); update it instead"), "existing": id }));
                 }
-                let change = self
-                    .app
-                    .write(|tx| Store::create_item(tx, &req.kind, &req.content, req.status.as_deref(), req.core, &req.links, &req.tags, None, "chat"))
-                    .await?;
+                let change = {
+                    let mut guard = self.app.begin().await?;
+                    let tx = guard.transaction().await?;
+                    let result = Store::create_item(&tx, &req.kind, &req.content, req.status.as_deref(), req.core, &req.links, &req.tags, None, "chat").await?;
+                    tx.commit().await?;
+                    result
+                }; // the guard and transaction are released before the index catches up
+                self.app.sync_index().await;
                 self.app.change_json(change).await
             }
             .await,
@@ -459,7 +469,15 @@ impl Memory {
         or_error(
             async {
                 let patch = Patch { kind: req.kind, status: req.status, core: req.core, content: req.content, links: req.links, tags: req.tags };
-                match self.app.write(|tx| Store::update_item(tx, req.id, &patch, "chat", None)).await? {
+                let outcome = {
+                    let mut guard = self.app.begin().await?;
+                    let tx = guard.transaction().await?;
+                    let result = Store::update_item(&tx, req.id, &patch, "chat", None).await?;
+                    tx.commit().await?;
+                    result
+                }; // the guard and transaction are released before the index catches up
+                self.app.sync_index().await;
+                match outcome {
                     Some(change) => self.app.change_json(change).await,
                     None => Ok(json!({ "unchanged": req.id })),
                 }
@@ -473,7 +491,14 @@ impl Memory {
     async fn retract(&self, Parameters(req): Parameters<IdRequest>) -> CallToolResult {
         or_error(
             async {
-                let change = self.app.write(|tx| Store::set_retracted(tx, req.id, true, "chat", None)).await?;
+                let change = {
+                    let mut guard = self.app.begin().await?;
+                    let tx = guard.transaction().await?;
+                    let result = Store::set_retracted(&tx, req.id, true, "chat", None).await?;
+                    tx.commit().await?;
+                    result
+                }; // the guard and transaction are released before the index catches up
+                self.app.sync_index().await;
                 self.app.change_json(change).await
             }
             .await,
@@ -486,7 +511,7 @@ impl Memory {
     async fn stale_threads(&self) -> CallToolResult {
         or_error(
             async {
-                let items = self.app.store.lock().await.stale_threads(30, 30, 7)?;
+                let items = self.app.store.lock().await.stale_threads(30, 30, 7).await?;
                 let today = chrono::Utc::now().date_naive();
                 let rows: Vec<Value> = items
                     .iter()
@@ -510,7 +535,7 @@ impl Memory {
             async {
                 let since = (chrono::Utc::now() - chrono::Duration::days(req.days.clamp(1, 90)))
                     .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-                let changes = self.app.store.lock().await.changes_since(&since, req.limit.clamp(1, 200))?;
+                let changes = self.app.store.lock().await.changes_since(&since, req.limit.clamp(1, 200)).await?;
                 let rows: Vec<Value> = changes
                     .iter()
                     .map(|c| json!({ "change": c.change, "item": c.item, "action": c.action, "by": c.origin, "at": c.at,
@@ -528,7 +553,7 @@ impl Memory {
     async fn undo_change(&self, Parameters(req): Parameters<ChangeRequest>) -> CallToolResult {
         or_error(
             async {
-                let undo = self.app.store.lock().await.undo(req.change)?;
+                let undo = self.app.store.lock().await.undo(req.change).await?;
                 if let Err(e) = self.app.index_pending().await {
                     eprintln!("memory: indexing after an undo failed (retried later): {e:#}");
                 }
@@ -577,7 +602,7 @@ impl Memory {
     async fn core_block(&self) -> CallToolResult {
         or_error(
             async {
-                let items = self.app.store.lock().await.items(None, None, Some(true), 30)?;
+                let items = self.app.store.lock().await.items(None, None, Some(true), 30).await?;
                 let core = if items.is_empty() {
                     "(none yet)".to_string()
                 } else {
@@ -600,7 +625,7 @@ impl Memory {
                     content.push_str(&format!("(Before that, the owner said: {})\n", clip(prev, 300)));
                 }
                 content.push_str(&format!("Owner: {}\nAssistant: {}", clip(&req.message, 3000), clip(&req.answer, 2500)));
-                let (id, new) = self.app.store.lock().await.add_exchange(&req.room, &req.event, &content, &req.tags, None)?;
+                let (id, new) = self.app.store.lock().await.add_exchange(&req.room, &req.event, &content, &req.tags, None).await?;
                 if let Err(e) = self.app.index_pending().await {
                     eprintln!("memory: indexing an exchange failed (retried later): {e:#}");
                 }
@@ -619,13 +644,13 @@ impl Memory {
     /// (Agent) What memory holds, read-only, for the owner's status page.
     #[tool(annotations(read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
     async fn status(&self) -> CallToolResult {
-        or_error(async { self.app.store.lock().await.status(15) }.await)
+        or_error(async { self.app.store.lock().await.status(15).await }.await)
     }
 
     /// (Agent) Changes not announced yet, oldest first.
     #[tool(annotations(read_only_hint = true, destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
     async fn unannounced(&self) -> CallToolResult {
-        or_error(async { Ok(json!({ "changes": self.app.store.lock().await.unannounced()? })) }.await)
+        or_error(async { Ok(json!({ "changes": self.app.store.lock().await.unannounced().await? })) }.await)
     }
 
     /// (Agent) Record the notice that announced a change.
@@ -633,7 +658,7 @@ impl Memory {
     async fn announced(&self, Parameters(req): Parameters<AnnouncedRequest>) -> CallToolResult {
         or_error(
             async {
-                self.app.store.lock().await.announced(req.change, &req.event)?;
+                self.app.store.lock().await.announced(req.change, &req.event).await?;
                 Ok(json!({ "ok": true }))
             }
             .await,
@@ -646,8 +671,8 @@ impl Memory {
         or_error(
             async {
                 let store = self.app.store.lock().await;
-                let Some(c) = store.change_by_notice(&req.event)? else { return Ok(json!({ "change": null })) };
-                let item = store.get(c.item)?;
+                let Some(c) = store.change_by_notice(&req.event).await? else { return Ok(json!({ "change": null })) };
+                let item = store.get(c.item).await?;
                 Ok(json!({ "change": c, "item": item }))
             }
             .await,
@@ -659,8 +684,8 @@ impl Memory {
     async fn undo(&self, Parameters(req): Parameters<EventRequest>) -> CallToolResult {
         or_error(
             async {
-                let change = self.app.store.lock().await.change_by_notice(&req.event)?.context("that notice isn't a memory change")?;
-                let undo = self.app.store.lock().await.undo(change.change)?;
+                let change = self.app.store.lock().await.change_by_notice(&req.event).await?.context("that notice isn't a memory change")?;
+                let undo = self.app.store.lock().await.undo(change.change).await?;
                 if let Err(e) = self.app.index_pending().await {
                     eprintln!("memory: indexing after an undo failed (retried later): {e:#}");
                 }
@@ -684,26 +709,26 @@ impl ServerHandler for Memory {
     }
 }
 
-fn qdrant_key(args: &Args) -> Result<String> {
-    let path = match &args.qdrant_key_file {
-        Some(path) => path.clone(),
-        None => format!("{}/qdrant-api-key", std::env::var("CREDENTIALS_DIRECTORY").context("no --qdrant-key-file or CREDENTIALS_DIRECTORY")?),
-    };
-    Ok(std::fs::read_to_string(&path).with_context(|| format!("reading {path}"))?.trim().to_string())
-}
-
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
+    let mut store = Store::connect(&args.database).await?;
+    store.migrate(&args.reader, &args.writer).await?;
+    // The one-time move off the old SQLite file; a no-op once its points are here.
+    if let Some(path) = &args.import {
+        import::from_sqlite(&mut store, path).await?;
+    }
+    let models = Models::new(&args.models, &args.embedding_model, &args.reranker_model, &args.helper_model);
+    let index = Index::connect(&args.database, models.embedding.clone()).await?;
     let app = Arc::new(App {
-        store: Mutex::new(Store::open(&args.data)?),
-        qdrant: Qdrant::new(&args.qdrant, qdrant_key(&args)?),
-        models: Models::new(&args.models, &args.embedding_model, &args.reranker_model, &args.helper_model),
+        store: Mutex::new(store),
+        index,
+        models,
         ready: Mutex::new(None),
         indexing: Mutex::new(()),
         args,
     });
-    // Catch up on anything left unindexed (or a wiped collection) without holding up the first call.
+    // Catch up on anything left unindexed (or a rebuilt index) without holding up the first call.
     let background = app.clone();
     tokio::spawn(async move {
         match background.index_pending().await {
@@ -752,7 +777,7 @@ async fn consolidate_quiet(app: Arc<App>) {
         tick.tick().await;
         let before = (chrono::Utc::now() - chrono::Duration::minutes(app.args.quiet_minutes))
             .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-        let rooms = match app.store.lock().await.quiet_rooms(&before) {
+        let rooms = match app.store.lock().await.quiet_rooms(&before).await {
             Ok(rooms) => rooms,
             Err(e) => {
                 eprintln!("memory: finding quiet conversations failed: {e:#}");

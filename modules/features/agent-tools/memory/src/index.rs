@@ -1,157 +1,183 @@
-//! The search index: Qdrant's REST API on localhost, one collection with a meaning vector (`text`, from nabu's
-//! embedding model) and a keyword vector (`words`, BM25: term weights here, IDF from Qdrant) per point.
+//! The search index: every chunk of every source in PostgreSQL, its vector co-located with the text it came from —
+//! truth and index can't drift apart, and one SQL surface spans both. Meaning is pgvector (`embedding <=>`); keywords
+//! are the `tsv` column (tsvector replaces Qdrant's BM25-sparse; nabu's reranker does the final ranking). The two legs
+//! are searched apart and fused by rank (RRF), as before.
 
-use std::collections::BTreeMap;
-
-use anyhow::{Context, Result, bail};
-use serde_json::{Value, json};
+use anyhow::{Context as _, Result, bail};
+use serde_json::Value;
+use tokio::sync::Mutex;
+use tokio_postgres::types::ToSql;
+use tokio_postgres::{Client, NoTls, Row};
 
 use crate::store::Point;
 
-pub const COLLECTION: &str = "memory";
+const SOURCE: &str = "memory-point";
 
-// ---- keyword vectors
+/// RRF's constant, as Qdrant's fusion used.
+const RRF_K: f64 = 60.0;
 
-const STOP_WORDS: &[&str] = &[
-    "a", "about", "after", "again", "all", "also", "am", "an", "and", "any", "are", "as", "at", "be", "been", "being",
-    "but", "by", "can", "could", "did", "do", "does", "for", "from", "had", "has", "have", "he", "her", "here", "him",
-    "his", "how", "i", "if", "in", "into", "is", "it", "its", "just", "me", "more", "my", "no", "not", "now", "of",
-    "on", "one", "or", "our", "out", "she", "so", "some", "than", "that", "the", "their", "them", "then", "there",
-    "these", "they", "this", "to", "too", "up", "us", "very", "was", "we", "were", "what", "when", "where", "which",
-    "who", "why", "will", "with", "would", "you", "your", "owner", "assistant",
-];
+fn uri(id: i64) -> String {
+    format!("memory://point/{id}")
+}
 
-/// Lowercase words without stop words, with plurals folded ("fans" → "fan").
-pub fn tokens(text: &str) -> Vec<String> {
-    text.to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty() && !STOP_WORDS.contains(w))
-        .map(|w| {
-            if w.len() > 3 && w.ends_with('s') && !w.ends_with("ss") && !w.chars().any(|c| c.is_ascii_digit()) {
-                w[..w.len() - 1].to_string()
-            } else {
-                w.to_string()
-            }
-        })
+fn point_of(uri: &str) -> Option<i64> {
+    uri.strip_prefix("memory://point/")?.parse().ok()
+}
+
+/// A vector in pgvector's text form, for a `$n::vector` parameter.
+fn vector_text(v: &[f32]) -> String {
+    format!("[{}]", v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","))
+}
+
+fn parse_vector(text: &str) -> Result<Vec<f32>> {
+    text.trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .split(',')
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| s.trim().parse::<f32>().context("a malformed vector in the index"))
         .collect()
 }
 
-fn term(word: &str) -> u32 {
-    // FNV-1a: stable across versions, unlike std's hasher.
-    word.bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x01000193))
-}
+// ---- the filter, as SQL
 
-/// BM25's term-frequency part for a stored text (k1 1.2, b 0.75, a typical length of 60 words).
-pub fn document_words(text: &str) -> (Vec<u32>, Vec<f32>) {
-    let words = tokens(text);
-    let length = words.len().max(1) as f32;
-    let mut counts: BTreeMap<u32, f32> = BTreeMap::new();
-    for w in &words {
-        *counts.entry(term(w)).or_default() += 1.0;
+/// A value as a SQL literal. The filter's values are the tools' own arguments (kind names, statuses, room labels),
+/// quoted here so one SQL string can carry them; strings have their single quotes doubled.
+fn sql_val(v: &Value) -> String {
+    match v {
+        Value::String(s) => format!("'{}'", s.replace('\'', "''")),
+        other => other.to_string(),
     }
-    let norm = 1.2 * (0.25 + 0.75 * length / 60.0);
-    counts.into_iter().map(|(t, tf)| (t, tf * 2.2 / (tf + norm))).unzip()
 }
 
-/// A query weighs each of its words once.
-pub fn query_words(text: &str) -> (Vec<u32>, Vec<f32>) {
-    let mut terms: Vec<u32> = tokens(text).iter().map(|w| term(w)).collect();
-    terms.sort_unstable();
-    terms.dedup();
-    let values = vec![1.0; terms.len()];
-    (terms, values)
-}
-
-// ---- Qdrant
-
-pub struct Qdrant {
-    http: reqwest::Client,
-    url: String,
-    key: String,
-}
-
-impl Qdrant {
-    pub fn new(url: &str, key: String) -> Self {
-        let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(30)).build().expect("http client");
-        Qdrant { http, url: url.trim_end_matches('/').into(), key }
+/// One filter clause as a condition over the chunks' meta. The point's attributes (type, kind, status, room, core)
+/// travel with each chunk in its meta; `at` is compared as a number.
+fn cond(c: &Value) -> Result<String> {
+    let Some(key) = c["key"].as_str() else { bail!("a filter clause without a key: {c}") };
+    let col = if key == "at" { "(meta->>'at')::bigint".to_string() } else { format!("meta->>'{key}'") };
+    if let Some(any) = c["match"]["any"].as_array() {
+        return Ok(format!("{col} IN ({})", any.iter().map(sql_val).collect::<Vec<_>>().join(", ")));
     }
-
-    async fn call(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<(u16, Value)> {
-        let mut request = self.http.request(method, format!("{}{path}", self.url)).header("api-key", &self.key);
-        if let Some(body) = body {
-            request = request.json(&body);
+    if !c["match"]["value"].is_null() {
+        return Ok(format!("{col} = {}", sql_val(&c["match"]["value"])));
+    }
+    for op in ["gte", "gt", "lte", "lt"] {
+        if let Some(bound) = c["range"].get(op) {
+            let sym = match op { "gte" => ">=", "gt" => ">", "lte" => "<=", _ => "<" };
+            return Ok(format!("{col} {sym} {}", sql_val(bound)));
         }
-        let response = request.send().await.with_context(|| format!("can't reach Qdrant at {}", self.url))?;
-        let status = response.status().as_u16();
-        let text = response.text().await?;
-        let value = serde_json::from_str(&text).unwrap_or(json!({ "text": text }));
-        Ok((status, value))
     }
+    bail!("unsupported filter clause: {c}")
+}
 
-    async fn ok(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value> {
-        let (status, value) = self.call(method, path, body).await?;
-        if !(200..300).contains(&status) {
-            bail!("Qdrant {path}: {status} {}", value["status"]["error"].as_str().unwrap_or(&value.to_string()));
+/// A clause list as conditions; a nested `must` group becomes one conjunction, and inside `must_not` it is negated.
+fn group(clauses: &[Value], negate: bool) -> Result<String> {
+    let parts: Vec<String> = clauses
+        .iter()
+        .map(|c| match c.get("must").and_then(Value::as_array) {
+            Some(inner) => group(inner, false),
+            None => cond(c),
+        })
+        .collect::<Result<_>>()?;
+    let joined = parts.join(" AND ");
+    Ok(if negate { format!("NOT ({joined})") } else { joined })
+}
+
+/// The whole filter as one `AND`ed condition string, empty when there is nothing to filter on.
+fn conditions(filter: &Value) -> Result<String> {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(must) = filter["must"].as_array() {
+        parts.push(group(must, false)?);
+    }
+    if let Some(must_not) = filter["must_not"].as_array() {
+        for c in must_not {
+            parts.push(match c.get("must").and_then(Value::as_array) {
+                Some(inner) => group(inner, true)?,
+                None => format!("NOT {}", cond(c)?),
+            });
         }
-        Ok(value["result"].clone())
     }
+    if parts.is_empty() { Ok(String::new()) } else { Ok(format!(" AND {}", parts.join(" AND "))) }
+}
 
-    /// Makes the collection fit vectors of `dims`. Returns true when it was (re)created empty, so everything has to be
-    /// indexed again.
-    pub async fn ensure(&self, dims: usize) -> Result<bool> {
-        let path = format!("/collections/{COLLECTION}");
-        let (status, info) = self.call(reqwest::Method::GET, &path, None).await?;
-        if status == 200 {
-            let size = info["result"]["config"]["params"]["vectors"]["text"]["size"].as_u64();
-            if size == Some(dims as u64) {
-                return Ok(false);
+// ---- the index
+
+pub struct Index {
+    /// Its own connection: a write holds a transaction on it while searches read through it, and a tokio-postgres
+    /// connection serves one statement at a time — so access is mutexed rather than shared.
+    db: Mutex<Client>,
+    /// The embedding model that built the current vectors; recorded on every row it writes.
+    model: String,
+}
+
+impl Index {
+    pub async fn connect(dsn: &str, model: String) -> Result<Self> {
+        let (db, connection) = tokio_postgres::connect(dsn, NoTls)
+            .await
+            .with_context(|| format!("connecting to the memory database at {dsn}"))?;
+        tokio::spawn(async move {
+            if let Err(e) = connection.await {
+                eprintln!("memory: postgres connection lost: {e}");
             }
-            eprintln!("memory: the collection has {size:?}-dimension vectors, the model makes {dims}; rebuilding it");
-            self.ok(reqwest::Method::DELETE, &path, None).await?;
-        } else if status != 404 {
-            bail!("Qdrant {path}: {status} {info}");
+        });
+        Ok(Self { db: Mutex::new(db), model })
+    }
+
+    /// Makes the index fit vectors of `dims` from `model`, once per process before any search or write. Returns true
+    /// when the index was rebuilt for them — empty now, so everything is indexed again from truth.
+    pub async fn ensure(&self, model: &str, dims: usize) -> Result<bool> {
+        let db = self.db.lock().await;
+        let current: Option<(String, i32)> = db
+            .query_opt("SELECT model, dims FROM knowledge.index_meta WHERE id", &[])
+            .await?
+            .map(|r| (r.get(0), r.get(1)));
+        if current.as_ref().is_some_and(|(m, d)| m == model && *d == dims as i32) {
+            return Ok(false);
         }
-        self.ok(
-            reqwest::Method::PUT,
-            &path,
-            Some(json!({
-                "vectors": { "text": { "size": dims, "distance": "Cosine" } },
-                "sparse_vectors": { "words": { "modifier": "idf" } },
-            })),
+        match &current {
+            Some((m, d)) => eprintln!("memory: the index was built for {m} at {d} dimensions; rebuilding it for {model} at {dims}"),
+            None => eprintln!("memory: building the index for {model} at {dims} dimensions"),
+        }
+        db.execute("DROP INDEX IF EXISTS chunks_embedding_hnsw", &[]).await?;
+        db.execute(&format!("ALTER TABLE knowledge.chunks ALTER COLUMN embedding TYPE vector({dims})"), &[])
+            .await?;
+        db.execute("DELETE FROM knowledge.chunks", &[]).await?;
+        db.execute(
+            "INSERT INTO knowledge.index_meta (id, model, dims, updated) VALUES (TRUE, $1, $2, now()) \
+             ON CONFLICT (id) DO UPDATE SET model = EXCLUDED.model, dims = EXCLUDED.dims, updated = now()",
+            &[&model.to_string(), &(dims as i32)],
         )
         .await?;
-        for (field, schema) in
-            [("type", "keyword"), ("kind", "keyword"), ("status", "keyword"), ("room", "keyword"), ("core", "bool"), ("at", "integer")]
-        {
-            self.ok(
-                reqwest::Method::PUT,
-                &format!("{path}/index?wait=true"),
-                Some(json!({ "field_name": field, "field_schema": schema })),
-            )
+        db.execute("CREATE INDEX chunks_embedding_hnsw ON knowledge.chunks USING hnsw (embedding vector_cosine_ops)", &[])
             .await?;
-        }
-        eprintln!("memory: created the Qdrant collection ({dims} dimensions)");
         Ok(true)
     }
 
+    /// Stores one chunk per point, replacing whatever that point had: the envelope describes where the chunk came
+    /// from, the vector sits beside the text it was made from, and the keyword index is generated with them.
     pub async fn upsert(&self, points: &[(&Point, Vec<f32>)]) -> Result<()> {
         if points.is_empty() {
             return Ok(());
         }
-        let body: Vec<Value> = points
-            .iter()
-            .map(|(p, dense)| {
-                let (indices, values) = document_words(&p.content);
-                json!({
-                    "id": p.id,
-                    "vector": { "text": dense, "words": { "indices": indices, "values": values } },
-                    "payload": { "type": p.kind_of, "kind": p.kind, "status": p.status, "core": p.core, "room": p.room,
-                                 "at": p.created_at(), "tags": p.tags },
-                })
-            })
-            .collect();
-        self.ok(reqwest::Method::PUT, &format!("/collections/{COLLECTION}/points?wait=true"), Some(json!({ "points": body })))
+        let mut db = self.db.lock().await;
+        let tx = db.transaction().await?;
+        let uris: Vec<String> = points.iter().map(|(p, _)| uri(p.id)).collect();
+        tx.execute("DELETE FROM knowledge.chunks WHERE source_type = $1 AND uri = ANY($2)", &[&SOURCE, &uris]).await?;
+        for (p, dense) in points {
+            let meta = serde_json::json!({
+                "type": p.kind_of, "kind": p.kind, "status": p.status, "core": p.core, "room": p.room, "at": p.created_at(),
+            });
+            let u = uri(p.id);
+            let v = vector_text(dense);
+            let params: Vec<&(dyn ToSql + Sync)> = vec![&SOURCE, &u, &p.content, &p.tags, &meta, &v, &self.model];
+            tx.execute(
+                "INSERT INTO knowledge.chunks (source_type, uri, content, tags, meta, embedding, model) \
+                 VALUES ($1, $2, $3, $4, $5, $6::vector, $7)",
+                &params,
+            )
             .await?;
+        }
+        tx.commit().await?;
         Ok(())
     }
 
@@ -159,75 +185,96 @@ impl Qdrant {
         if ids.is_empty() {
             return Ok(());
         }
-        self.ok(reqwest::Method::POST, &format!("/collections/{COLLECTION}/points/delete?wait=true"), Some(json!({ "points": ids })))
+        let db = self.db.lock().await;
+        let uris: Vec<String> = ids.iter().map(|id| uri(*id)).collect();
+        db.execute("DELETE FROM knowledge.chunks WHERE source_type = $1 AND uri = ANY($2)", &[&SOURCE, &uris])
             .await?;
         Ok(())
     }
 
-    fn ids(result: &Value) -> Vec<(i64, f64)> {
-        result["points"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|p| Some((p["id"].as_i64()?, p["score"].as_f64().unwrap_or(0.0))))
-            .collect()
+    /// The nearest points by meaning to a vector, as (uri, cosine similarity).
+    async fn nearest(&self, dense: &[f32], filter: &Value, limit: usize) -> Result<Vec<(String, f64)>> {
+        let sql = format!(
+            "SELECT uri, 1 - (embedding <=> $1::vector) AS score \
+             FROM knowledge.chunks WHERE source_type = $2 AND embedding IS NOT NULL{conds} \
+             ORDER BY embedding <=> $1 LIMIT {limit}",
+            conds = conditions(filter)?
+        );
+        let rows: Vec<Row> = { let db = self.db.lock().await; db.query(&sql, &[&vector_text(dense), &SOURCE]).await? };
+        Ok(rows.iter().map(|r| (r.get(0), r.get(1))).collect())
     }
 
-    /// Meaning and keywords searched apart and fused by rank (RRF), best first.
-    pub async fn hybrid(&self, dense: &[f32], text: &str, filter: &Value, limit: usize) -> Result<Vec<i64>> {
-        let (indices, values) = query_words(text);
-        let mut prefetch = vec![json!({ "query": dense, "using": "text", "limit": limit, "filter": filter })];
-        if !indices.is_empty() {
-            prefetch.push(json!({ "query": { "indices": indices, "values": values }, "using": "words", "limit": limit,
-                                  "filter": filter }));
-        }
-        let result = self
-            .ok(
-                reqwest::Method::POST,
-                &format!("/collections/{COLLECTION}/points/query"),
-                Some(json!({ "prefetch": prefetch, "query": { "fusion": "rrf" }, "limit": limit })),
-            )
-            .await?;
-        Ok(Self::ids(&result).into_iter().map(|(id, _)| id).collect())
-    }
-
-    /// The nearest points by meaning to a vector, with their cosine similarity.
     pub async fn similar(&self, dense: &[f32], filter: &Value, limit: usize) -> Result<Vec<(i64, f64)>> {
-        let result = self
-            .ok(
-                reqwest::Method::POST,
-                &format!("/collections/{COLLECTION}/points/query"),
-                Some(json!({ "query": dense, "using": "text", "limit": limit, "filter": filter })),
-            )
-            .await?;
-        Ok(Self::ids(&result))
+        Ok(self
+            .nearest(dense, filter, limit)
+            .await?
+            .into_iter()
+            .filter_map(|(u, s)| point_of(&u).map(|id| (id, s)))
+            .collect())
     }
 
-    /// The nearest points by meaning to a stored point.
+    /// The nearest points by meaning to a stored point. A point that isn't indexed yet has no neighbours.
     pub async fn near_point(&self, id: i64, filter: &Value, limit: usize) -> Result<Vec<(i64, f64)>> {
-        let result = self
-            .ok(
-                reqwest::Method::POST,
-                &format!("/collections/{COLLECTION}/points/query"),
-                Some(json!({ "query": id, "using": "text", "limit": limit, "filter": filter })),
-            )
-            .await?;
-        Ok(Self::ids(&result))
+        let own: Option<String> = {
+            let db = self.db.lock().await;
+            db.query_opt("SELECT embedding::text FROM knowledge.chunks WHERE source_type = $1 AND uri = $2", &[&SOURCE, &uri(id)])
+                .await?
+                .map(|r| r.get(0))
+        };
+        match own {
+            Some(v) => self.similar(&parse_vector(&v)?, filter, limit).await,
+            None => Ok(vec![]),
+        }
+    }
+
+    /// Meaning and keywords searched apart and fused by rank (RRF), best first. A query without keyword terms is
+    /// meaning-only; one whose terms match nothing falls back to meaning alone, as the fusion does.
+    pub async fn hybrid(&self, dense: &[f32], text: &str, filter: &Value, limit: usize) -> Result<Vec<i64>> {
+        // RRF over the two legs: each leg's rank contributes 1/(k + rank); a chunk found by both counts twice.
+        let mut fused: Vec<(String, f64)> = Vec::new();
+        let mut add = |list: Vec<String>| {
+            for (rank, uri) in list.into_iter().enumerate() {
+                match fused.iter_mut().find(|(u, _)| *u == uri) {
+                    Some((_, s)) => *s += 1.0 / (RRF_K + rank as f64 + 1.0),
+                    None => fused.push((uri, 1.0 / (RRF_K + rank as f64 + 1.0))),
+                }
+            }
+        };
+        add(self.nearest(dense, filter, limit).await?.into_iter().map(|(u, _)| u).collect());
+        let sql = format!(
+            "SELECT uri FROM knowledge.chunks \
+             WHERE source_type = $1 AND tsv @@ websearch_to_tsquery('english', $2){conds} \
+             ORDER BY ts_rank(tsv, websearch_to_tsquery('english', $2)) DESC LIMIT {limit}",
+            conds = conditions(filter)?
+        );
+        let rows: Vec<Row> = { let db = self.db.lock().await; db.query(&sql, &[&SOURCE, &text]).await? };
+        add(rows.iter().map(|r| r.get(0)).collect());
+        fused.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        Ok(fused.into_iter().filter_map(|(u, _)| point_of(&u)).collect())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
-    fn words() {
-        assert_eq!(tokens("The P100s' fans are LOUD, aren't they?"), vec!["p100s", "fan", "loud", "aren", "t"]);
-        let (a, _) = query_words("fan fans duct");
-        assert_eq!(a.len(), 2);
-        let weight = |(terms, values): (Vec<u32>, Vec<f32>)| values[terms.iter().position(|t| *t == term("fan")).unwrap()];
-        let short = weight(document_words("fan duct"));
-        let long = weight(document_words(&format!("fan {}", "word ".repeat(200))));
-        assert!(short > long, "a word counts for more in a short text");
+    fn filters_become_sql() {
+        let f = json!({
+            "must": [{ "key": "type", "match": { "any": ["item", "topic"] } }],
+            "must_not": [{ "must": [
+                { "key": "room", "match": { "value": "chat:x" } },
+                { "key": "at", "range": { "gte": 1700000000 } },
+            ] }],
+        });
+        let w = conditions(&f).unwrap();
+        assert!(w.contains("meta->>'type' IN ('item', 'topic')"), "{w}");
+        assert!(w.contains("NOT (meta->>'room' = 'chat:x' AND (meta->>'at')::bigint >= 1700000000)"), "{w}");
+    }
+
+    #[test]
+    fn no_filter_is_no_condition() {
+        assert_eq!(conditions(&Value::Null).unwrap(), "");
     }
 }
