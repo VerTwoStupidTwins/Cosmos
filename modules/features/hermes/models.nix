@@ -16,6 +16,13 @@
         api_key = modelKey;
         inherit model timeout;
       };
+      # Keep short auxiliary jobs within their output budgets when they share the reasoning model.
+      quickTask =
+        role: timeout:
+        onNabu role timeout
+        // {
+          extra_body.chat_template_kwargs.enable_thinking = false;
+        };
     in
     {
       services.hermes-agent = {
@@ -26,15 +33,14 @@
         };
         settings = {
           # main: Qwen4 35B in Radiance on the 7900 XT (modules/hosts/nabu/llm.nix). A request may reach 262K, but the
-          # cache behind all of them holds about one conversation that long, so a conversation compacts at 131K. It
-          # doesn't read images here; the vision role (the helper) does.
+          # cache behind all of them holds about one conversation that long, so a conversation compacts at 131K.
           model = {
             provider = "custom";
             base_url = models;
             api_key = modelKey;
             default = "main";
             context_length = 131072;
-            supports_vision = false;
+            supports_vision = true;
           };
 
           # Main thinks at high. Its Qwen4 template takes only off (Hermes' none), low, high and xhigh, and rejected the
@@ -81,15 +87,14 @@
           };
 
           auxiliary = {
-            # The helper's 96K is less than a conversation, so main compacts its own chats (as llm.nix says).
             compression = onNabu "main" 900 // {
               # A large summary spends minutes reading its prompt with no streamed output.
               no_progress_timeout = 600;
             };
-            title_generation = onNabu "helper" 120;
-            background_review = onNabu "helper" 300;
-            curator = onNabu "helper" 600;
-            vision = onNabu "vision" 120;
+            title_generation = quickTask "helper" 120;
+            background_review = quickTask "helper" 300;
+            curator = quickTask "helper" 600;
+            vision = quickTask "vision" 120;
             # The decision model, through its adapter on nabu (approval-adapter.py): Hermes asks over chat, d1-2B answers
             # through /v1/systemone. Asked as "decision", every check got a 501 and fell back to main.
             approval = onNabu "approval" 30;

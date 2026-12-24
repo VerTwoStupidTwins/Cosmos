@@ -23,8 +23,8 @@ Every model comes from nabu's llama-swap at `http://nabu.netbird.cloud:8080/v1`,
 
 | Role | Model | Card | What it does |
 |---|---|---|---|
-| main | Qwen4 35B-A3B (abliterated, Radiance IQ4R-V4) | RX 7900 XT, in Radiance | chats, subagents, long work; up to 8 requests at once, 262K a request over one shared cache (Hermes compacts at 131K); can read pictures, not yet used for it |
-| helper (vision) | Qwen3.5 9B "The Defiant Fable" | Tesla P100 (second) | names chats, reads pictures, does background jobs |
+| main | Qwen4 35B-A3B (abliterated, Radiance IQ4R-V4) | RX 7900 XT, in Radiance | chats, subagents, long work; up to 8 requests at once, 262K a request over one shared cache (Hermes compacts at 131K); reads pictures directly |
+| helper, vision | aliases of main | RX 7900 XT, same Radiance instance | names chats, reads pictures, does background jobs |
 | transcription | Whisper large-v3 | Tesla P100 (first) | speech to text, en |
 | speech | Qwen3-TTS 1.7B | Tesla P100 (first) | text to speech, with a cloned voice (female-b) designed for Hermes |
 | decision | Liquid d1-2B | Tesla P100 (first) | judges flagged commands, in one pass, about 80 ms |
@@ -37,7 +37,7 @@ lugh serves its own coder model on its Arc B580 via llama-swap on 127.0.0.1:8080
 
 Claude runs through the owner's subscription via the `claude-subscription-directsdk` plugin (`NousResearch/hermes-official-plugins`). Hermes' plugin staging fails on the read-only Nix store, so the plugin is staged as a writable copy at activation; log in once as `sudo -u hermes -H claude auth login`, and `CLAUDE_SUBSCRIPTION_DIRECTSDK_COMMAND` points at the `claude-code` package.
 
-Auxiliary roles have timeouts (`modules/features/hermes/models.nix`): compression on main (900s, `no_progress_timeout` 600 — a large summary spends minutes reading its prompt with no streamed output); title generation, background review, curator and vision on helper (120s, 300s, 600s, 120s); approval on decision (30s). The helper's 96K is less than a conversation, so main compacts its own chats.
+Auxiliary roles have timeouts (`modules/features/hermes/models.nix`): compression on main (900s, `no_progress_timeout` 600 — a large summary spends minutes reading its prompt with no streamed output); title generation, background review, curator and vision on the helper and vision aliases (120s, 300s, 600s, 120s); approval on decision (30s).
 
 ## Memory
 

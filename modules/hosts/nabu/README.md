@@ -13,10 +13,10 @@ The LLM server, named for the Mesopotamian god of scribes and wisdom.
 
 ## What it runs
 
-- **Radiance:** the main model on the 7900 XT, in a container behind llama-swap
+- **Radiance:** chat, helper and vision share Qwen4 on the 7900 XT, in a container behind llama-swap
   ([`radiance.nix`](../../llm/radiance.nix))
-- **llama.cpp on llama-swap:** the helper (which also reads pictures) on one P100; transcription, speech, decision,
-  embedding and reranking on the other ([`llm.nix`](llm.nix))
+- **llama.cpp on llama-swap:** transcription, speech, decision, embedding and reranking on the first P100
+  ([`llm.nix`](llm.nix)). The second P100 is free for image generation.
 - **Speech:** Qwen3-TTS with a cloned voice ([`speech.py`](speech.py))
 
 Power limits keep the three cards in budget on a 1200 W supply. The P100s' shroud fan follows their temperature from

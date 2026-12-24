@@ -1,11 +1,16 @@
-# nabu's models, served through llama-swap on port 8080. Measurements: /models/benchmarks/RESULTS.md on nabu.
-#
-# Clients ask for a role: main on the RX 7900 XT for chats, subagents and long work alike, in Radiance (a llama-swap
-# peer); helper, which names chats and reads pictures (also called vision), on one P100; transcription and speech,
-# Hermes' voice, on the other, with decision, embedding and reranker beside them.
+# modules/hosts/nabu/llm.nix
+# Radiance shares Qwen4 across chat, helper and vision. Only the first P100 runs auxiliary services.
+# Measurements live in /models/benchmarks/RESULTS.md on nabu.
 { config, ... }:
 let
   nixos = config.flake.modules.nixos;
+
+  # Memory, notes and editors still request these roles. Both servers must accept the same names.
+  mainAliases = [
+    "qwen4-35b"
+    "helper"
+    "vision"
+  ];
 
   helpers = "/models/helpers";
 
@@ -104,7 +109,7 @@ in
           memory.gpu-headroom-mib = 256;
           models.main = {
             model = "/models/qwen4-35b-radiance-unc/qwen4-35b-a3b-uncensored-iq4r-v4.rad";
-            aliases = [ "qwen4-35b" ];
+            aliases = mainAliases;
             tp = 1;
             kv-cache-dtype = "i8";
             # Any request can reach the model's full 262K; the cache is shared, about one full-length conversation.
@@ -138,54 +143,9 @@ in
       };
       llm.peers.radiance = {
         proxy = "http://127.0.0.1:${toString config.radiance.port}";
-        models = [
-          "main"
-          "qwen4-35b"
-        ];
+        models = [ "main" ] ++ mainAliases;
         # Long answers stream for many minutes; Radiance takes a minute or more to load after a restart.
         timeouts.responseHeader = 600;
-      };
-
-      # Qwen3.5 9B "The Defiant Fable" (DavidAU: Heretic-uncensored, then trained further; the plusIQ TOOLS build with
-      # its MTP head, Q6_K), 2026-12-06. It replaced Gemma 4 12B (SC117's heretic QAT): on a P100 through the fork it
-      # reads ~700 tokens a second against 390 and writes 68-78 against 50-80, kept 15 and 16 of 16 facts in the
-      # compaction test (Gemma 14 and 15) and named all five chats, explicit ones too. It names the agent's chats and
-      # does its background jobs; main compacts its own. MiniCPM5 15B-A2.5B was tried too: summaries ran to the
-      # token cap and it refused explicit titles.
-      # It reads pictures too, as vision: at 1024 tokens a picture as well as Gemma did (the user's handwritten note
-      # 1 error in 49 words, the table 5 in 79, a styled note none) in ~2.7 s; at its default ~4,200 tokens it took
-      # 15 s. 13.1 GB of the card's 16 with speech beside it.
-      llm.models.helper = {
-        backend = "cuda";
-        aliases = [ "defiant-fable-9b" ];
-        args =
-          let
-            dir = "${helpers}/defiant-fable-9b";
-          in
-          [
-            "-m ${dir}/Qwen3.5-9B-The-Defiant-Fable-Uncnr-Heretic-plusIQ-TOOLS-NEO-MAX-MTP-Q6_K.gguf"
-            # The second P100 in PCI order; the first transcribes and speaks.
-            "-dev CUDA1"
-            "-ngl 99"
-            "-fa on"
-            # Shared by two slots, so a title needn't wait for another job.
-            "-c 96000"
-            "-np 2"
-            "--kv-unified"
-            "-ctk q8_0 -ctv q8_0"
-            # Its own MTP head drafts two tokens at a time.
-            "--spec-type draft-mtp"
-            "--spec-draft-n-max 2"
-            "--mmproj ${dir}/mmproj-F16.gguf"
-            "--image-max-tokens 1024"
-            "--jinja"
-            # Steady sampling for background jobs; it doesn't think (the helper test ran without it).
-            "--temp 0.3 --top-p 0.95"
-          ];
-        requestDefaults = {
-          helper.chat_template_kwargs.enable_thinking = false;
-          vision.chat_template_kwargs.enable_thinking = false;
-        };
       };
 
       # Hermes' voice: Qwen3-TTS 1.7B Base (Q8) on the first P100 beside transcription, cloning a voice designed with
