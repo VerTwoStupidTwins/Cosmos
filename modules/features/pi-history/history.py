@@ -1,6 +1,9 @@
 """Local operator view of one Pi Durable conversation at a time."""
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager
+from collections import Counter
+import shutil
+import tempfile
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -16,25 +19,64 @@ SESSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
 MAX_PAGE = 100
 
 
-def connect(folder):
-    path = folder / "store.sqlite"
-    if folder.is_symlink() or path.is_symlink() or not path.is_file():
-        raise ValueError("missing store")
-    uri = path.as_uri() + "?mode=ro"
-    db = sqlite3.connect(uri, uri=True, timeout=1)
+def open_reader(path):
+    db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=1)
     try:
+        db.execute("PRAGMA query_only=ON")
+        db.execute("PRAGMA trusted_schema=OFF")
         db.execute("PRAGMA schema_version").fetchone()
-    except sqlite3.OperationalError as error:
+        return db
+    except Exception:
         db.close()
-        # A closed WAL database may need a shared-memory file the sandbox cannot create.
-        # Never ignore a live WAL or a pending rollback journal.
-        if (error.sqlite_errorcode & 255) != sqlite3.SQLITE_READONLY or any(
-                Path(str(path) + suffix).exists() for suffix in ("-wal", "-shm", "-journal")):
+        raise
+
+
+def stamp(path):
+    if path.is_symlink():
+        raise ValueError("unsafe_path")
+    if not path.exists():
+        return None
+    if not path.is_file():
+        raise ValueError("unsafe_path")
+    st = path.stat()
+    return st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+@contextmanager
+def reader(folder):
+    path = folder / "store.sqlite"
+    wal = folder / "store.sqlite-wal"
+    journal = folder / "store.sqlite-journal"
+    if folder.is_symlink() or any(p.is_symlink() for p in (path, wal, journal, folder / "store.sqlite-shm")):
+        raise ValueError("unsafe_path")
+    if not path.is_file():
+        raise ValueError("missing_store")
+    try:
+        db = open_reader(path)
+    except sqlite3.OperationalError as error:
+        if (error.sqlite_errorcode & 255) not in (sqlite3.SQLITE_READONLY, sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_IOERR):
             raise
-        db = sqlite3.connect(uri + "&immutable=1", uri=True)
-    db.execute("PRAGMA query_only=ON")
-    db.execute("PRAGMA trusted_schema=OFF")
-    return db
+    else:
+        with closing(db):
+            yield db
+        return
+
+    # SQLite may need to rebuild the WAL index after a worker exits. Rebuild it only
+    # on a stable private copy. Immutable mode on the original could omit recent turns.
+    sources = (path, wal, journal)
+    before = tuple(map(stamp, sources))
+    if before[2] or not before[0]:
+        raise ValueError("recovery_pending")
+    if sum(s[1] for s in before if s) > 64 * 1024 * 1024:
+        raise ValueError("snapshot_too_large")
+    with tempfile.TemporaryDirectory() as directory:
+        for source, state in zip(sources, before):
+            if state:
+                shutil.copyfile(source, Path(directory) / source.name)
+        if before != tuple(map(stamp, sources)):
+            raise ValueError("store_changed")
+        with closing(open_reader(Path(directory) / path.name)) as db:
+            yield db
 
 
 def timestamp(value):
@@ -43,21 +85,31 @@ def timestamp(value):
 
 def listing(root):
     rows = []
-    skipped = 0
+    issues = Counter()
     for folder in root.iterdir():
         if not SESSION.fullmatch(folder.name) or not folder.is_dir():
             continue
         try:
-            with closing(connect(folder)) as db:
+            with reader(folder) as db:
+                if not db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?",
+                                  (TABLE.strip('"'),)).fetchone():
+                    issues["no_transcript_table"] += 1
+                    continue
                 for cid, count, last in db.execute(f"""
                     SELECT conversation_id, count(*), max(json_extract(record,'$.model[0].timestamp'))
                     FROM {TABLE} WHERE json_extract(record,'$.kind')='pi.harness.input'
                     GROUP BY conversation_id"""):
                     rows.append(dict(session=folder.name, conversation=cid, inputs=count,
                                      last_input=timestamp(last) if last else ""))
-        except (sqlite3.Error, ValueError):
-            skipped += 1
-    return {"conversations": sorted(rows, key=lambda r: r["last_input"], reverse=True), "skipped": skipped}
+        except sqlite3.Error as error:
+            issues[getattr(error, "sqlite_errorname", "sqlite_error")] += 1
+        except ValueError as error:
+            issues[str(error) if str(error) in {"unsafe_path", "missing_store", "recovery_pending",
+                                                "snapshot_too_large", "store_changed"} else "invalid_record"] += 1
+        except OSError:
+            issues["filesystem_error"] += 1
+    return {"conversations": sorted(rows, key=lambda r: r["last_input"], reverse=True),
+            "skipped": sum(issues.values()), "skip_reasons": dict(issues)}
 
 
 def selected(db, cid, before, limit):
@@ -118,7 +170,7 @@ def query(root, request):
         raise ValueError()
     if limit > MAX_PAGE:
         raise ValueError()
-    with closing(connect(root / session)) as db:
+    with reader(root / session) as db:
         return selected(db, cid, before, limit)
 
 

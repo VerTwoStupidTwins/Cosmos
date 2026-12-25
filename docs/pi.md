@@ -183,9 +183,15 @@ The reader groups entries by typed human input. It skips private and profile com
 chat digests, expanded mentions, system prompts and reasoning blocks. It returns tool names, errors
 and timings when recorded. Only `cosmos_host_check` includes selected arguments and result text.
 Pages contain up to 100 turns. Input text is capped at 4,000 characters, assistant text at 8,000 per
-block and diagnostic results at 8,192 per block. A skipped store or an empty response may indicate
-a changed Pi storage format. The reader uses the pinned Durable schema and opens SQLite read-only.
+block and diagnostic results at 8,192 per block. The reader uses the pinned Durable schema and opens SQLite read-only.
 It has no HTTP endpoint, no arbitrary file or SQL input and no write operation.
+
+Check `skip_reasons` in the listing for aggregate store errors. A skipped directory does
+not necessarily represent a conversation. If SQLite cannot open a store read-only because
+its WAL index needs rebuilding, the reader retries on a private temporary copy of the database
+and write-ahead log. This fallback skips changing files, pending rollback journals and copies
+over 64 MiB. No copy is retained after the service exits. Deleted sessions cannot be recovered
+from the live stores by this command.
 
 ## Data and authority
 

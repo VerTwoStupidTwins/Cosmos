@@ -53,7 +53,7 @@ class Transcript(unittest.TestCase):
         self.assertNotIn("SECRET", str([index, page, prior]))
 
     def test_read_only(self):
-        with history.closing(history.connect(self.root / "fixture")) as db:
+        with history.reader(self.root / "fixture") as db:
             with self.assertRaises(sqlite3.OperationalError):
                 db.execute(f"DELETE FROM {history.TABLE}")
         (self.root / "link").symlink_to(self.root / "fixture")
@@ -79,3 +79,28 @@ class Transcript(unittest.TestCase):
                     result = json.loads(client.recv(4096))
                     self.assertEqual("error" in result, args[0] == "delete")
                     self.assertEqual("response" in str(result), args[0] == "show")
+
+    def test_snapshot_includes_wal(self):
+        from unittest.mock import patch
+        self.add("user", "recent")
+        self.add("assistant", "uncheckpointed")
+        original = history.open_reader
+
+        def simulate_read_only(path):
+            if path.parent == self.root / "fixture":
+                error = sqlite3.OperationalError("cannot create WAL index")
+                error.sqlite_errorcode = sqlite3.SQLITE_READONLY
+                raise error
+            return original(path)
+
+        with patch.object(history, "open_reader", simulate_read_only):
+            result = history.query(self.root, ["show", "fixture", 1, 100, 1])
+            self.assertIn("uncheckpointed", str(result))
+            self.assertEqual(history.listing(self.root)["skipped"], 0)
+
+    def test_skip_reasons(self):
+        (self.root / "missing").mkdir()
+        (self.root / "empty").mkdir()
+        (self.root / "empty/store.sqlite").touch()
+        report = history.listing(self.root)
+        self.assertEqual(report["skip_reasons"], {"missing_store": 1, "no_transcript_table": 1})

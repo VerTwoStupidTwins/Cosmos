@@ -36,7 +36,7 @@
           NoNewPrivileges = true;
           ProtectSystem = "strict";
           ProtectHome = true;
-          PrivateTmp = true;
+          TemporaryFileSystem = [ "/tmp:rw,nosuid,nodev,noexec,size=80M,mode=1777" ];
           PrivateDevices = true;
           PrivateNetwork = true;
           CapabilityBoundingSet = "";
