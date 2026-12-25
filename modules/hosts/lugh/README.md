@@ -13,9 +13,7 @@ The homelab's infrastructure server, named for the Irish god of many skills.
 - **Building:** builds for the other hosts and serves them from the Attic binary cache; installs new hosts over the
   network on demand (PXE, [`netboot.nix`](../../features/netboot.nix))
 - **Core services:** Blocky DNS, Pocket ID (single sign-on), Forgejo (this repo's origin), the homepage
-- **Hermes:** the homelab's agent, with its memory in PostgreSQL and tools for the notes vaults. It
-  diagnoses every host and fixes what it may ([hermes-hosts.nix](../../features/hermes-hosts.nix)); the rest waits for
-  the owner, who answers with `hermes-approve` or on Telegram
+- **Hermes** runs in Pi Roam on loopback with Nabu as its model provider. See [the rollout guide](../../../docs/pi.md).
 - **Apps:** Actual (budget), Miniflux (RSS), LanguageTool, Homebox, LubeLogger
 - **Play:** Wolf game streaming on the B580, Foundry VTT, modded Minecraft, all over NetBird
 

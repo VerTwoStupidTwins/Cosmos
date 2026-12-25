@@ -1,5 +1,0 @@
-name: research-routing
-version: 2.0.0
-description: "Delegation strategy: research, UI design and planning subagents run on ChatGPT through the owner's subscription, coding subagents as the code profile, and every other subagent keeps the local route."
-author: twins
-kind: backend

@@ -126,13 +126,10 @@ in
     imports = [ inputs.nix-topology.nixosModules.default ];
   };
 
-  # The homelab map for Hermes, in its home (its SOUL.md points it there).
-  flake.modules.nixos.hermes = {
-    services.hermes-agent.hermesHomeFiles."homelab-map.md" =
-      render config.flake.topology.x86_64-linux.config;
-  };
-
-  perSystem = {
+  perSystem = { pkgs, ... }: {
+    packages.homelab-map = pkgs.writeText "homelab-map.md" (
+      render config.flake.topology.x86_64-linux.config
+    );
     topology.modules = [
       (
         { config, ... }:

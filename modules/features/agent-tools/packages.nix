@@ -22,7 +22,7 @@ let
           // extra
         );
     in
-    # Keep the retired web server out of CI. Hermes uses its built-in search backend.
+    # Keep the retired web server out of CI.
     lib.mapAttrs build {
       figures = { };
       hermes-remote = { };

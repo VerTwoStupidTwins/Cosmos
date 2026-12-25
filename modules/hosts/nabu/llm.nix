@@ -98,7 +98,7 @@ in
         devicePrefix = "CPU";
       };
 
-      # Hermes on lugh thinks with these models (modules/features/hermes/models.nix).
+      # Pi Roam on lugh uses main. The other roles remain available to local clients.
       llm.openOnMesh = true;
 
       # main: Qwen4 35B-A3B, OpenUncensored's rank-2 ablation as davetha's Radiance IQ4R-V4 container (GPTQ-fitted 4-bit

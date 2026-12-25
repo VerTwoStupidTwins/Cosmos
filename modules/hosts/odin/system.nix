@@ -28,7 +28,6 @@ in
         nixos.coding-agents
         nixos.monitor-station
         nixos.netbird-api
-        nixos.hermes-desktop
         nixos.observed
         nixos.backup
       ];

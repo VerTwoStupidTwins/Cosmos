@@ -20,7 +20,7 @@
   # Wrapped is built from the monthly numbers kept in /var/lib/gazette/stats, since Prometheus keeps only 90 days.
   #
   # Secrets: gazette-miniflux-token (Miniflux → Settings → API Keys), gazette-forgejo-token (read-only, the CI token),
-  # gazette-ntfy-token (the gazette account in ntfy-env, publish to gazette only); Hermes' Tavily key; the homepage's
+  # gazette-ntfy-token (the gazette account in ntfy-env, publish to gazette only); the Tavily key; the homepage's
   # weather place. Without one, its section is left out and the paper still goes out.
   flake.modules.nixos.gazette =
     {
@@ -46,7 +46,7 @@
         gazette-miniflux-token = hostSecret "gazette-miniflux-token";
         gazette-forgejo-token = hostSecret "gazette-forgejo-token";
         gazette-ntfy-token = hostSecret "gazette-ntfy-token";
-        # The same web search key Hermes uses (hermes.nix), for the AI Dispatch and judging prophecies.
+        # Web search for the AI Dispatch and judging prophecies.
         tavily-api-key.sopsFile = ../../secrets/common.yaml;
       };
 

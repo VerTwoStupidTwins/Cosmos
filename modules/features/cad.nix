@@ -1,6 +1,6 @@
 # modules/features/cad.nix
-# Blender and FreeCAD on brigid for Hermes to model with: Blender for the look of a design, FreeCAD for its exact parts.
-# Each app runs with an MCP add-on that takes commands, Python included, over the network; Hermes on lugh drives them
+# Blender and FreeCAD on brigid for a remote client to model with: Blender for the look of a design, FreeCAD for its exact parts.
+# Each app runs with an MCP add-on that takes commands, Python included, over the network; a remote client on lugh drives them
 # with the matching MCP servers. brigid is the CAD desk because it stays on (no idle suspend), so a long session can run
 # while nobody is there; tenjin travels.
 #
@@ -65,7 +65,7 @@ let
         pyproject = true;
         src = blenderSrc;
         # The server reads the images Blender renders (look, viewport screenshots) from its own disk, at a path on
-        # its own machine: with Hermes on lugh and Blender on brigid, the file is written on brigid and never found.
+        # its own machine: with a remote client on lugh and Blender on brigid, the file is written on brigid and never found.
         # Patched to have Blender write to its own /tmp (which its sandbox has) and send the bytes back over the
         # connection.
         patches = [ ./cad/blender-mcp-remote-files.patch ];
@@ -101,7 +101,7 @@ in
   cosmos.netbird = {
     groups.CosmosCad = {
       members = [ "brigid" ];
-      description = "the CAD desk (brigid): Blender and FreeCAD for Hermes to model with";
+      description = "the CAD desk (brigid): Blender and FreeCAD for a remote client to model with";
     };
     policies.CosmosCad = {
       from = [ "CosmosInfra" ];
@@ -111,7 +111,7 @@ in
         ports.freecad
         ports.blender
       ];
-      why = "Hermes on lugh drives Blender and FreeCAD on brigid (cad.nix), while their sandboxed launchers have them open";
+      why = "a remote client on lugh drives Blender and FreeCAD on brigid (cad.nix), while their sandboxed launchers have them open";
     };
   };
 
@@ -229,14 +229,14 @@ in
           xdg.desktopEntries = {
             blender-cad = {
               name = "Blender (CAD)";
-              comment = "Blender in the CAD sandbox (~/CAD), open to Hermes";
+              comment = "Blender in the CAD sandbox (~/CAD), open to a remote client";
               exec = "cad-sandbox blender";
               icon = "blender";
               categories = [ "Graphics" ];
             };
             freecad-cad = {
               name = "FreeCAD (CAD)";
-              comment = "FreeCAD in the CAD sandbox (~/CAD), open to Hermes";
+              comment = "FreeCAD in the CAD sandbox (~/CAD), open to a remote client";
               exec = "cad-sandbox freecad";
               icon = "org.freecad.FreeCAD";
               categories = [ "Graphics" ];
@@ -251,57 +251,4 @@ in
       '') (builtins.attrValues ports);
     };
 
-  # Hermes' side, on lugh: the two MCP servers, pointed at brigid.
-  flake.modules.nixos.hermes =
-    {
-      config,
-      lib,
-      pkgs,
-      ...
-    }:
-    let
-      cad = cadPackages pkgs;
-    in
-    {
-      sops.secrets.freecad-mcp-token-hermes = {
-        sopsFile = ../../secrets/${config.networking.hostName}.yaml;
-        key = "freecad-mcp-token";
-        owner = "hermes";
-        mode = "0400";
-      };
-
-      services.hermes-agent = {
-        # Blender: shapes, materials and renders for the look, through code it runs, with viewport screenshots to
-        # check the result. Its own add-on telemetry is opt-in (off); the server's anonymous usage record is turned off
-        # here. Poly Haven's free assets stay; the paid generators are left out.
-        mcpServers.blender = {
-          command = lib.getExe cad.blenderMcp;
-          env = {
-            BLENDER_HOST = peers.brigid.ip;
-            BLENDER_PORT = toString ports.blender;
-            DISABLE_TELEMETRY = "true";
-          };
-          # The paid generators (Hyper3D, World Labs, fal) need accounts, and trajectory feedback only feeds the
-          # author's opt-in data collection.
-          tools.exclude = [
-            "generate_3d"
-            "generate_gaussian_world"
-            "generate_image"
-            "generate_video"
-            "record_trajectory_feedback"
-          ];
-        };
-        # FreeCAD: exact parts, through its objects and Python, with view screenshots. Its headless mode would run
-        # FreeCAD here on lugh, where there is none, so that tool is left out.
-        mcpServers.freecad = {
-          command = toString (
-            pkgs.writeShellScript "freecad-mcp" ''
-              FREECAD_MCP_TOKEN=$(cat ${config.sops.secrets.freecad-mcp-token-hermes.path}) \
-                exec ${lib.getExe cad.freecadMcp} --host ${peers.brigid.ip}
-            ''
-          );
-          tools.exclude = [ "execute_code_headless" ];
-        };
-      };
-    };
 }

@@ -498,7 +498,7 @@ def commits(start, end):
     return found
 
 
-NOTABLE = re.compile(r"linux|llama|mesa|rocm|cuda|nvidia|kernel|firefox|niri|quickshell|forgejo|grafana|prometheus|minecraft|foundry|hermes|zed|helix")
+NOTABLE = re.compile(r"linux|llama|mesa|rocm|cuda|nvidia|kernel|firefox|niri|quickshell|forgejo|grafana|prometheus|minecraft|foundry|pi-roam|zed|helix")
 
 
 def upstream(day):

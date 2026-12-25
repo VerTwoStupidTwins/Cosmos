@@ -1,5 +1,5 @@
 # modules/features/networking/netbird-management.nix
-# Neither Hermes nor Telegram can read the credential that the approved writer uses on lugh.
+# Only the owner invokes the writer on lugh.
 {
   agentTools,
   config,
@@ -38,7 +38,6 @@ let
         name = "netbird-plan";
         text = ''
           token=/run/secrets/netbird-api-token
-          if [[ ! -r "$token" ]]; then token=/run/secrets/netbird-api-token-hermes; fi
           exec ${manager} plan "$token"
         '';
       };
@@ -72,68 +71,18 @@ in
     ];
   };
 
-  flake.modules.nixos.hermes =
+  flake.modules.nixos.netbird-writer =
     { config, pkgs, ... }:
     let
       t = tools pkgs;
-      enabled = config.netbirdManagement.telegram;
-      mcp = t.mcp config.sops.secrets.netbird-api-token-hermes.path;
     in
     {
-      options.netbirdManagement.telegram = lib.mkEnableOption "NetBird approvals through the Hermes Telegram bridge";
       options.netbirdManagement.enable = lib.mkEnableOption "owner-approved writes on lugh";
       config = {
-        assertions = [
-          {
-            assertion =
-              !enabled
-              || (config.netbirdManagement.enable && config.systemd.services.hermes-telegram.enable or false);
-            message = "Telegram approvals need the NetBird writer and Hermes Telegram bridge.";
-          }
-        ];
-        services.hermes-agent.mcpServers.netbird =
-          mcp
-          // lib.optionalAttrs enabled {
-            args = mcp.args ++ [
-              "--approval-socket"
-              "/run/netbird-approval/approval.sock"
-            ];
-            timeout = 540;
-          };
-        users.groups.netbird-approval = lib.mkIf enabled {
-          members = [
-            "hermes"
-            "hermes-telegram"
-          ];
-        };
-        systemd.services.netbird-approval = lib.mkIf enabled {
-          description = "NetBird changes approved by the owner through Telegram";
-          wantedBy = [ "multi-user.target" ];
-          after = [ "network.target" ];
-          serviceConfig = {
-            DynamicUser = true;
-            User = "netbird-writer";
-            Group = "netbird-approval";
-            RuntimeDirectory = "netbird-approval";
-            RuntimeDirectoryMode = "0750";
-            UMask = "0077";
-            ExecStart = "${lib.getExe pkgs.python3} -I -B ${./netbird-management}/broker.py ${t.declaration}";
-            LoadCredential = "manager:${config.sops.secrets.netbird-manager-token.path}";
-            Restart = "on-failure";
-            RestartSec = 5;
-            NoNewPrivileges = true;
-            ProtectSystem = "strict";
-            ProtectHome = true;
-            PrivateTmp = true;
-            PrivateDevices = true;
-            RestrictAddressFamilies = [
-              "AF_UNIX"
-              "AF_INET"
-              "AF_INET6"
-            ];
-            CapabilityBoundingSet = "";
-            LimitCORE = 0;
-          };
+        sops.secrets.netbird-api-token = {
+          sopsFile = ../../../secrets/common.yaml;
+          owner = "root";
+          mode = "0400";
         };
         environment.systemPackages = [
           t.plan
@@ -154,7 +103,6 @@ in
           sopsFile = ../../../secrets/lugh.yaml;
           owner = "root";
           mode = "0400";
-          restartUnits = lib.optional enabled "netbird-approval.service";
         };
       };
     };

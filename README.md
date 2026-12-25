@@ -26,7 +26,7 @@ The built hosts are on a NetBird mesh, back up daily with restic, and report to 
 | `modules/base/` | What every host gets: Nix settings, SSH, NetBird, sops, users |
 | `modules/desktop/` | niri, the Quickshell bar, theme, apps |
 | `modules/server/`, `modules/laptop/`, `modules/gpu/` | Role and hardware modules |
-| `modules/features/` | Standalone services and feature groups in infrastructure, networking, observability, media and hermes |
+| `modules/features/` | Standalone services and feature groups in infrastructure, networking, observability, media and Pi |
 | `modules/llama/`, `modules/llm/` | llama.cpp builds per backend and llama-swap |
 | `modules/inventory.nix` | Typed host metadata declared in each host’s system.nix |
 | `modules/checks/` | Cross-host consistency checks |
@@ -130,7 +130,7 @@ to enforce the same checks as CI. Neither operation reads live service data or c
 
 The report discovers enabled systemd units with StateDirectory and writable absolute OCI bind mounts outside
 /dev, /run, /proc and /sys. It also checks recovery paths for PostgreSQL dumps, Minecraft archives, Forgejo,
-Hermes, notes and RomM. Add other essential paths to `required` in [the check](modules/checks/backup.nix) when a
+Pi Roam, notes and RomM. Add other essential paths to `required` in [the check](modules/checks/backup.nix) when a
 service keeps data elsewhere. A missing required path always fails CI.
 
 [The baseline](modules/checks/backup/review.json) records existing gaps, including deliberately excluded data.

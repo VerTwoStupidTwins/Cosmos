@@ -14,37 +14,13 @@ nix run .#netbird-plan
 ```
 
 The installed `netbird-plan` and MCP tools use the declaration deployed on their own host.
-Desktops and Hermes share three read-only tools under server `netbird`.
+Desktops expose three read-only tools under server `netbird`.
 
 - `validate` checks the management scope offline.
 - `plan` shows individual changes, their fingerprints and blocked resources.
 - `access` with view `drift` compares the whole account, including unmanaged entries.
 
 Treat the preview as private. It can include live device names. Keep it out of Git and public CI logs.
-
-## Telegram approvals on lugh
-
-After merging, rebuild lugh and restart `hermes-agent`, `hermes-backend` and `hermes-telegram` to pick up
-the socket group and new MCP settings. The existing Telegram bot and NetBird credentials are sufficient.
-Check `systemctl status netbird-approval hermes-telegram` before trying an approval.
-
-1. Ask Hermes for a NetBird plan. Review the proposed change and resolve any blocked resources first.
-2. Ask for one change from the deployed plan. Hermes submits its fingerprint with `request_apply` and waits.
-3. Check the independently generated preview in the private Approvals topic. Only the configured owner
-   in that chat can answer. Approving authorizes one immediate write. Deny a request to test delivery
-   without applying it. The four-minute window starts when the writer prepares the preview.
-4. The writer checks live state again, applies the matching change once, then reads back the result.
-   Telegram and Hermes report the outcome. If interrupted or unconfirmed, check live drift before retrying.
-   A pending request can still be approved if the chat with Hermes disconnects. Deny it or let it expire.
-
-Only one request can be active, with a one-minute cooldown. Restarting the writer invalidates pending
-buttons. Avoid simultaneous CLI and Telegram changes. Oversized previews require the local command.
-The bridge authenticates the sender and checks the topic, message, text and request ID. Linux socket
-credentials distinguish the requesting Hermes account from the Telegram bridge. Only the isolated writer
-receives the manager credential from systemd. The desktop MCP servers cannot request a write.
-
-Set `netbirdManagement.telegram = false;` and rebuild to keep only local approvals. Disable both
-management options to return to previews alone.
 
 ## Scope
 
@@ -63,14 +39,13 @@ changes separately and rerun the planner before applying a dependent policy. The
 
 ## Enable owner-approved writes on lugh
 
-Lugh enables the writer and Telegram bridge. For a fresh installation, keep CosmosAuditor read-only.
+Lugh enables the local writer. For a fresh installation, keep CosmosAuditor read-only.
 
 1. Create a separate service user and token in NetBird. Check the
    [role permissions](https://docs.netbird.io/manage/team/user-roles) for Access Control and read access
    to peers. Network Admin also grants powers beyond this tool. Never pass this token to an agent.
-2. Add the token as `netbird-manager-token` in `secrets/lugh.yaml` with sops. Root owns the file and systemd delivers a private copy to the writer.
+2. Add the token as `netbird-manager-token` in `secrets/lugh.yaml` with sops. Root owns the file.
 3. Set `netbirdManagement.enable = true;` inside `hosts.lugh`, review and merge, then rebuild lugh.
-   For Telegram also enable `netbirdManagement.telegram` and follow the restart steps above.
 4. Run the installed `netbird-plan` on lugh as root. Check the deployed declaration and the full drift
    view. For one approved change, run `sudo /run/current-system/sw/bin/netbird-apply FINGERPRINT` from
    an owner terminal on lugh. The command displays a fresh preview and asks for the resource name.

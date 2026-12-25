@@ -23,10 +23,9 @@ in
       nixos.coding-agents
       nixos.monitor-station
       nixos.netbird-api
-      nixos.hermes-desktop
       nixos.observed
       nixos.backup
-      # Blender and FreeCAD for Hermes to model with, sandboxed (cad.nix).
+      # Blender and FreeCAD, sandboxed (cad.nix).
       nixos.cad
     ];
 

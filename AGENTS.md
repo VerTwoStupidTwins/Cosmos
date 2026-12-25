@@ -121,6 +121,6 @@ before merging.
 
 The owner deploys, not agents. Each host runs a commit from main, so a host's health report names exactly what is
 live: the change is built (by CI for a pull request, or `rebuild-<host> build`), committed or merged, then the owner
-runs `rebuild-<host>` (switch) from a clean tree. Changes to Hermes' settings or MCP servers also need hermes-agent
-and hermes-backend restarted on lugh. When you finish a change, say which hosts need a rebuild and anything else the
+runs `rebuild-<host>` (switch) from a clean tree. Changes to the Pi runtime are managed by
+pi-roam.service on lugh. When you finish a change, say which hosts need a rebuild and anything else the
 owner has to do by hand.

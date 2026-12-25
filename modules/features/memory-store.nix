@@ -3,8 +3,7 @@
 {
   # The homelab's knowledge database ("homelab" on lugh's PostgreSQL) and what fills it.
   #
-  # The memory service: the Rust memory server (agent-tools/memory) serving MCP over HTTP on loopback for Hermes and
-  # its memory plugin (hermes/plugins.nix), and consolidating conversations once they go quiet. Its truth — items, topics,
+  # The memory service exposes MCP on loopback and consolidates quiet conversations. Items, topics,
   # exchanges and every change to them — lives in PostgreSQL beside the index derived from it, so anything derived can
   # be wiped and rebuilt at any time. On its first start it took over the old Matrix agent's database file, and moved
   # that file's points into PostgreSQL once; Qdrant, which used to hold the vectors, is gone with the move.
@@ -22,6 +21,7 @@
     }:
     let
       database = "homelab";
+      owner = "twins";
       dsn = "host=/run/postgresql dbname=${database}";
 
       servicePort = 8095;
@@ -64,7 +64,7 @@
           type = lib.types.str;
           readOnly = true;
           default = "http://127.0.0.1:${toString servicePort}/mcp";
-          description = "The memory service's MCP endpoint, for Hermes.";
+          description = "The memory service's MCP endpoint.";
         };
         vaultSearchArgs = lib.mkOption {
           type = lib.types.functionTo (lib.types.listOf lib.types.str);
@@ -106,21 +106,18 @@
                 # The old SQLite file, moved into PostgreSQL on the first start only.
                 "--import"
                 "${stateDir}/memory.sqlite"
-                # grafana and the owner inspect with psql; notes and Hermes write through their tools.
+                # grafana and the owner inspect with psql; the notes indexers write through their tools.
                 "--reader"
                 "grafana"
                 "--reader"
-                "twins"
+                owner
                 "--writer"
                 "notes"
-                "--writer"
-                "hermes"
                 # nabu's llama-swap: embedding, reranker, and helper for consolidation.
                 "--models"
                 "http://nabu.netbird.cloud:8080"
                 "--listen"
                 "127.0.0.1:${toString servicePort}"
-                "--hermes"
               ];
               Restart = "always";
               RestartSec = 5;
@@ -189,14 +186,15 @@
           monitor.units = map (collection: "${collection}-index") (lib.attrNames indexedVaults);
         }
         {
-          # The knowledge database joins the instance hermes-hosts declares (incidents, hosts): one more database and
-          # two more roles, and pgvector for the vectors. Its data dumps with every other database nightly.
+          # Keep the knowledge database and pgvector independent of the agent runtime.
           services.postgresql = {
             enable = true;
             package = pkgs.postgresql.withPackages (ps: [ ps.pgvector ]);
             ensureDatabases = [ database ];
             ensureUsers = map (name: { inherit name; }) [
               "memory"
+              "grafana"
+              owner
               "notes"
             ];
           };
@@ -211,7 +209,7 @@
           # For the homelab map (modules/topology.nix).
           topology.self.services.postgresql = {
             name = "PostgreSQL";
-            info = "local socket; databases incidents, hosts, ${database}";
+            info = "local socket; database ${database}";
             details.role.text = "The knowledge database: the memory service's truth and the index derived from every source (pgvector), with headroom for more domains.";
           };
 

@@ -77,7 +77,7 @@ in
       ];
     };
 
-    # Traces: each turn of an agent as one tree of model calls, tools, approvals and subagents (Hermes, hermes/plugins.nix),
+    # Traces: each turn of an agent as one tree of model calls, tools, approvals and subagents,
     # pushed over OTLP/HTTP on loopback, and every host's Nix commands, builds and substitutions, through its Alloy. Grafana shows them (Explore → Tempo). Single binary on the local disk, kept 30
     # days; no usage reports to Grafana Labs.
     services.tempo = {
@@ -97,7 +97,7 @@ in
           distributor = {
             # The default 2 KB would cut prompts and replies mid-way.
             max_attribute_bytes = 131072;
-            # Every address: Hermes posts on loopback, every watched host's Alloy over NetBird (Nix's traces,
+            # Every address: local clients post on loopback, every watched host's Alloy over NetBird (Nix's traces,
             # observed.nix). The firewall opens it on nb-wt0 only, as for Loki and Pyroscope.
             receivers.otlp.protocols.http.endpoint = "0.0.0.0:${toString ports.tempoOtlp}";
           };

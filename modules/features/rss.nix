@@ -49,7 +49,7 @@
       topology.self.services.miniflux = {
         name = "Miniflux";
         info = "rss.gatica.one";
-        details.role.text = "RSS reader, with an API for phone apps and Hermes.";
+        details.role.text = "RSS reader, with an API for phone apps.";
       };
 
       web.sites.rss = {

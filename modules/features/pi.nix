@@ -1,0 +1,163 @@
+# modules/features/pi.nix
+# A private Roam server on lugh. Its account has no vault, host or deployment credentials.
+{ config, lib, ... }:
+let
+  nabu = config.cosmos.netbird.peers.nabu.ip;
+  package =
+    pkgs:
+    let
+      # Roam requires 26.15.1. The flake pins 26.15.0, so use the official Linux x64 binary at runtime.
+      runtime = pkgs.stdenv.mkDerivation {
+        pname = "pi-node";
+        version = "26.15.1";
+        src = pkgs.fetchurl {
+          url = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.xz";
+          hash = "sha256-OC5/iklsJC/PogY9I9eQTLWwYppssFniZUjwR1EeQa4=";
+        };
+        nativeBuildInputs = [ pkgs.autoPatchelfHook ];
+        buildInputs = [ pkgs.stdenv.cc.cc.lib ];
+        dontBuild = true;
+        installPhase = "install -Dm755 bin/node $out/bin/node";
+      };
+    in
+    pkgs.buildNpmPackage {
+      pname = "pi-roam";
+      version = "1.11.0";
+      nodejs = pkgs.nodejs_26;
+      # The upstream npm release includes the compiled server and its built-in plugins.
+      src = ./pi;
+      npmDepsHash = "sha256-kZdRFeCDC4eW0zsIgJr0rhDn70VqXF2bne0rVLOhQr0=";
+      npmFlags = [ "--ignore-scripts" ];
+      dontNpmBuild = true;
+      nativeBuildInputs = [ pkgs.makeWrapper ];
+      installPhase = ''
+        runHook preInstall
+        mkdir -p "$out/lib" "$out/bin"
+        cp -r node_modules "$out/lib/"
+        makeWrapper ${runtime}/bin/node "$out/bin/pi-roam" \
+          --prefix PATH : ${runtime}/bin \
+          --add-flags "$out/lib/node_modules/@earendil-works/pi-roam/dist/pi-roam.js"
+        runHook postInstall
+      '';
+      meta.mainProgram = "pi-roam";
+    };
+  models = {
+    providers.nabu = {
+      baseUrl = "http://${nabu}:8080/v1";
+      api = "openai-completions";
+      apiKey = "local";
+      models = [
+        {
+          id = "main";
+          name = "Hermes (Nabu main)";
+          reasoning = true;
+          input = [
+            "text"
+            "image"
+          ];
+          contextWindow = 262144;
+          maxTokens = 16384;
+        }
+      ];
+    };
+  };
+  modelFile = pkgs: pkgs.writeText "models.json" (builtins.toJSON models);
+in
+{
+  perSystem = { pkgs, ... }: {
+    packages.pi-roam = package pkgs;
+    packages.pi-models = modelFile pkgs;
+    checks.pi-roam = pkgs.runCommand "pi-roam-version" { } ''
+      test "$(${lib.getExe (package pkgs)} --version)" = "${(package pkgs).version}"
+      touch "$out"
+    '';
+    # Roam validates the owners of parent directories. The Nix build sandbox maps root to nobody.
+    packages.pi-smoke = pkgs.writeShellApplication {
+      name = "pi-smoke";
+      runtimeInputs = [
+        (package pkgs)
+        pkgs.curl
+        pkgs.coreutils
+        pkgs.gnugrep
+      ];
+      text = ''
+        dir=$(mktemp -d)
+        export HOME="$dir" XDG_CONFIG_HOME="$dir/.config" XDG_STATE_HOME="$dir/state" XDG_DATA_HOME="$dir/data" XDG_CACHE_HOME="$dir/cache"
+        cd "$dir"
+        mkdir -p .config/pi/server/hermes
+        ln -s ${modelFile pkgs} .config/pi/server/hermes/models.json
+        pi-roam server --pi hermes --port 18799 >server.log 2>errors &
+        pid=$!
+        cleanup() {
+          kill "$pid" 2>/dev/null || true
+          wait "$pid" || true
+          cd /
+          rm -rf -- "$dir"
+        }
+        trap cleanup EXIT
+        for _ in $(seq 1 90); do
+          kill -0 "$pid" || { cat errors; exit 1; }
+          if curl -fs --max-time 2 http://127.0.0.1:18799/ -o page; then break; fi
+          sleep 1
+        done
+        test -s page
+        pi-roam config check --pi hermes >report
+        grep -Eq "/providers/nabu +applied" report
+        pi-roam --pi hermes >owner-url.txt
+        grep -Eq 'http://(localhost|127\.0\.0\.1):18799/' owner-url.txt
+        echo "Hermes served its page, accepted Nabu and issued a local sign-in link."
+      '';
+    };
+  };
+  flake.modules.nixos.pi-roam =
+    { pkgs, lib, ... }:
+    let
+      roam = package pkgs;
+      home = "/var/lib/pi-roam";
+    in
+    {
+      users.groups.pi-roam = { };
+      users.users.pi-roam = {
+        inherit home;
+        isSystemUser = true;
+        group = "pi-roam";
+      };
+      environment.systemPackages = [ roam ];
+      monitor.units = [ "pi-roam" ];
+      systemd.services.pi-roam = {
+        description = "Hermes on Pi Roam";
+        wantedBy = [ "multi-user.target" ];
+        after = [ "network.target" ];
+        environment.HOME = home;
+        preStart = ''
+          mkdir -p .config/pi/server/hermes
+          ln -sfn ${modelFile pkgs} .config/pi/server/hermes/models.json
+        '';
+        serviceConfig = {
+          User = "pi-roam";
+          Group = "pi-roam";
+          StateDirectory = "pi-roam";
+          StateDirectoryMode = "0700";
+          WorkingDirectory = home;
+          UMask = "0077";
+          ExecStart = "${lib.getExe roam} server --pi hermes --port 8799";
+          # Foreground startup prints a private owner link on stdout. Keep only errors in the journal.
+          StandardOutput = "null";
+          StandardError = "journal";
+          Restart = "on-failure";
+          RestartSec = 5;
+          NoNewPrivileges = true;
+          ProtectSystem = "strict";
+          ProtectHome = true;
+          PrivateTmp = true;
+          PrivateDevices = true;
+          CapabilityBoundingSet = "";
+          IPAddressDeny = "any";
+          IPAddressAllow = [
+            "localhost"
+            nabu
+          ];
+        };
+      };
+    };
+}

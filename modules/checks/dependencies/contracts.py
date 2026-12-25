@@ -21,21 +21,10 @@ POLICY = {
     "lugh": {
         "requires": {
             "postgresql-setup": ["postgresql"],
-            "hermes-incidents-schema": ["postgresql-setup"],
-            "hermes-hosts-schema": ["postgresql-setup"],
             "romm": ["redis-romm"],
             "miniflux": ["miniflux-dbsetup"],
         },
         "postgres": ["romm", "miniflux", "miniflux-dbsetup", "postgresqlBackup"],
-        # These clients currently allow degraded operation if a schema job fails.
-        "wants": {
-            "hermes-agent": ["hermes-incidents-schema"],
-            "hermes-backend": ["hermes-incidents-schema"],
-        },
-        "after": {
-            "hermes-hosts@": ["hermes-hosts-schema"],
-            "hermes-telegram": ["hermes-hosts-schema", "hermes-incidents-schema"],
-        },
         "mounts": {"podman-wolf": ["/games"], "romm": ["/games"]},
     },
     "nabu": {"mounts": {"podman-radiance": ["/models"]}},

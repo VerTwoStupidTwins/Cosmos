@@ -4,7 +4,7 @@ let
 in
 {
   # The homelab's infrastructure server: it watches every host (metrics, logs, dashboards, alerts to the phone through
-  # ntfy), runs the homelab's agent (Hermes, with its memory in PostgreSQL), and builds for the others and keeps
+  # ntfy), runs the homelab's agent (Pi Roam), and builds for the others and keeps
   # their builds in the binary cache. For play: game streaming from the B580 (Wolf) and Foundry VTT, with modded
   # Minecraft servers to come, all over NetBird.
   cosmos.inventory.lugh = {
@@ -14,9 +14,20 @@ in
   };
 
   hosts.lugh = {
-    # Only the owner can approve a plan on lugh. Agents keep the read-only auditor credential.
+    # Only the owner can apply a plan on lugh. Pi receives neither NetBird credential.
     netbirdManagement.enable = true;
-    netbirdManagement.telegram = true;
+    # Retain the SSH credential under its existing identity while the execution broker is reviewed.
+    users.groups.hermes-hosts = { };
+    users.users.hermes-hosts = {
+      isSystemUser = true;
+      group = "hermes-hosts";
+    };
+    sops.secrets.hermes-hosts-ssh-key = {
+      sopsFile = ../../../secrets/lugh.yaml;
+      key = "pi-hosts-ssh-key";
+      owner = "hermes-hosts";
+      mode = "0400";
+    };
 
     imports = [
       nixos.systemd-boot
@@ -38,8 +49,8 @@ in
       nixos.monitor
       nixos.web
       nixos.ntfy
-      nixos.hermes
-      nixos.hermes-hosts
+      nixos.pi-roam
+      nixos.netbird-writer
       nixos.memory-store
       nixos.media-sites
       nixos.frigate-site
@@ -52,7 +63,6 @@ in
       nixos.minecraft
       nixos.observability
       nixos.model-metrics
-      nixos.hermes-dashboard
       nixos.internet-monitor
       nixos.observed
       nixos.backup

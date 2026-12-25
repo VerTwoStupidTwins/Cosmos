@@ -202,8 +202,7 @@ in
         # Its own links, and the source link on each alert, point here (prometheus.gatica.one, behind Pocket ID).
         webExternalUrl = "https://prometheus.gatica.one";
         retentionTime = "90d";
-        # Also takes metrics pushed over OTLP at /api/v1/otlp/v1/metrics, on loopback only (Hermes' tokens, costs and
-        # timings, hermes/plugins.nix).
+        # Local OTLP clients can send metrics to the loopback receiver.
         extraFlags = [ "--web.enable-otlp-receiver" ];
         globalConfig.scrape_interval = "30s";
         ruleFiles = [ rules ];

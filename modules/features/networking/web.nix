@@ -66,7 +66,6 @@ in
                           type = lib.types.enum [
                             "Everyday"
                             "Home & auto"
-                            "Hermes"
                             "Library"
                             "Downloads"
                             "Tools"

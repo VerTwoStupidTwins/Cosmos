@@ -194,7 +194,7 @@
             };
           };
 
-          # Zed wants a key for every provider; llama-swap checks none, and Hermes sends "local" too.
+          # Zed wants a key for every provider; llama-swap checks none, so use "local".
           # In the systemd environment as well, for Zed started from the launcher.
           home.sessionVariables.NABU_API_KEY = "local";
           systemd.user.sessionVariables.NABU_API_KEY = "local";

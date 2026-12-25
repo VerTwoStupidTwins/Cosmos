@@ -38,11 +38,8 @@ in
 
   # Services don't see session variables. Not systemd's global environment either: it would reach every service that
   # speaks OpenTelemetry (Loki, Tempo and Pyroscope among them) and could set them tracing themselves into Tempo. So
-  # only the two that run Nix for the owner: CI's jobs (forgejo.nix) and Hermes' commands (hermes.nix), both on lugh.
-  # Hermes' own traces name their endpoint explicitly (127.0.0.1:4318), so the variable doesn't move them.
+  # only the Forgejo runner needs to export build traces.
   flake.modules.nixos.forgejo.services.forgejo-runner.instances.lugh.settings.runner.envs.OTEL_EXPORTER_OTLP_ENDPOINT =
-    otlpEndpoint;
-  flake.modules.nixos.hermes.services.hermes-agent.environment.OTEL_EXPORTER_OTLP_ENDPOINT =
     otlpEndpoint;
 
   # The builder fetches Determinate Nix from its own cache instead of building it from source; Attic passes it on to

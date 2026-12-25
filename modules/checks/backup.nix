@@ -31,9 +31,7 @@ let
               null;
         }
         // lib.optionalAttrs c.services.forgejo.enable { forgejo = c.services.forgejo.stateDir; }
-        // lib.optionalAttrs (c.services.hermes-agent.enable or false) {
-          hermes = c.services.hermes-agent.stateDir;
-        }
+        // lib.optionalAttrs (c.systemd.services ? pi-roam) { pi = "/var/lib/pi-roam"; }
         // lib.optionalAttrs (c.users.users ? notes) { notes = c.users.users.notes.home; }
         // lib.optionalAttrs (c.services.romm.enable or false) {
           romm = c.services.romm.dataDir;

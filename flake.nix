@@ -21,12 +21,6 @@
     # Codex for the desktops (modules/features/coding-agents.nix). It keeps its own nixpkgs, so its packages match
     # what numtide's cache holds.
     llm-agents.url = "github:numtide/llm-agents.nix";
-    # The homelab's agent (modules/features/hermes.nix). It keeps its own nixpkgs: its patchelf fix only applies to
-    # the patchelf in the revision it locks.
-    hermes-agent = {
-      url = "github:NousResearch/hermes-agent";
-      inputs.home-manager.follows = "home-manager";
-    };
     llama-cpp = {
       url = "github:ggml-org/llama.cpp";
       inputs.nixpkgs.follows = "nixpkgs";
