@@ -86,7 +86,7 @@ def decide(query, cards, owner, chat):
             if (card["chat"] == chat and card["message"] == msg.get("message_id")
                     and card["nonce"] == nonce and "outcome" not in card):
                 status = broker(action, ticket)["status"]
-                card["outcome"] = {"approved": "Approved. Resume in Hermes before expiry.",
+                card["outcome"] = {"approved": "Approved. An active Hermes request will continue automatically.",
                                    "denied": "Denied."}.get(status, "Closed or expired.")
                 save(cards)
                 return card["outcome"]

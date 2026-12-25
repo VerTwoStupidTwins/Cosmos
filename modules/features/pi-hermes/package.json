@@ -1,1 +1,1 @@
-{"name":"cosmos-hermes","private":true,"type":"module","version":"0.9.0","devDependencies":{"@earendil-works/pi-roam":"1.11.0"},"peerDependencies":{"@earendil-works/pi-roam":"1.11.0"}}
+{"name":"cosmos-hermes","private":true,"type":"module","version":"0.9.1","devDependencies":{"@earendil-works/pi-roam":"1.11.0"},"peerDependencies":{"@earendil-works/pi-roam":"1.11.0"}}

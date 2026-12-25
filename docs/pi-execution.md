@@ -61,15 +61,18 @@ address and pinned host key. The broader Rust hosts MCP server stays disconnecte
 1. Ask Hermes to use `cosmos_host_check` with `check=failed` on Nabu. Expect a count
    and at most 16 failed unit names. No confirmation is needed. An unavailable result
    means the state is unknown, even if a previous call reported zero.
-2. Ask for `check=overview`. Expect a pending ticket. The model stops while you decide.
-   Match the first eight ticket characters and operation to the card in the configured
+2. Ask for `check=overview`. The tool stays open while you decide. Match the short
+   reference in its progress output and the operation to the card in the configured
    Telegram group. Only the configured owner can use Approve or Deny on the original card.
 3. Choose a button. If Telegram is unavailable, run `sudo hermes-approval list` on Lugh.
-   Compare the full ticket and operation. Use `sudo hermes-approval deny TICKET` to refuse
+   Match the reference and operation, then use the full ticket from the local list.
+   Use `sudo hermes-approval deny TICKET` to refuse
    or `sudo hermes-approval approve TICKET` to authorize one overview.
-   Approval itself does not execute the check. Ask Hermes to resume the same overview
-   with that ticket within five minutes of the initial request. A fresh request creates
-   a different ticket. Reusing the approved ticket must fail after the first dispatch.
+   The active tool checks the same ticket every 2.5 seconds for up to five minutes.
+   On approval the broker dispatches once and the result returns to the same turn.
+   Denial or expiry ends the wait. Cancelling the turn stops polling but does not
+   revoke a ticket or undo a dispatch. After interruption, deny any pending card
+   and start a new check. Approval alone cannot restart a finished conversation.
 4. Check `journalctl -t hermes-broker --since '10 min ago'` on Lugh for broker status.
    The overview returns failed units and selected load, memory and filesystem use numbers.
    Paths, unit descriptions, raw SSH output and stderr stay out of the result. The remote

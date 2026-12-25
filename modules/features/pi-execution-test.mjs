@@ -90,19 +90,57 @@ console.log("Hermes tool decisions and redacted results passed for direct and ne
 import {createServer} from "node:net";
 import {mkdtemp, rmdir} from "node:fs/promises";
 import {tmpdir} from "node:os";
-import {requestCheck} from "./pi-hermes/diagnostics.ts";
+import {diagnosticTool, requestCheck} from "./pi-hermes/diagnostics.ts";
 const directory = await mkdtemp(tmpdir() + "/diag-");
 const path = directory + "/check.sock";
+const calls = [];
+const replies = [{status:"ok", failed_count:0}];
 const listener = createServer(conn => {
   conn.once("data", chunk => {
-    assert.deepEqual(JSON.parse(chunk), {host:"nabu", action:"failed"});
-    conn.end('{"status":"ok","failed_count":0}\n');
+    calls.push(JSON.parse(chunk));
+    conn.end(JSON.stringify(replies.shift() ?? {status:"unexpected"}) + "\n");
   });
 });
 await new Promise(resolve => listener.listen(path, resolve));
 try {
   const result = await requestCheck(path, {host:"nabu", action:"failed"});
   assert.equal(JSON.parse(result).failed_count, 0);
+  assert.deepEqual(calls.pop(), {host:"nabu", action:"failed"});
+
+  const tool = diagnosticTool(path, 5);
+  const ticket = "a".repeat(32);
+  const pending = {status:"pending", ticket, seconds:300};
+  const start = {host:"nabu", action:"overview"};
+  const resume = {...start, ticket};
+  const models = createModels();
+  const provider = fauxProvider();
+  models.setProvider(provider.provider);
+  const registry = createRegistry();
+  registry.install(defineExtension({name:"approval", tools:[tool]}));
+  const harness = await Harness.open(new MemoryStorage(), {models, registry}, ctx);
+  try {
+    const root = await harness.root(ctx, {agent:{model:{provider:"faux", modelId:"faux-1"}}});
+    replies.push(pending, pending, {status:"ok", failed_count:0});
+    provider.setResponses([
+      fauxAssistantMessage([fauxToolCall("cosmos_host_check", {check:"overview"}, {id:"overview"})], {stopReason:"toolUse"}),
+      fauxAssistantMessage([fauxText("done")]),
+    ]);
+    const turn = await (await root.submit({type:"input", content:"overview"}, ctx)).wait(ctx);
+    assert.equal(turn.status, "done");
+    assert.deepEqual(calls.splice(0), [start, resume, resume]);
+  } finally {
+    await harness.close(ctx);
+  }
+  const api = {output: text => assert(!text.includes(ticket))};
+  replies.push(pending, {status:"denied"});
+  const denied = await tool.execute({check:"overview"}, api, {});
+  assert(denied.isError);
+  assert.deepEqual(calls.splice(0), [start, resume]);
+  const controller = new AbortController();
+  replies.push(pending);
+  await assert.rejects(tool.execute({check:"overview"}, {output: () => controller.abort()},
+    {abortSignal:controller.signal}), {name:"AbortError"});
+  assert.deepEqual(calls, [start]);
 } finally {
   await new Promise(resolve => listener.close(resolve));
   await rmdir(directory);
