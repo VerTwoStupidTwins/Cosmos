@@ -1,3 +1,5 @@
+import { profile, profileId } from "./profile.ts";
+import { editor, stylesheet } from "./editor.ts";
 import { SIGN_IN_STORAGE, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { People, type HttpRequest, type HttpResponse, type HttpRoute } from "@earendil-works/pi-roam/v1/server";
 import { SignInFlow, type SignInProvider } from "@earendil-works/pi-roam/v1/server/sign-in";
@@ -128,7 +130,7 @@ export const pocketID: SignInProvider = {
 };
 
 // Navigation cannot send Pi's bearer token. Only the authenticated request returns identity data.
-export const whoami = {
+const identityRoutes = {
   "GET /whoami": {
     public: true,
     handler: async (request): Promise<HttpResponse> => ({
@@ -136,7 +138,7 @@ export const whoami = {
       body: `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hermes · Identity</title><main><h1>Hermes identity</h1>
-<pre role="status">Checking your session…</pre><a href="/">Return to Hermes</a></main>
+<pre role="status">Checking your session…</pre><a href="/profile">My profile</a> · <a href="/">Return to Hermes</a></main>
 <script nonce="${request.nonce}">
 (async () => {
   const status = document.querySelector("pre");
@@ -165,10 +167,18 @@ export const whoami = {
       const { items } = await flow.identities.ofProvider.page({ provider }, 2, ctx);
       const linked = items.length === 1 && items[0]?.person === person.person && items[0].subject === identity.subject;
       if (items.length && !linked) return denied;
+      if (request.path === "/profile") return linked ? profile(request, person.person) : denied;
       return {
         kind: "json", headers: noStore,
-        value: { authenticated: true, provider: linked ? provider : null, person_id: person.person, profile_id: null, linked },
+        value: { authenticated: true, provider: linked ? provider : null, person_id: person.person, profile_id: linked ? profileId(person.person) : null, linked },
       };
     },
   },
 } satisfies Record<string, { public?: true; handler: HttpRoute }>;
+
+export const accountRoutes = {
+  ...identityRoutes,
+  "GET /profile": { public: true as const, handler: editor },
+  "GET /profile.css": { public: true as const, handler: stylesheet },
+  "POST /profile": identityRoutes["POST /whoami"],
+};

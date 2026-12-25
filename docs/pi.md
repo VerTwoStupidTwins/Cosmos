@@ -23,8 +23,29 @@ A replacement Pocket ID account needs a separate recovery procedure, even if the
 Open [Hermes identity](https://hermes.gatica.one/whoami) in a signed-in browser and again after
 signing in through Pocket ID in a private window. Compare `person_id` locally. Both sessions should
 show the same value, `linked: true` and provider `pocketid`. The provider describes the verified
-account link, regardless of how the Pi session started. `profile_id` stays null until profiles exist.
+account link, regardless of how the Pi session started. `profile_id` is null until the first save.
 The check never creates a link. A mismatched account receives no identity data.
+
+### Manage your profile
+
+Open [My profile](https://hermes.gatica.one/profile) from the identity page. Sign in through
+Pocket ID first. All fields are optional. Save a harmless preference and compare the profile ID
+in two signed-in browsers. The first save assigns a random ID. Edits preserve it. Clear a field
+and save to remove that detail, or choose **Delete profile** to remove the entire record.
+A new profile gets a new ID. Reload before editing if another tab changed the record.
+
+The server verifies the linked Pocket ID and Pi session on each request and selects the record by
+Pi person ID. A browser cannot choose a different person. A profile belongs to the user. Editing it
+leaves the agent personality, sign-in link and memory service unchanged.
+
+Record preferences learned in conversation yourself after reviewing them. **Preview for chat**
+shows the text you may copy into a conversation. Check the preview before sharing. It includes
+location and work and excludes the address and household fields. There is no automatic prompt
+injection or extraction. Deletion does not erase chat history or backups.
+
+The SQLite file at `/var/lib/pi-roam/hermes-profiles.sqlite` is private to the Pi service account
+and unencrypted at the application layer. Host administrators and tools running as that account
+can read it. Keep this workspace owner-only and keep credentials out of the profile.
 
 ### Recovery before pairing
 

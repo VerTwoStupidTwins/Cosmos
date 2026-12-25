@@ -56,6 +56,9 @@ assert page.status == 200 and b"Link this account" in page.read()
 conn.request("GET", "/whoami", headers=headers)
 page = conn.getresponse()
 assert page.status == 200 and b"Hermes identity" in page.read()
+conn.request("GET", "/profile", headers=headers)
+page = conn.getresponse()
+assert page.status == 200 and b"Save profile" in page.read()
 conn.close()
 
 # The smoke build points only its private copy of the plugin at this verifier.
@@ -104,6 +107,21 @@ def whoami(cookie, bearer=None, expected=200, origin=headers["Origin"]):
     return data
 
 
+def profile(action, bearer, expected=200, cookie="account=a", **kwargs):
+    conn = HTTPConnection("127.0.0.1", 18799, timeout=10)
+    conn.request("POST", "/profile", json.dumps({"action": action, **kwargs}), {
+        **headers, "Cookie": cookie, "Content-Type": "application/json",
+        "Authorization": "Bearer " + bearer,
+    })
+    reply = conn.getresponse()
+    assert reply.status == expected, (action, reply.status)
+    if expected == 200:
+        assert "no-store" in reply.getheader("Cache-Control", "")
+    result = json.load(reply) if expected == 200 else None
+    conn.close()
+    return result
+
+
 with HTTPServer(("127.0.0.1", 18871), Verifier) as verifier:
     Thread(target=verifier.serve_forever, daemon=True).start()
     pocket("rejected", expected=403)
@@ -111,6 +129,7 @@ with HTTPServer(("127.0.0.1", 18871), Verifier) as verifier:
     pocket("account=a", token, expected=403, origin="https://unrelated.invalid")
     assert pocket("account=a") == {"unlinked": True}
     whoami("account=a", expected=401)
+    profile("read", token, expected=403)
     before = whoami("account=a", token)
     assert before["person_id"] and not before["linked"] and before["provider"] is None
     confirmation = pocket("account=a", token)["confirm"]
@@ -128,3 +147,23 @@ with HTTPServer(("127.0.0.1", 18871), Verifier) as verifier:
     whoami("account=b", fresh, 403)
     whoami("rejected", fresh, 403)
     whoami("account=a", fresh, 403, "https://unrelated.invalid")
+
+    empty = {"profile_id": None, "revision": None, "data": {}}
+    assert profile("read", token) == empty
+    fields = {"nickname": "Example", "preferences": "Purple", "address": "private fixture"}
+    profile("save", token, 400, revision=None, data={"person_id": "other"})
+    profile("save", token, 400, revision=None, data={"name": "a" * 2001})
+    saved = profile("save", token, revision=None, data=fields)
+    assert saved["profile_id"] and saved["data"] == fields
+    assert profile("read", fresh, cookie="renamed=a") == saved
+    assert whoami("account=a", fresh) == {**mapped, "profile_id": saved["profile_id"]}
+    profile("save", fresh, 409, revision=None, data=fields)
+    for action in ("read", "save", "delete"):
+        profile(action, fresh, 403, cookie="account=b", revision=saved["revision"], data=fields)
+    changed = profile("save", fresh, revision=saved["revision"], data={"learned": "Short replies"})
+    assert changed["profile_id"] == saved["profile_id"]
+    assert profile("read", token)["data"] == {"learned": "Short replies"}
+    profile("delete", token, 409, revision=saved["revision"])
+    assert profile("delete", token, revision=changed["revision"]) == empty
+    profile("save", fresh, 409, revision=changed["revision"], data=fields)
+    assert whoami("account=a", token) == mapped
