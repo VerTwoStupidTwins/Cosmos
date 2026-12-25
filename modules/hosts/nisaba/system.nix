@@ -23,6 +23,8 @@ in
       nixos.observed
       nixos.monitor
       nixos.gpu-intel
+      # The remote sensor check needs sensors on the system path to read xe package and VRAM temperatures.
+      ({ pkgs, ... }: { environment.systemPackages = [ pkgs.lm_sensors ]; })
       nixos.media
       nixos.media-av1
       # The homelab's backups land here (backup-target), and nisaba backs up its own state to them like any host.

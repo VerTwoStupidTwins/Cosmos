@@ -174,3 +174,11 @@ class Decisions(unittest.TestCase):
         for name in ("gpu", "logs", "sensors", "status"):
             with self.assertRaises(ValueError):
                 broker.metrics(name, ["unavailable"])
+
+    def test_missing_utilities_and_xe(self):
+        missing = dict(FAILED, output="none of this check's tools is installed on this host\n")
+        self.assertEqual(broker.summarize("gpu", missing)["reason"], "missing_host_tool")
+        result = broker.metrics("sensors", ["xe-pci-0100", "Adapter: PCI adapter", "pkg: +41.0°C",
+                                            "vram: +58.0°C", "", "other", "pkg: +65.0°C"])
+        self.assertEqual(result["intel_xe_max_celsius"], {"pkg": 41, "vram": 58})
+        self.assertEqual(result["max_celsius"], 65)

@@ -47,10 +47,21 @@ def metrics(check, lines):
                     "keyword_counts": {key: sum(bool(re.search(pattern, line, re.I)) for line in entries)
                                        for key, pattern in patterns.items()}}
     if check == "sensors":
-        readings = [float(m[1]) for line in lines
-                    if (m := re.search(r":\s*([+-]?\d{1,3}(?:\.\d+)?)\s*°?C\b", line))]
+        readings = []
+        intel = {}
+        xe = False
+        for line in lines:
+            if not line.strip() or re.fullmatch(r"\S+", line):
+                xe = line.startswith("xe-pci-")
+            match = re.match(r"^([^:]+):\s*([+-]?\d{1,3}(?:\.\d+)?)\s*°?C\b", line)
+            if match:
+                readings.append(float(match[2]))
+                label = match[1].strip().lower()
+                if xe and label in ("pkg", "vram"):
+                    intel[label] = max(intel.get(label, readings[-1]), readings[-1])
         if readings:
-            return {"sensor_count": len(readings), "max_celsius": max(readings)}
+            return {"sensor_count": len(readings), "max_celsius": max(readings),
+                    **({"intel_xe_max_celsius": intel} if intel else {})}
     if check == "gpu":
         cards = {}
         tool = None
@@ -147,6 +158,8 @@ def summarize(check, reply, host="nabu"):
     # Unit descriptions, mount paths and diagnostic errors can contain private text.
     lines = reply["output"].splitlines()
     result = {"status": "ok", "host": host, "check": check}
+    if check in ("gpu", "sensors") and reply["output"].strip() == "none of this check's tools is installed on this host":
+        return {**result, "status": "unavailable", "reason": "missing_host_tool"}
     if check in ("status", "logs", "gpu", "sensors"):
         return {**result, **metrics(check, lines)}
     if check in ("overview", "health"):
