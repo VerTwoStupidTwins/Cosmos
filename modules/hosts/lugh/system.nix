@@ -16,7 +16,7 @@ in
   hosts.lugh = {
     # Only the owner can apply a plan on lugh. Pi receives neither NetBird credential.
     netbirdManagement.enable = true;
-    # Retain the SSH credential under its existing identity while the execution broker is reviewed.
+    # Only the independent diagnostics broker needs the retained SSH credential.
     users.groups.hermes-hosts = { };
     users.users.hermes-hosts = {
       isSystemUser = true;
@@ -50,6 +50,7 @@ in
       nixos.web
       nixos.ntfy
       nixos.pi-roam
+      nixos.pi-broker
       nixos.netbird-writer
       nixos.memory-store
       nixos.media-sites

@@ -1,3 +1,4 @@
+import { diagnostics } from "./diagnostics.ts";
 import { executionPolicy } from "./execution.ts";
 import { Memory } from "./memory.ts";
 import { author, personalize, summary } from "./awareness.ts";
@@ -14,6 +15,7 @@ export default defineFacet((host) => {
     self.contribute(HarnessPlugins, [
       defineExtension({
         name: hermes.id("assistant"),
+        tools: process.env.HERMES_TOOL_MODE === "audit" ? [diagnostics] : [],
         sections: [section("execution", () => policy.guidance), section("cosmos", () =>
           "You are Hermes, the personal assistant for the Cosmos homelab. You run in Pi Roam on Lugh with inference on Nabu. " +
           "Be concise, explain tradeoffs, and distinguish measured results from proposals. " +

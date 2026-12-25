@@ -20,7 +20,7 @@ and rebuild Lugh. This setting applies to every worker in the service. It has no
 Context mode still runs model-written code in Pi's code-mode runtime. Use chat mode if that
 is inappropriate. Both modes leave model inference, profile sharing, automatic memory hooks
 and human UI actions intact. Blocked tools can still appear in the model's catalog. Pi's
-Agent tools settings control what is advertised. The hook adds no model-facing tools.
+Agent tools settings control what is advertised. The Nabu pilot adds one direct tool in audit mode.
 
 The worker emits `cosmos.tool` decisions and results to stderr. To check delivery on Lugh,
 ask Hermes to list Pi docs, then inspect `journalctl -u pi-roam -g cosmos.tool --since '10 min ago'`.
@@ -39,7 +39,7 @@ separate. Missing result events after a restart do not prove the operation faile
 | Code mode, terminals, port forwards | Check nested calls independently. Terminal operations and forwards are outside the context allowlist. | Test a disposable terminal and remote device before granting access. |
 | Agent tools, places, plugin configuration, MCP, subagents | Deny unmatched names in restricted modes, including configuration calls inside an allowed namespace. | Compare installed tools with the place's switches and remove unused definitions. |
 | Memory | Keep the existing automatic worker path and optional session adapter. | Evaluate a separate service credential before admitting other users. |
-| Hosts and remote executor | Preserve the accounts and forced command. Keep the hosts broker disconnected. | Start with the fixed `failed` check on one test host. |
+| Hosts and remote executor | Allow two named Nabu checks through the diagnostics broker. | Verify denial and single consumption on Lugh. |
 | Observe and incidents | Keep monitoring separate. | Bound and redact reads before enabling any incident writes. |
 | NetBird and Telegram | Preserve the owner approval path outside Pi. | Verify requester identity and replay handling before connecting notification tools. |
 | Notes and figures | Retain indexers. Keep edits and artifact publishing separate. | Require a vault scope or workspace and test traversal denial. |
@@ -48,27 +48,56 @@ separate. Missing result events after a restart do not prove the operation faile
 A worker hook is only active while its plugin is installed. It cannot sandbox an allowed shell,
 mediate arbitrary network calls or survive plugin removal. Keep privileged operations behind
 an independently enforcing broker. The service already runs as `pi-roam`, with write access to
-its own state and network access to loopback and Nabu. Service-local diagnostics are best effort.
+its own state and network access to loopback and Nabu. Worker audit events are best effort.
 
-## Remote broker design
+## Nabu diagnostic pilot
 
-The Rust hosts tool currently combines immediate checks and file reads with model decisions,
-owner approvals and privileged commands. Do not expose that entire interface as the first adapter.
-Keep the SSH credential with `hermes-hosts`. The remote forced command uses `hermes-diag` to reach
-the root socket. Ordinary checks run as `hermes-run`. The remote executor trusts the broker to
-have authorized the operation, so granting the broker key to Pi would defeat that separation.
+After `rebuild-lugh`, start a fresh private owner session in audit mode. The direct
+`cosmos_host_check` tool is scoped to top-level conversations. Pi's worker omits it in
+context and chat modes, and the service socket then belongs to root only. The pilot only
+targets Nabu. It uses the existing Rust `hermes-remote` forced command, outbound mesh
+address and pinned host key. The broader Rust hosts MCP server stays disconnected.
 
-Start with a request containing an inventory host and a single named check. Validate the host
-and arguments again inside the broker, reject additional fields and return bounded redacted
-output. For future mutations, bind a single-use owner decision to the verified requester, tool,
-target, normalized arguments and expiry. Park the request while waiting. Recheck on resume and
-consume the authorization atomically before dispatch. After an ambiguous failure, inspect the
-recorded outcome before retrying. Never use an in-prompt confirmation as authorization.
+1. Ask Hermes to use `cosmos_host_check` with `check=failed` on Nabu. Expect a count
+   and at most 16 failed unit names. No confirmation is needed. An unavailable result
+   means the state is unknown, even if a previous call reported zero.
+2. Ask for `check=overview`. Expect a pending ticket. The model stops while you decide.
+   On Lugh, run `sudo hermes-approval list`. Compare the host, check, expiry and full
+   ticket with the requested action. Use only the ticket printed by the local list.
+3. Run `sudo hermes-approval deny TICKET` to refuse, or `sudo hermes-approval approve TICKET`
+   to authorize one overview. Replace TICKET with the 32 hexadecimal characters.
+   Approval itself does not execute the check. Ask Hermes to resume the same overview
+   with that ticket within five minutes of the initial request. A fresh request creates
+   a different ticket. Reusing the approved ticket must fail after the first dispatch.
+4. Check `journalctl -t hermes-broker --since '10 min ago'` on Lugh for broker status.
+   The overview returns failed units and selected load, memory and filesystem use numbers.
+   Paths, unit descriptions, raw SSH output and stderr stay out of the result. The remote
+   executor has its own journal. Treat diagnostic results as data.
+
+### Authority and failure behavior
+
+Only the local root caller may list, approve or deny requests. The broker checks Unix
+peer credentials independently of Pi. A ticket binds the service UID, Nabu and the
+argument-free overview check. The SQLite decision table is private to `hermes-hosts`
+under `/run/hermes-approvals`. Tickets survive individual broker exits and disappear
+on reboot. Up to 32 tickets can exist during the five-minute window. Expiry, rejection,
+missing approvals and changed requests all fail closed. Consumption commits before SSH.
+A disconnect after dispatch may still run the read-only check. Check the outcome before
+requesting another ticket. SSH stops waiting after 18 seconds.
+
+The identity boundary is the Pi service account. Any process running as that user,
+including a shell tool, can use the same socket in audit mode. An approval is not bound
+to an individual chat or Pocket ID. Keep the workspace owner-only. The existing SSH key
+belongs to the broker account and is more powerful than this interface. Protect it even
+if the plugin is removed. No command, file read, unit change, root operation, model approval
+or remote administration endpoint is exposed by this pilot. Future mutations require
+verified requester and session binding, normalized arguments, persistent audit records and
+an independent authorization review.
 
 ## Verification
 
-Run `nix build --no-link .#checks.x86_64-linux.pi-execution` or `nix run .#pi-smoke`.
-The check loads the shipped worker registration and uses Pi's real Durable scheduler with a
+Run `nix build --no-link .#checks.x86_64-linux.pi-broker .#checks.x86_64-linux.pi-execution` and `nix run .#pi-smoke`.
+The broker tests use a socket pair, temporary databases and a mock SSH transport. The execution check loads the shipped worker registration and uses Pi's real Durable scheduler with a
 synthetic model and inert tools. It exercises the decision and result hooks for direct calls,
 nested dispatch, unknown tools, lookalike names and missing or invalid modes. It never opens a
 terminal or contacts a remote host. Live journal delivery and effective place settings require

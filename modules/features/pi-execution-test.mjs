@@ -17,6 +17,16 @@ worker.setup({serve: (_, register) => register({}, {
 const installed = extensions.flatMap(e => e.hooks).find(h => h.task === "pi.tool");
 assert(installed?.handlers.beforeTool && installed.handlers.afterTool);
 
+assert(!extensions.some(e => e.tools?.length));
+process.env.HERMES_TOOL_MODE = "audit";
+worker.setup({serve: (_, register) => register({}, {
+  registry: () => ({value: {session:"fixture"}}),
+  contribute: (_, list) => extensions.push(...list),
+})});
+const check = extensions.flatMap(e => e.tools ?? []).find(t => t.name === "cosmos_host_check");
+assert.equal(check.scope, "main");
+assert.deepEqual(check.callers, ["model"]);
+
 async function exercise(mode, expected) {
   const events = [];
   const policy = executionPolicy(mode, (channel, line) => {
@@ -75,3 +85,25 @@ await exercise("chat", []);
 await exercise(undefined, []);
 await exercise("typo", []);
 console.log("Hermes tool decisions and redacted results passed for direct and nested calls.");
+
+// Keep the production socket out of the fixture, even when run on Lugh.
+import {createServer} from "node:net";
+import {mkdtemp, rmdir} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {requestCheck} from "./pi-hermes/diagnostics.ts";
+const directory = await mkdtemp(tmpdir() + "/diag-");
+const path = directory + "/check.sock";
+const listener = createServer(conn => {
+  conn.once("data", chunk => {
+    assert.deepEqual(JSON.parse(chunk), {host:"nabu", action:"failed"});
+    conn.end('{"status":"ok","failed_count":0}\n');
+  });
+});
+await new Promise(resolve => listener.listen(path, resolve));
+try {
+  const result = await requestCheck(path, {host:"nabu", action:"failed"});
+  assert.equal(JSON.parse(result).failed_count, 0);
+} finally {
+  await new Promise(resolve => listener.close(resolve));
+  await rmdir(directory);
+}

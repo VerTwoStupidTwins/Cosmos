@@ -6,7 +6,7 @@ const contextTools = new Set([
 ]);
 
 // The journal should never contain user-chosen MCP names, arguments, paths or results.
-const native = new Set(["codemode", "bash", "read", "write", "edit", "handoff"]);
+const native = new Set(["cosmos_host_check", "codemode", "bash", "read", "write", "edit", "handoff"]);
 const families = [
   "terminals", "ports", "tools", "things", "providers", "mcp", "secrets",
   "subagents", "sessions", "plugins", "model_tools", "context", "docs",
