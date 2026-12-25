@@ -108,7 +108,7 @@ try {
   const current = (await profile(new Request("http://localhost/profile", {
     method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action:"read"}),
   }), "fixture")).value;
-  await ask("no consent", 1);
+  assert.equal(await ask("no consent", 1), undefined);
   await memory.finish(1, 1, answer);
   assert.equal(calls.length, 0);
   const enabled = {...data, location: "place fixture", address: "street fixture", recall:"on", record:"on"};
@@ -117,10 +117,14 @@ try {
   assert.match(JSON.stringify(location), /place fixture/);
   assert.doesNotMatch(JSON.stringify(location), /street fixture/);
   await memory.finish(1, 1, answer);
-  await ask("private: skip", 1);
+  assert.equal(await ask("private: skip", 1), undefined);
+  const learned = await ask("profile: learned", 1);
+  assert.match(JSON.stringify(learned), /Requested profile data/);
+  assert.doesNotMatch(JSON.stringify(learned), /Automatic recording enabled/);
   await memory.finish(1, 1, answer);
   assert.equal(calls.length, 0);
-  await Promise.all([ask("test question", 1), ask("test question", 1)]);
+  const attempts = await Promise.all([ask("test question", 1), ask("test question", 1)]);
+  for (const attempt of attempts) assert.match(JSON.stringify(attempt), /Automatic recording enabled/);
   assert.equal(calls.length, 1);
   await memory.finish(1, 1, answer);
   await memory.finish(1, 1, answer);
@@ -135,7 +139,7 @@ try {
   assert.match(JSON.stringify(await ask("recall test", 1, restarted)), /test reply/);
   await restarted.finish(1, 1);
   assert.equal(calls.length, 4);
-  assert.equal(await ask("offline", 4), undefined);
+  assert.match(JSON.stringify(await ask("offline", 4)), /Automatic recording enabled/);
   await save(revision, data);
   await memory.finish(1, 4, {...answer, id: 6});
   assert.equal(calls.length, 5);

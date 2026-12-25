@@ -104,7 +104,8 @@ export class Memory {
         recalled: options.recall === "on" ? recall(room, message) : Promise.resolve("")};
       this.turns.set(conversation, turn);
     }
-    const text = await turn.recalled;
+    const status = turn.record ? "Automatic recording enabled for this turn after the final reply. No user action needed." : "";
+    const text = [status, await turn.recalled].filter(Boolean).join("\n");
     if (text && settings(person)?.revision === revision) return personalize(payload, person, text, true);
   }
 
