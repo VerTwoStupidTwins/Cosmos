@@ -95,6 +95,19 @@ class Decisions(unittest.TestCase):
             ssh.side_effect = subprocess.TimeoutExpired("ssh", 18)
             self.assertEqual(exchange(json.dumps(CHECK).encode()), {"status":"unavailable"})
 
+    def test_systemctl_all(self):
+        header = "UNIT LOAD ACTIVE SUB DESCRIPTION\n"
+        footer = "To show all installed unit files use 'systemctl list-unit-files'.\n"
+        empty = header + "\n0 loaded units listed.\n" + footer
+        self.assertEqual(broker.summarize("failed", dict(FAILED, output=empty))["failed_count"], 0)
+        one = (header + "fixture.service loaded failed failed PRIVATE\n\n"
+               "LOAD   = Reflects whether the unit definition was properly loaded.\n"
+               "1 loaded units listed.\n" + footer)
+        self.assertEqual(broker.summarize("failed", dict(FAILED, output=one))["failed_units"], ["fixture.service"])
+        for output in [header, empty.replace("0 loaded", "1 loaded"), empty + "unexpected"]:
+            with self.assertRaises(ValueError):
+                broker.summarize("failed", dict(FAILED, output=output))
+
     def test_minimal_results(self):
         self.assertEqual(broker.summarize("failed", dict(FAILED, output="0 loaded units listed."))["failed_count"], 0)
         for reply in [dict(FAILED, truncated=True), dict(FAILED, ok=False), dict(FAILED, output="unexpected")]:

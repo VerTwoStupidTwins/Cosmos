@@ -101,13 +101,24 @@ def summarize(check, reply):
             and re.fullmatch(r"[0-9]{1,3}%", parts[4])
         ][:32]
     units = []
+    listed = None
     for line in lines:
         parts = line.split()
-        if not parts or parts[0] == "UNIT" or re.match(r"^\d+ loaded units? listed\.", line):
+        if not parts or parts == ["UNIT", "LOAD", "ACTIVE", "SUB", "DESCRIPTION"]:
+            continue
+        # The standalone check uses --all and keeps systemctl's legend and footer.
+        if check == "failed" and line == "To show all installed unit files use 'systemctl list-unit-files'.":
+            continue
+        if check == "failed" and re.match(r"^\s*(LOAD|ACTIVE|SUB)\s+[=→]\s+", line):
+            continue
+        if check == "failed" and re.fullmatch(r"\d+ loaded units? listed\.", line):
+            listed = int(parts[0])
             continue
         if len(parts) < 4 or parts[2] != "failed" or not re.fullmatch(r"[A-Za-z0-9_.:@\\-]{1,255}", parts[0]):
             raise ValueError("unexpected unit row")
         units.append(parts[0])
+    if check == "failed" and listed != len(units):
+        raise ValueError("missing or inconsistent unit count")
     result.update(failed_count=len(units), failed_units=units[:16])
     return result
 
