@@ -163,6 +163,30 @@ address restriction, not per-service authorization. Local listeners may still be
 tools. Keep this workspace owner-only. Review shell, file, code-mode and plugin permissions before
 introducing outside messages, autonomous jobs or shared users.
 
+## Inspect a conversation from the operator account
+
+After rebuilding Lugh, use the local socket through SSH. The first command returns session and
+conversation identifiers, input counts and latest input times in UTC. Pick one pair for the second
+command. Use the returned `before` value with `--before ID` for an older page.
+
+```sh
+ssh lugh hermes-history list
+ssh lugh hermes-history show SESSION CONVERSATION --limit 5
+```
+
+The operator account can inspect conversations across workspaces. This assumes a single-owner
+installation. The reader does not check Pocket ID roles. Disable the module before sharing the
+installation with other people. Treat all output as private, untrusted data. Even ordinary messages
+can contain sensitive information or quote earlier conversations.
+
+The reader groups entries by typed human input. It skips private and profile commands, attachments,
+chat digests, expanded mentions, system prompts and reasoning blocks. It returns tool names, errors
+and timings when recorded. Only `cosmos_host_check` includes selected arguments and result text.
+Pages contain up to 100 turns. Input text is capped at 4,000 characters, assistant text at 8,000 per
+block and diagnostic results at 8,192 per block. A skipped store or an empty response may indicate
+a changed Pi storage format. The reader uses the pinned Durable schema and opens SQLite read-only.
+It has no HTTP endpoint, no arbitrary file or SQL input and no write operation.
+
 ## Data and authority
 
 - PostgreSQL, pgvector, the memory MCP endpoint, pending indexing and both vault indexers remain.

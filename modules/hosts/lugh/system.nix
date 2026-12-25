@@ -51,6 +51,7 @@ in
       nixos.ntfy
       nixos.pi-roam
       nixos.pi-broker
+      nixos.pi-history
       nixos.netbird-writer
       nixos.memory-store
       nixos.media-sites
