@@ -254,7 +254,7 @@ in
         to = [ "CosmosServers" ];
         protocol = "tcp";
         ports = [ "9000" ];
-        why = "the anime Bazarr on nisaba asks nabu's subtitle service for subtitles no site has (subtitles.nix)";
+        why = "nisaba sends subtitle text to nabu for translation (subtitles.nix)";
       };
       CosmosDNS = {
         from = [

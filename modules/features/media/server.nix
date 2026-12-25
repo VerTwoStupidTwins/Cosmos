@@ -148,11 +148,11 @@ in
           DYNACONF_general__port = "@json ${toString ports.bazarr-anime}";
           DYNACONF_sonarr__port = "@json ${toString ports.sonarr-anime}";
           DYNACONF_radarr__port = "@json ${toString ports.radarr-anime}";
-          # Its Whisper provider is nabu's subtitle service (subtitles.nix): transcribed and translated by nabu's
-          # models, as a fallback when no subtitle site has the episode. Bazarr falls back only in a series search
+          # Whisper transcribes locally on the B50. Nabu translates the dialogue when no subtitle site
+          # has the episode. Bazarr falls back only in a series search
           # (its Search button, or the API), never in its scheduled search for wanted subtitles. The provider
           # itself is ticked in Bazarr's page, with the others.
-          DYNACONF_whisperai__endpoint = "http://nabu.netbird.cloud:9000";
+          DYNACONF_whisperai__endpoint = "http://127.0.0.1:9000";
           # The episode's path, from which the service knows the series (for its character names).
           DYNACONF_whisperai__pass_video_name = "@json true";
           DYNACONF_whisperai__timeout = "@json 3600";
@@ -430,7 +430,7 @@ in
           group = "media";
           # To translate, its Whisper provider sends the first audio track, which on a dual-audio anime release is
           # often the dub (Soul Eater's French): it takes the Japanese track when there is one. The anime Bazarr is
-          # the only one using Whisper (nabu's subtitle service, subtitles.nix).
+          # the only one using Whisper (subtitles.nix).
           package = pkgs.bazarr.overrideAttrs (
             old:
             let

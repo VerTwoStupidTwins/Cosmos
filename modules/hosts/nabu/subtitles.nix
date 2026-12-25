@@ -1,7 +1,6 @@
-# Subtitles made from nabu's models, for the anime Bazarr on nisaba: its Whisper provider, used as a fallback when no
-# subtitle site has the episode (subtitles.py). Whisper large-v3 writes down the speech, main translates it into
-# English with the series' character names; about three minutes for a 24-minute episode (Soul Eater, 2026-12-07).
-# Reached from nisaba over NetBird (CosmosSubtitles); Bazarr's settings are in media/server.nix.
+# modules/hosts/nabu/subtitles.nix
+# Nisaba transcribes locally. The existing CosmosSubtitles policy lets it send only the text to Nabu's
+# translator without granting the NAS access to the general model API.
 {
   hosts.nabu =
     { lib, pkgs, ... }:
@@ -10,15 +9,13 @@
     in
     {
       systemd.services.subtitles = {
-        description = "Subtitles for Bazarr from Whisper and main";
+        description = "Translate subtitle lines for Bazarr with main";
         after = [
           "network-online.target"
           "llama-swap.service"
         ];
         wants = [ "network-online.target" ];
         wantedBy = [ "multi-user.target" ];
-        # Cuts the audio at pauses (silencedetect).
-        path = [ pkgs.ffmpeg-headless ];
         serviceConfig = {
           # On every address, as llama-swap: the firewall opens the port on nb-wt0 only.
           ExecStart = lib.concatStringsSep " " [

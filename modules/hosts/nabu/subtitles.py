@@ -1,9 +1,9 @@
-"""Subtitles for Bazarr's Whisper provider, from nabu's models.
+"""Subtitles for Bazarr's Whisper provider, from Nisaba's Whisper and Nabu's Qwen4.
 
 Speaks whisper-asr-webservice's API, which Bazarr's "Whisper" provider uses: POST /asr (audio in, SRT out) and POST
 /detect-language. Bazarr sends the episode's audio as raw 16 kHz mono PCM, and its path when "pass video name" is on.
 
-  transcribe  Whisper large-v3 (llama-swap's `transcription`) writes down the speech in its own language.
+  transcribe  Whisper large-v3 on Nisaba writes down the speech in its own language.
   translate   the same, then main (Qwen4 35B, thinking off) translates it into English a block of lines at a time,
               with the series' character names from AniList and any terms in <terms>/<series>.txt
               ("Japanese = English" lines; subtitle-terms/ in the repo), which fix names Whisper or the model get wrong.
@@ -59,14 +59,14 @@ def wav_bytes(pcm):
 
 
 def whisper(args, pcm, language, fmt="verbose_json"):
-    """One request to whisper-server through llama-swap."""
+    """Only the local Whisper process receives audio."""
     bnd = uuid.uuid4().hex
     fields = {"model": args.whisper_model, "language": language, "response_format": fmt, "temperature": "0"}
     body = b"".join(f'--{bnd}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
                     for k, v in fields.items())
     body += (f'--{bnd}\r\nContent-Disposition: form-data; name="file"; filename="a.wav"\r\n'
              'Content-Type: audio/wav\r\n\r\n').encode() + wav_bytes(pcm) + f"\r\n--{bnd}--\r\n".encode()
-    req = urllib.request.Request(f"{args.llama}/v1/audio/transcriptions", body,
+    req = urllib.request.Request(f"{args.whisper}/v1/audio/transcriptions", body,
                                  {"Content-Type": f"multipart/form-data; boundary={bnd}"})
     with urllib.request.urlopen(req, timeout=600) as r:
         return json.load(r)
@@ -156,7 +156,7 @@ def glossary(args, series):
     return show, "\n".join(lines)
 
 
-def translate(args, segs, series):
+def translate(args, lines, series):
     show, names = glossary(args, series)
     system = (f'You translate {"anime" if series else ""} dialogue into natural English subtitles'
               f'{f" for {show!r}" if show else ""}.\n'
@@ -167,11 +167,11 @@ def translate(args, segs, series):
                 "speech recognition and may contain mistakes: use context to correct obvious mishearings. Answer "
                 'only with a JSON object {"1": "...", "2": "..."}: one English line for every numbered line.')
     english, n = [], 25
-    for i in range(0, len(segs), n):
-        block = segs[i:i + n]
-        prev = "\n".join(f"{s['text']} => {e}" for s, e in zip(segs[max(0, i - 10):i], english[max(0, i - 10):i]))
+    for i in range(0, len(lines), n):
+        block = lines[i:i + n]
+        prev = "\n".join(f"{s} => {e}" for s, e in zip(lines[max(0, i - 10):i], english[max(0, i - 10):i]))
         user = (f"Previous lines, already translated:\n{prev}\n\n" if prev else "") + "Translate:\n" + \
-            "\n".join(f"{k + 1}. {s['text']}" for k, s in enumerate(block))
+            "\n".join(f"{k + 1}. {s}" for k, s in enumerate(block))
         got = [""] * len(block)
         for attempt in range(3):
             try:
@@ -186,7 +186,7 @@ def translate(args, segs, series):
             except Exception as e:
                 log.warning("translation block %d, attempt %d: %s", i, attempt + 1, e)
         english += got
-    return [dict(s, text=e) for s, e in zip(segs, english) if e]
+    return english
 
 
 def srt(segs):
@@ -224,6 +224,38 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.reply(200, "ok\n")
 
+    def log_message(self, fmt, *a):
+        log.debug(fmt, *a)
+
+
+class TranslationHandler(Handler):
+    """Only accept subtitle lines on the existing mesh port. Model and prompt stay on Nabu."""
+
+    def do_POST(self):
+        if self.path != "/translate":
+            return self.reply(404, "not found\n")
+        try:
+            size = int(self.headers.get("Content-Length", 0))
+            if not 0 < size <= 8 * 1024 * 1024:
+                return self.reply(413, "invalid request size\n")
+            request = json.loads(self.rfile.read(size))
+            lines, series = request["lines"], request.get("series")
+            if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
+                raise ValueError
+            if series is not None and (not isinstance(series, str) or "/" in series or "\x00" in series):
+                raise ValueError
+        except (TypeError, KeyError, ValueError):
+            return self.reply(400, "invalid subtitles\n")
+        try:
+            with self.server.busy:
+                translated = translate(self.server.args, lines, series)
+            self.reply(200, json.dumps(translated), "application/json")
+        except Exception:
+            log.exception("translation failed")
+            self.reply(500, "translation failed\n")
+
+
+class BazarrHandler(Handler):
     def do_POST(self):
         url = urllib.parse.urlparse(self.path)
         q = {k: v[-1] for k, v in urllib.parse.parse_qs(url.query).items()}
@@ -246,7 +278,10 @@ class Handler(BaseHTTPRequestHandler):
                 with self.server.busy:  # one at a time: they share the models
                     segs = transcribe(args, pcm, language)
                     if task == "translate" and language != "en":
-                        segs = translate(args, segs, series_of(video))
+                        lines = post_json(args.translator, {
+                            "series": series_of(video), "lines": [s["text"] for s in segs],
+                        }, 3000)
+                        segs = [dict(s, text=line) for s, line in zip(segs, lines, strict=True) if line]
                 log.info("%s %s: %d lines in %.0f s (%s)", task, language, len(segs), time.time() - started,
                          Path(video).name if video else "no name")
                 self.reply(200, srt(segs))
@@ -256,13 +291,12 @@ class Handler(BaseHTTPRequestHandler):
             log.exception("request failed")
             self.reply(500, f"{e}\n")
 
-    def log_message(self, fmt, *a):
-        log.debug(fmt, *a)
-
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--listen", default="127.0.0.1")
+    p.add_argument("--translator", help="On Nisaba, the subtitle translation endpoint on Nabu")
+    p.add_argument("--whisper", default="http://127.0.0.1:9011")
     p.add_argument("--port", type=int, default=9000)
     p.add_argument("--llama", default="http://127.0.0.1:8080")
     p.add_argument("--whisper-model", default="transcription")
@@ -271,7 +305,8 @@ def main():
     p.add_argument("--terms", type=Path, default=Path("/var/lib/subtitles/terms"))
     args = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    server = ThreadingHTTPServer((args.listen, args.port), Handler)
+    handler = BazarrHandler if args.translator else TranslationHandler
+    server = ThreadingHTTPServer((args.listen, args.port), handler)
     server.args, server.busy = args, threading.Lock()
     log.info("listening on %s:%d", args.listen, args.port)
     server.serve_forever()
