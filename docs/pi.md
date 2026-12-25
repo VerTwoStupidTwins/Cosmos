@@ -1,35 +1,49 @@
 # Hermes on Pi Roam
 
-Hermes is the agent's name. Pi Roam is its runtime on Lugh. The first release provides a private
-browser workspace using Nabu's existing `main` route. Pi's own tools may operate as the service
-account. No Cosmos MCP tools, memory hooks, Telegram bridge or voice features are installed in Pi yet.
+Hermes is the agent on Lugh. It uses Nabu's `main` model. The welcome page shows the signed-in
+person's name. Changing that name does not change the agent's identity.
 
-## Switch and sign in
+## Sign in from an owner device
 
-1. Finish open tasks and resolve outstanding approvals first. Save any schedules, credentials inventory
-   and conversation exports you need from the old application. Verify a recent PostgreSQL and Lugh
-   state backup. This switch does not migrate chats or schedules.
-2. From a clean main run `rebuild-lugh`. Check `systemctl is-active pi-roam memory notes-index notes-campaigns-index`
-   on Lugh. The old gateway, dashboard, host broker and Telegram approvals should be inactive.
-3. Open a private tunnel from your desktop and leave it running.
+1. After `rebuild-lugh`, open [Hermes](https://hermes.gatica.one) over NetBird. Complete Pocket ID
+   sign-in before opening a Pi link. Pi stores browser credentials separately for each origin.
+2. For the first visit in a browser, run this on Lugh. The link signs you in as the Pi owner.
+   Use it privately in the same browser within ten minutes. Never paste the output into a ticket or chat.
 
    ```sh
-   ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8799:127.0.0.1:8799 lugh
+   systemctl is-active --quiet pi-roam && sudo -u pi-roam -H /run/current-system/sw/bin/pi-roam --pi hermes | sed 's|http://127.0.0.1:8799/|https://hermes.gatica.one/|g'
    ```
 
-4. In another terminal on Lugh, run the following as the owner. The second command prints a private
-   sign-in link for the running Pi. Keep the link out of tickets and logs. Never start another
-   background instance while the service is down.
+3. Select **Hermes (Nabu main)**. Start a new conversation, ask for a short response, then reload.
+   Check that the session remains available. Signing out of Pocket ID leaves the Pi sign-in separate.
 
-   ```sh
-   systemctl is-active --quiet pi-roam && sudo -u pi-roam -H /run/current-system/sw/bin/pi-roam --pi hermes
-   ```
+For recovery, run `ssh -N -L 127.0.0.1:8799:127.0.0.1:8799 lugh` locally and use the original
+loopback link from the command above without the sed pipe. Never bind this tunnel to all interfaces.
 
-5. Open that link on the desktop with the tunnel. Select **Hermes (Nabu main)**. Try a short conversation,
-   reload the page, and confirm the session remains available. Check the loaded provider on Lugh with
-   `sudo -u pi-roam -H /run/current-system/sw/bin/pi-roam config check --pi hermes`.
-6. Rebuild Brigid, Odin and Tenjin to remove the old desktop clients. The model servers stay in place.
-   No new DNS, NetBird policy, OIDC client or vendor account is required.
+## What the plugin does
+
+The private site accepts owner devices on the mesh. Nginx terminates TLS, gates the site with Pocket ID
+and forwards WebSockets. Only the exact favicon probe skips Pocket ID. The server plugin admits
+`hermes.gatica.one` and declares its HTTPS origin. Lugh's listener stays on loopback.
+
+The worker adds a stable identity section. For each model response it emits `cosmos.inference` with
+elapsed milliseconds, token counts, cache reads and the stop reason. The interval covers a request
+attempt through the terminal response, excluding tool execution. It does not measure time to first
+token. Query and response text are omitted. This is a diagnostic record, not a metrics dashboard.
+
+## Optional private recall
+
+In a private session's Settings, add an MCP server at the session level. Select the program on
+**This device** (Lugh), use alias `memory`, command `/run/current-system/sw/bin/pi-memory` and
+no arguments. Use an owner account with permission to run programs on that device. Keep it out of
+Global and any shared place. Ask Hermes to use `recall` for a known topic. Remove the server from
+the session to disconnect it. Existing tool results remain in the transcript.
+
+The adapter exposes one read-only operation. It uses the memory service's short scored search,
+limits each query to 1,200 characters, returns at most five 800-character excerpts and stops waiting
+after 15 seconds. A partial result means the backend reported degraded search. No matches and a
+failed lookup are distinct. This release neither injects memories automatically nor saves exchanges.
+The adapter limits the tool surface. It cannot isolate other local processes from the memory endpoint.
 
 The service uses `/var/lib/pi-roam`, covered by the existing Lugh backup. The provider is managed by
 [pi.nix](../modules/features/pi.nix). The service permits loopback and Nabu's mesh IP. This is an
@@ -40,7 +54,7 @@ introducing outside messages, autonomous jobs or shared users.
 ## Data and authority
 
 - PostgreSQL, pgvector, the memory MCP endpoint, pending indexing and both vault indexers remain.
-  The new agent has no direct database grant. Explicit service integration and automatic recall come next.
+  The new agent has no direct database grant. Automatic recall and writes remain disabled.
 - Keep the former application state, incident history, SSH key and encrypted credentials for recovery.
   Removing a service does not revoke third-party tokens or erase its data. Review unused tokens before
   retiring them. Never import the former home as Pi's home.
@@ -61,7 +75,7 @@ and permissions. For writes, also test owner denial, changed arguments and repla
 | Order | Capability | Approach and first acceptance test |
 |---|---|---|
 | 1 | Model and context | Keep Radiance and llama-swap. Trace time to first token, generation, compaction and retries. Helper and vision share main's capacity. |
-| 1 | Memory | Keep the Rust service and PostgreSQL schema. Write a Pi adapter. Recall once per accepted message, reuse on retries and store one exchange per answer. Verify synthetic recall across a restart. |
+| 1 | Memory | Keep the Rust service and PostgreSQL schema. Test the scoped recall adapter. Recall once per accepted message, reuse on retries and store one exchange per answer. Verify synthetic recall across a restart. |
 | 1 | Embedding and reranking | Compare idle and loaded p95 under both indexers. Test smaller background batches before adding a queue. Track wait separately from inference. |
 | 1 | Pi shell, files, code mode and plugins | Inventory effective permissions and nested calls. Block alternate paths to privileged actions. Verify policy survives plugin removal. |
 | 2 | Hosts and remote executor | Retain restricted accounts and audit the Rust policy. Start with named checks. Keep credentials in the broker. Test an approved action on a disposable target. |

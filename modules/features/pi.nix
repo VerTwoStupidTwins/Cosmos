@@ -1,5 +1,5 @@
 # modules/features/pi.nix
-# A private Roam server on lugh. Its account has no vault, host or deployment credentials.
+# Roam stays on loopback behind the private site. Only its plugin admits the HTTPS host.
 { config, lib, ... }:
 let
   nabu = config.cosmos.netbird.peers.nabu.ip;
@@ -61,11 +61,21 @@ let
       ];
     };
   };
+  memoryPython =
+    pkgs:
+    pkgs.python3.withPackages (ps: [
+      ps.mcp
+      ps.httpx2
+    ]);
   modelFile = pkgs: pkgs.writeText "models.json" (builtins.toJSON models);
 in
 {
   perSystem = { pkgs, ... }: {
     packages.pi-roam = package pkgs;
+    checks.pi-memory = pkgs.runCommand "pi-memory-test" { } ''
+      ${memoryPython pkgs}/bin/python3 -I ${./pi-memory/test.py} ${./pi-memory/recall.py}
+      touch "$out"
+    '';
     packages.pi-models = modelFile pkgs;
     checks.pi-roam = pkgs.runCommand "pi-roam-version" { } ''
       test "$(${lib.getExe (package pkgs)} --version)" = "${(package pkgs).version}"
@@ -84,7 +94,8 @@ in
         dir=$(mktemp -d)
         export HOME="$dir" XDG_CONFIG_HOME="$dir/.config" XDG_STATE_HOME="$dir/state" XDG_DATA_HOME="$dir/data" XDG_CACHE_HOME="$dir/cache"
         cd "$dir"
-        mkdir -p .config/pi/server/hermes
+        mkdir -p .config/pi/server/hermes/plugins
+        ln -sfn ${./pi-hermes} .config/pi/server/hermes/plugins/cosmos.hermes
         ln -s ${modelFile pkgs} .config/pi/server/hermes/models.json
         pi-roam server --pi hermes --port 18799 >server.log 2>errors &
         pid=$!
@@ -101,16 +112,25 @@ in
           sleep 1
         done
         test -s page
+        pi-roam plugin list --pi hermes | grep -E "cosmos[.]hermes +on"
+        curl -fsS -H "Host: hermes.gatica.one" http://127.0.0.1:18799/favicon.ico -o /dev/null
+        test "$(curl -sS -o /dev/null -w "%{http_code}" -H "Host: unknown.invalid" http://127.0.0.1:18799/)" = 403
         pi-roam config check --pi hermes >report
         grep -Eq "/providers/nabu +applied" report
         pi-roam --pi hermes >owner-url.txt
         grep -Eq 'http://(localhost|127\.0\.0\.1):18799/' owner-url.txt
-        echo "Hermes served its page, accepted Nabu and issued a local sign-in link."
+        ${pkgs.python3}/bin/python3 -I ${./pi-login-test.py}
+        echo "Hermes accepted Nabu, verified single-use sign-in and upgraded the private WebSocket."
       '';
     };
   };
   flake.modules.nixos.pi-roam =
-    { pkgs, lib, ... }:
+    {
+      config,
+      pkgs,
+      lib,
+      ...
+    }:
     let
       roam = package pkgs;
       home = "/var/lib/pi-roam";
@@ -122,15 +142,40 @@ in
         isSystemUser = true;
         group = "pi-roam";
       };
-      environment.systemPackages = [ roam ];
-      monitor.units = [ "pi-roam" ];
+      environment.systemPackages = [
+        roam
+        (pkgs.writeShellScriptBin "pi-memory" ''
+          exec ${memoryPython pkgs}/bin/python3 -I ${./pi-memory/recall.py} ${lib.escapeShellArg config.memory.url}
+        '')
+      ];
+      web.sites.hermes = {
+        port = 8799;
+        monitoredUnits = [ "pi-roam" ];
+        listener = "pi-roam";
+        websockets = true;
+        shared = false;
+        sso = true;
+        healthPath = "/favicon.ico";
+        extraConfig = ''
+          proxy_read_timeout 3600s;
+          proxy_buffering off;
+          client_max_body_size 32M;
+        '';
+        homepage = {
+          name = "Hermes";
+          group = "Tools";
+          icon = "mdi-robot-outline";
+          description = "Private Pi workspace";
+        };
+      };
       systemd.services.pi-roam = {
         description = "Hermes on Pi Roam";
         wantedBy = [ "multi-user.target" ];
         after = [ "network.target" ];
         environment.HOME = home;
         preStart = ''
-          mkdir -p .config/pi/server/hermes
+          mkdir -p .config/pi/server/hermes/plugins
+          ln -sfn ${./pi-hermes} .config/pi/server/hermes/plugins/cosmos.hermes
           ln -sfn ${modelFile pkgs} .config/pi/server/hermes/models.json
         '';
         serviceConfig = {
