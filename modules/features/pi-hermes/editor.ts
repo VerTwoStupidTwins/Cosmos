@@ -14,12 +14,14 @@ export const editor: HttpRoute = async (request) => ({
 <p role="status" id="status">Checking your session…</p>
 <form hidden method="post" action="/profile" autocomplete="off">
 <p>Hermes uses your preferred name, work and general preferences in Nabu main chats.
-Other fields stay out of automatic prompts. Keep sensitive details out of these three fields.</p>
+Other fields stay out of automatic prompts. Keep sensitive details out of automatically shared fields.</p>
 <label><input type="checkbox" name="awareness" value="off"> Disable automatic sharing</label>
 <fieldset><legend>About you</legend>
-${Object.entries(fields).map(([k, label], i) =>
+${Object.entries(fields).map(([k, label]) =>
+  (k === "occupation" ? '</fieldset><fieldset><legend>Work</legend><p>Leave any field blank if you prefer. Only include details you can share with Hermes.</p>' : "") +
+  (k === "preferences" ? '</fieldset><fieldset><legend>Preferences</legend>' : "") +
   (k === "address" ? '</fieldset><fieldset><legend>Private details</legend><p>Excluded from the chat summary.</p>' : "") +
-  `<p><label>${label}<br><textarea name="${k}" maxlength="2000" rows="${i < 4 ? 1 : 3}" cols="32"></textarea></label></p>`
+  `<p><label>${label}<br><textarea name="${k}" maxlength="2000" rows="${["responsibilities","preferences","learned","address","household"].includes(k) ? 3 : 1}" cols="32"></textarea></label></p>`
 ).join("")}
 </fieldset>
 <p><button>Save profile</button> <button type="button" id="remove">Delete profile</button></p>
@@ -38,7 +40,7 @@ const token = localStorage.getItem(key);
 let revision = null;
 function preview() {
   const entries = [...new FormData(form)].filter(([key,value]) =>
-    ["name","nickname","occupation","location","preferences","learned"].includes(key) && value.trim());
+    ["name","nickname","occupation","industry","jobTitle","department","responsibilities","location","preferences","learned"].includes(key) && value.trim());
   document.querySelector("pre").textContent = entries.map(([k,v]) => labels[k]+": "+v).join("\\n");
 }
 async function update(action) {

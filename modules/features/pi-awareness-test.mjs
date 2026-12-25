@@ -26,8 +26,14 @@ async function save(revision, values) {
   });
   return (await profile(request, "fixture")).value.revision;
 }
-const rev = await save(null, data);
+const original = await save(null, data);
+const employerOnly = summary("fixture");
+assert.match(employerOnly, /"employer":"Testing"/);
+assert.doesNotMatch(employerOnly, /"(jobTitle|industry|department|responsibilities|occupation)":/);
+const work = {industry: "Education", jobTitle: "Coordinator", department: "Training", responsibilities: "Plan workshops"};
+const rev = await save(original, {...data, ...work});
 const text = summary("fixture");
+for (const [key, value] of Object.entries(work)) assert(text.includes(JSON.stringify(key) + ":" + JSON.stringify(value)));
 assert.match(text, /Example.*Testing.*Concise/);
 assert(!text.includes("private"));
 assert.equal(summary("other"), undefined);
@@ -38,7 +44,7 @@ assert.equal(result.payload.messages[0].content[1].text, text);
 assert.equal(result.payload.messages[2].content.length, 1);
 assert.equal(user.content.length, 1);
 assert.equal(personalize(payload, "other", text), undefined);
-await save(rev, {...data, awareness: "off"});
+await save(rev, {...data, ...work, awareness: "off"});
 assert.equal(summary("fixture"), undefined);
 
 // Execute the served scripts with a simulated browser. No token or network access is needed.

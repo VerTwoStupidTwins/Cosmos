@@ -50,7 +50,10 @@ sender matches. When identity is unclear or the database is unavailable, the req
 without profile context. A background task or subagent cannot choose a profile by writing a
 sender tag in chat.
 
-The outgoing prompt includes up to 80 characters of preferred name, 160 of work and 512 of
+The Work section keeps the previous Work entry as Employer. Job title, industry, department
+or team, and main responsibilities are optional. Empty fields are omitted from the prompt.
+Automatic sharing includes up to 160 characters of employer, 100 of industry, 120 each of
+job title and department, 400 of responsibilities, 80 of preferred name and 512 of
 general preferences. Keep sensitive information out of these fields. The worker adds this
 context once near the first matching message to keep the prefix stable across follow-ups.
 Changing the profile can invalidate the cache after that point. The worker leaves the stored

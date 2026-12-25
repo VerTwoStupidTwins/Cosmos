@@ -5,7 +5,10 @@ import { randomUUID } from "node:crypto";
 import type { HttpRequest, HttpResponse } from "@earendil-works/pi-roam/v1/server";
 
 export const fields = {
-  name: "Name", nickname: "Preferred name", occupation: "Work", location: "Location",
+  name: "Name", nickname: "Preferred name", location: "Location",
+  // Preserve the original Work value in place when the editor gains separate role fields.
+  occupation: "Employer", industry: "Industry", jobTitle: "Job title",
+  department: "Department or team", responsibilities: "Main responsibilities",
   preferences: "Preferences", learned: "Preferences learned in conversation and confirmed by you",
   address: "Home address", household: "Household details",
 };
