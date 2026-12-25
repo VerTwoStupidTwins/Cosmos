@@ -209,7 +209,7 @@ impl Index {
         synced.dropped = plan.drop.len();
 
         const INSERT: &str = "INSERT INTO knowledge.chunks (source_type, uri, title, heading, content, tags, meta, embedding, fingerprint, model) \
-                              VALUES ('vault-section', $1, $2, $3, $4, $5, $6, $7::vector, $8, $9)";
+                              VALUES ('vault-section', $1, $2, $3, $4, $5, $6, $7::text::vector, $8, $9)";
         let limit = limit.unwrap_or(usize::MAX);
         synced.waiting = plan.embed.len().saturating_sub(limit);
         for path in plan.embed.iter().take(limit) {
@@ -531,7 +531,7 @@ fn note_uri(collection: &str, path: &str) -> String {
     format!("vault://{collection}/{path}")
 }
 
-/// A vector in pgvector's text form, for a `$n::vector` parameter.
+/// Bind the Rust string as text so PostgreSQL handles the conversion to pgvector.
 fn vector_text(v: &[f32]) -> String {
     format!("[{}]", v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","))
 }

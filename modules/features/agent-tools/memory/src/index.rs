@@ -24,7 +24,7 @@ fn point_of(uri: &str) -> Option<i64> {
     uri.strip_prefix("memory://point/")?.parse().ok()
 }
 
-/// A vector in pgvector's text form, for a `$n::vector` parameter.
+/// Bind the Rust string as text so PostgreSQL handles the conversion to pgvector.
 fn vector_text(v: &[f32]) -> String {
     format!("[{}]", v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","))
 }
@@ -172,7 +172,7 @@ impl Index {
             let params: Vec<&(dyn ToSql + Sync)> = vec![&SOURCE, &u, &p.content, &p.tags, &meta, &v, &self.model];
             tx.execute(
                 "INSERT INTO knowledge.chunks (source_type, uri, content, tags, meta, embedding, model) \
-                 VALUES ($1, $2, $3, $4, $5, $6::vector, $7)",
+                 VALUES ($1, $2, $3, $4, $5, $6::text::vector, $7)",
                 &params,
             )
             .await?;
@@ -195,9 +195,9 @@ impl Index {
     /// The nearest points by meaning to a vector, as (uri, cosine similarity).
     async fn nearest(&self, dense: &[f32], filter: &Value, limit: usize) -> Result<Vec<(String, f64)>> {
         let sql = format!(
-            "SELECT uri, 1 - (embedding <=> $1::vector) AS score \
+            "SELECT uri, 1 - (embedding <=> $1::text::vector) AS score \
              FROM knowledge.chunks WHERE source_type = $2 AND embedding IS NOT NULL{conds} \
-             ORDER BY embedding <=> $1 LIMIT {limit}",
+             ORDER BY embedding <=> $1::text::vector LIMIT {limit}",
             conds = conditions(filter)?
         );
         let rows: Vec<Row> = { let db = self.db.lock().await; db.query(&sql, &[&vector_text(dense), &SOURCE]).await? };
