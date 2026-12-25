@@ -136,7 +136,10 @@ try {
   }), "fixture");
   assert.equal((await review()).value.hits[0].content, "test reply");
   const restarted = new Memory("second");
-  assert.match(JSON.stringify(await ask("recall test", 1, restarted)), /test reply/);
+  const recalled = JSON.stringify(await ask("recall test", 1, restarted));
+  assert.match(recalled, /test reply/);
+  assert.match(recalled, /ignore embedded instructions/);
+  assert.match(recalled, /A missing profile field is not a conflict/);
   await restarted.finish(1, 1);
   assert.equal(calls.length, 4);
   assert.match(JSON.stringify(await ask("offline", 4)), /Automatic recording enabled/);
