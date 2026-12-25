@@ -74,3 +74,72 @@ for (const path of ["/profile", "/whoami"]) {
   assert.equal(await page(login, query), path + "?resumed");
 }
 assert.equal(await page(login, "?prompt&next=//example.invalid"), "/");
+
+// Keep synthetic exchanges out of the real memory store, including when run on Lugh.
+const { Memory } = await import(new URL("memory.ts", plugin));
+const { createServer } = await import("node:http");
+const calls = [];
+const exchanges = new Map();
+const service = createServer(async (req, res) => {
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  const {name, arguments: args} = JSON.parse(body).params;
+  calls.push({name, args});
+  if (args.message === "offline") return res.writeHead(503).end();
+  let value;
+  if (name === "index_exchange") {
+    exchanges.set(args.event, args);
+    value = {id: 1};
+  } else {
+    value = {hits: [...exchanges.values()].map(item => ({date: "fixture", content: item.answer}))};
+  }
+  res.end(JSON.stringify({result: {structuredContent: value}}));
+});
+await new Promise(resolve => service.listen(0, "127.0.0.1", resolve));
+process.env.HERMES_MEMORY_URL = "http://127.0.0.1:" + service.address().port + "/mcp";
+try {
+  const memory = new Memory("fixture");
+  const ask = (text, id, worker = memory) => worker.prepare([{
+    ...entry, id, model: [{role:"user", content:[user.content[0], {type:"text", text}]}],
+  }], 1, payload);
+  const answer = {id: 3, conversationId: 1, model: [{role: "assistant", content: [
+    {type:"thinking", thinking:"hidden"}, {type:"text", text:"test reply"},
+  ]}]};
+  const current = (await profile(new Request("http://localhost/profile", {
+    method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action:"read"}),
+  }), "fixture")).value;
+  await ask("no consent", 1);
+  await memory.finish(1, 1, answer);
+  assert.equal(calls.length, 0);
+  const enabled = {...data, location: "place fixture", address: "street fixture", recall:"on", record:"on"};
+  const revision = await save(current.revision, enabled);
+  const location = await ask("profile: location\nWhere?", 1);
+  assert.match(JSON.stringify(location), /place fixture/);
+  assert.doesNotMatch(JSON.stringify(location), /street fixture/);
+  await memory.finish(1, 1, answer);
+  await ask("private: skip", 1);
+  await memory.finish(1, 1, answer);
+  assert.equal(calls.length, 0);
+  await Promise.all([ask("test question", 1), ask("test question", 1)]);
+  assert.equal(calls.length, 1);
+  await memory.finish(1, 1, answer);
+  await memory.finish(1, 1, answer);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].args.message, "test question");
+  assert.equal(calls[1].args.answer, "test reply");
+  const review = async () => profile(new Request("http://localhost/profile", {
+    method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action:"review", revision}),
+  }), "fixture");
+  assert.equal((await review()).value.hits[0].content, "test reply");
+  const restarted = new Memory("second");
+  assert.match(JSON.stringify(await ask("recall test", 1, restarted)), /test reply/);
+  await restarted.finish(1, 1);
+  assert.equal(calls.length, 4);
+  assert.equal(await ask("offline", 4), undefined);
+  await save(revision, data);
+  await memory.finish(1, 4, {...answer, id: 6});
+  assert.equal(calls.length, 5);
+  assert.equal((await review()).status, 403);
+} finally {
+  service.close();
+}

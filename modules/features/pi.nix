@@ -178,6 +178,7 @@ in
         after = [ "network.target" ];
         environment.HOME = home;
         environment.HERMES_MODEL_URL = models.providers.nabu.baseUrl;
+        environment.HERMES_MEMORY_URL = config.memory.url;
         preStart = ''
           mkdir -p .config/pi/server/hermes/plugins
           ln -sfn ${./pi-hermes} .config/pi/server/hermes/plugins/cosmos.hermes

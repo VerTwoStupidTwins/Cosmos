@@ -20,10 +20,19 @@ Other fields stay out of automatic prompts. Keep sensitive details out of automa
 ${Object.entries(fields).map(([k, label]) =>
   (k === "occupation" ? '</fieldset><fieldset><legend>Work</legend><p>Leave any field blank if you prefer. Only include details you can share with Hermes.</p>' : "") +
   (k === "preferences" ? '</fieldset><fieldset><legend>Preferences</legend>' : "") +
-  (k === "address" ? '</fieldset><fieldset><legend>Private details</legend><p>Excluded from the chat summary.</p>' : "") +
+  (k === "address" ? '<button type="button" id="review" hidden>Review remembered preferences</button><div id="excerpts"></div></fieldset><fieldset><legend>Private details</legend><p>Excluded from the chat summary.</p>' : "") +
   `<p><label>${label}<br><textarea name="${k}" maxlength="2000" rows="${["responsibilities","preferences","learned","address","household"].includes(k) ? 3 : 1}" cols="32"></textarea></label></p>`
 ).join("")}
 </fieldset>
+<fieldset><legend>Long-term memory</legend>
+<p>For private chats only. The memory service is shared across this owner’s conversations.</p>
+<p><label><input type="checkbox" name="recall"> Search past memories for each new message</label></p>
+<p><label><input type="checkbox" name="record"> Save my messages and final replies for later learning</label></p>
+<p>Saving can retain sensitive text and replies. Deleting this profile does not erase memories.
+Start a message with <code>private:</code> to skip both operations for that turn.</p>
+<p>To share one additional field for a turn, put <code>profile: location</code>, <code>profile: learned</code>,
+<code>profile: name</code>, <code>profile: address</code> or <code>profile: household</code> alone on the first line.
+Add your question below. These turns skip memory. Replies remain in the chat.</p></fieldset>
 <p><button>Save profile</button> <button type="button" id="remove">Delete profile</button></p>
 <details><summary>Preview for chat</summary>
 <p>Review and copy this into a conversation to share it. This preview also includes fields outside automatic sharing.
@@ -33,6 +42,8 @@ Deleting your profile leaves shared chat messages intact.</p><pre></pre></detail
 ${resumeScript("profile")}
 const form = document.querySelector("form");
 const statusLine = document.querySelector("#status");
+const review = document.querySelector("#review");
+const excerpts = document.querySelector("#excerpts");
 const removeButton = document.querySelector("#remove");
 const labels = ${JSON.stringify(fields)};
 const key = ${JSON.stringify(SIGN_IN_STORAGE)};
@@ -56,6 +67,10 @@ async function update(action) {
       headers:{"Content-Type":"application/json", Authorization:"Bearer "+token}
     });
     if (response.status === 401 && action === "read") return signIn(token);
+    if (response.status === 503 && action === "review") {
+      statusLine.textContent = "Memory search unavailable. Your edits are unchanged.";
+      return;
+    }
     if (response.status === 409) {
       statusLine.textContent = "This profile changed elsewhere. Reload before editing again.";
       return;
@@ -67,8 +82,20 @@ async function update(action) {
     if (!response.ok) throw new Error();
     const result = await response.json();
     verifiedSession();
+    excerpts.replaceChildren();
+    if (action === "review") {
+      statusLine.textContent = result.hits.length ? "Compare these excerpts with your preferences. Edit the fields above and save to keep changes." : "No matching excerpts.";
+      for (const hit of result.hits) {
+        const p = document.createElement("p");
+        p.textContent = hit.date + " — " + hit.content;
+        excerpts.append(p);
+      }
+      return;
+    }
+    review.hidden = result.data.recall !== "on";
     revision = result.revision;
     form.elements.namedItem("awareness").checked = result.data.awareness === "off";
+    for (const option of ["recall", "record"]) form.elements.namedItem(option).checked = result.data[option] === "on";
     for (const key of Object.keys(labels)) form.elements.namedItem(key).value = result.data[key] || "";
     removeButton.disabled = !revision;
     form.hidden = false;
@@ -82,6 +109,7 @@ async function update(action) {
 }
 form.oninput = () => { preview(); statusLine.textContent = "Unsaved changes"; };
 form.onsubmit = event => { event.preventDefault(); update("save"); };
+review.onclick = () => update("review");
 removeButton.onclick = () => { if (confirm("Delete all saved profile fields?")) update("delete"); };
 addEventListener("storage", event => { if (!event.key || event.key === key) location.reload(); });
 addEventListener("pageshow", event => { if (event.persisted) location.reload(); });

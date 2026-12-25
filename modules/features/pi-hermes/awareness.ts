@@ -44,7 +44,7 @@ export function summary(person: string) {
 }
 
 // Keep the prefix stable on follow-up turns. Only the outgoing request gets the extra text.
-export function personalize(payload: unknown, person: string, text: string) {
+export function personalize(payload: unknown, person: string, text: string, latest = false) {
   const body = payload as {messages?: Message[]};
   if (!Array.isArray(body?.messages)) return;
   const messages = body.messages.slice();
@@ -56,7 +56,7 @@ export function personalize(payload: unknown, person: string, text: string) {
     return m.role === "user" && typeof first === "string" && first.startsWith(marker);
   };
   if (!last || !matches(last)) return;
-  const i = messages.findIndex(matches);
+  const i = latest ? messages.lastIndexOf(last) : messages.findIndex(matches);
   const message = messages[i]!;
   const c = message.content;
   messages[i] = {...message, content: Array.isArray(c)

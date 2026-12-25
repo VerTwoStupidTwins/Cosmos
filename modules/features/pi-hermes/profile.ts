@@ -1,3 +1,4 @@
+import { reviewPreferences } from "./memory.ts";
 import { DatabaseSync } from "node:sqlite";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -40,6 +41,21 @@ export async function profile(request: HttpRequest, person: string): Promise<Htt
   if (request.headers.get("content-type") !== "application/json") return invalid;
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
   if (!body || Object.keys(body).some(k => !["action", "revision", "data"].includes(k))) return invalid;
+  if (body.action === "review") {
+    const db = open();
+    try {
+      const row = db.prepare("SELECT revision, json_extract(data,'$.recall') AS enabled FROM profiles WHERE person=?").get(person);
+      if (row?.enabled !== "on") return { kind: "error", status: 403 };
+      if (row.revision !== body.revision) return conflict;
+    } finally {
+      db.close();
+    }
+    try {
+      return { kind: "json", headers, value: { hits: await reviewPreferences() } };
+    } catch {
+      return { kind: "error", status: 503 };
+    }
+  }
   const db = open();
   try {
     const read = () => {
@@ -59,10 +75,11 @@ export async function profile(request: HttpRequest, person: string): Promise<Htt
     const data: Record<string, string> = {};
     for (const [key, value] of Object.entries(body.data)) {
       if (key === "awareness" && value === "off") { data.awareness = "off"; continue; }
+      if ((key === "recall" || key === "record") && value === "on") { data[key] = "on"; continue; }
       if (!Object.hasOwn(fields, key) || typeof value !== "string" || value.length > 2000) return invalid;
       if (value.trim()) data[key] = value.trim();
     }
-    if (!Object.keys(data).some(k => k !== "awareness")) return invalid;
+    if (!Object.keys(data).some(k => Object.hasOwn(fields, k))) return invalid;
     // A stale tab must never overwrite a later edit or resurrect a deleted profile.
     const json = JSON.stringify(data);
     const result = rev === null

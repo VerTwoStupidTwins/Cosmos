@@ -104,7 +104,44 @@ elapsed milliseconds, token counts, cache reads and the stop reason. The interva
 attempt through the terminal response, excluding tool execution. It does not measure time to first
 token. Query and response text are omitted. This is a diagnostic record, not a metrics dashboard.
 
-## Optional private recall
+## Profile details and long-term memory
+
+Use a private owner-only chat with Nabu main. For an additional field, put one of
+`profile: location`, `profile: name`, `profile: learned`, `profile: address` or `profile: household`
+on the first line and the question on the next line. The worker checks the recorded sender
+and reads that field for the current request. It does not grant a standing permission to the
+model. This works independently of sharing the automatic profile summary.
+
+In [My profile](https://hermes.gatica.one/profile), choose the **Long-term memory** settings
+and save. Both default to off, independently of automatic profile sharing. They apply across
+the owner's Pi sessions. The Rust service searches one owner-wide store, including older sources.
+Room IDs help it skip recent exchanges and group conversations. They do not isolate users.
+Keep these options off in shared workspaces.
+
+- **Search** calls `auto_recall` with up to 1,200 characters of the new message. The worker
+  reuses the lookup across tool rounds and retries for the same input and profile revision.
+  Up to five 800-character excerpts go to main as historical data. Search stops waiting after
+  five seconds. **Review remembered preferences** runs a separate search and displays excerpts
+  for comparison. Edit and save preferences yourself. Recall cannot rewrite the profile.
+- **Save** submits plain user text and final answer text to `index_exchange` after a completed
+  answer. It excludes reasoning and intermediate tool messages. Limits are 3,000 and 2,500
+  characters respectively. The session, conversation and input identify a duplicate delivery.
+  Recording is best effort. An interrupted worker or failed submission can lose an exchange.
+  The memory service retries pending indexing after acceptance and checks every five minutes
+  for conversations quiet for 30 minutes. That schedule does not check inference-server load.
+- Start a message with `private:` or use the field request above to skip automatic recall and
+  recording for that turn. These controls do not remove chat history, disable manual tools or
+  prevent later replies from repeating details. Deleting a profile leaves memories intact.
+  Only plain direct inputs are supported. Attachments, expanded mentions and chat digests are
+  skipped. The last 32 entries must still contain the input.
+
+After rebuilding Lugh, test with a harmless distinctive preference. Enable both settings,
+save and mention it in a new chat. After indexing, ask about the topic in a different session.
+Check the answer against the original statement. Recall is ranked, so an item can miss the
+score cutoff. Check the Pi journal for `cosmos.recall unavailable` or `cosmos.exchange unavailable`
+if the service cannot be reached. The smoke test uses a disposable MCP substitute.
+
+## Optional manual recall
 
 In a private session's Settings, add an MCP server at the session level. Select the program on
 **This device** (Lugh), use alias `memory`, command `/run/current-system/sw/bin/pi-memory` and
@@ -115,7 +152,7 @@ the session to disconnect it. Existing tool results remain in the transcript.
 The adapter exposes one read-only operation. It uses the memory service's short scored search,
 limits each query to 1,200 characters, returns at most five 800-character excerpts and stops waiting
 after 15 seconds. A partial result means the backend reported degraded search. No matches and a
-failed lookup are distinct. This release neither injects memories automatically nor saves exchanges.
+failed lookup are distinct. This manual adapter is independent of both automatic options.
 The adapter limits the tool surface. It cannot isolate other local processes from the memory endpoint.
 
 The service uses `/var/lib/pi-roam`, covered by the existing Lugh backup. The provider is managed by
@@ -148,7 +185,7 @@ and permissions. For writes, also test owner denial, changed arguments and repla
 | Order | Capability | Approach and first acceptance test |
 |---|---|---|
 | 1 | Model and context | Keep Radiance and llama-swap. Trace time to first token, generation, compaction and retries. Helper and vision share main's capacity. |
-| 1 | Memory | Keep the Rust service and PostgreSQL schema. Test the scoped recall adapter. Recall once per accepted message, reuse on retries and store one exchange per answer. Verify synthetic recall across a restart. |
+| 1 | Memory | Keep the Rust service and PostgreSQL schema. Verify live recall and consolidation after a restart. |
 | 1 | Embedding and reranking | Compare idle and loaded p95 under both indexers. Test smaller background batches before adding a queue. Track wait separately from inference. |
 | 1 | Pi shell, files, code mode and plugins | Inventory effective permissions and nested calls. Block alternate paths to privileged actions. Verify policy survives plugin removal. |
 | 2 | Hosts and remote executor | Retain restricted accounts and audit the Rust policy. Start with named checks. Keep credentials in the broker. Test an approved action on a disposable target. |
