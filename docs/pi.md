@@ -3,6 +3,8 @@
 Hermes is the agent on Lugh. It uses Nabu's `main` model. The welcome page shows the signed-in
 person's name. Changing that name does not change the agent's identity.
 
+See [execution controls](pi-execution.md) and the [memory refinement backlog](pi-memory-refinements.md).
+
 ## Link Pocket ID once
 
 1. Rebuild Lugh and use the browser already signed in to the existing Pi owner at
@@ -164,7 +166,7 @@ introducing outside messages, autonomous jobs or shared users.
 ## Data and authority
 
 - PostgreSQL, pgvector, the memory MCP endpoint, pending indexing and both vault indexers remain.
-  The new agent has no direct database grant. Automatic recall and writes remain disabled.
+  The new agent has no direct database grant. Automatic recall and recording are independent owner opt-ins.
 - Keep the former application state, incident history, SSH key and encrypted credentials for recovery.
   Removing a service does not revoke third-party tokens or erase its data. Review unused tokens before
   retiring them. Never import the former home as Pi's home.
@@ -185,9 +187,9 @@ and permissions. For writes, also test owner denial, changed arguments and repla
 | Order | Capability | Approach and first acceptance test |
 |---|---|---|
 | 1 | Model and context | Keep Radiance and llama-swap. Trace time to first token, generation, compaction and retries. Helper and vision share main's capacity. |
-| 1 | Memory | Keep the Rust service and PostgreSQL schema. Verify live recall and consolidation after a restart. |
+| 1 | Memory | Keep the Rust service and PostgreSQL schema. Track follow-up tests in the memory refinement backlog. |
 | 1 | Embedding and reranking | Compare idle and loaded p95 under both indexers. Test smaller background batches before adding a queue. Track wait separately from inference. |
-| 1 | Pi shell, files, code mode and plugins | Inventory effective permissions and nested calls. Block alternate paths to privileged actions. Verify policy survives plugin removal. |
+| 1 | Pi shell, files, code mode and plugins | Check live tool events and place switches. Enforce privileged actions outside the plugin. |
 | 2 | Hosts and remote executor | Retain restricted accounts and audit the Rust policy. Start with named checks. Keep credentials in the broker. Test an approved action on a disposable target. |
 | 2 | Approval model and Telegram | Review the decision adapter against Pi's interfaces. Park human decisions outside inference. Bind each approval to identity, target, arguments, expiry and single use. |
 | 2 | Monitor, observe and Grafana | Compare overlapping metrics, logs and alerts. Choose a minimal read-only interface and test truncation and redaction. |

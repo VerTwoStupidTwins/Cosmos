@@ -67,11 +67,22 @@ let
       ps.mcp
       ps.httpx2
     ]);
+  executionCheck =
+    pkgs:
+    pkgs.runCommand "pi-execution-test" { } ''
+      export HOME="$TMPDIR"
+      ln -s ${package pkgs}/lib/node_modules node_modules
+      cp -r ${./pi-hermes} pi-hermes
+      cp ${./pi-execution-test.mjs} test.mjs
+      ${pkgs.nodejs_26}/bin/node test.mjs
+      touch "$out"
+    '';
   modelFile = pkgs: pkgs.writeText "models.json" (builtins.toJSON models);
 in
 {
   perSystem = { pkgs, ... }: {
     packages.pi-roam = package pkgs;
+    checks.pi-execution = executionCheck pkgs;
     checks.pi-memory = pkgs.runCommand "pi-memory-test" { } ''
       ${memoryPython pkgs}/bin/python3 -I ${./pi-memory/test.py} ${./pi-memory/recall.py}
       touch "$out"
@@ -91,6 +102,7 @@ in
         pkgs.gnugrep
       ];
       text = ''
+        test -e ${executionCheck pkgs}
         dir=$(mktemp -d)
         export HOME="$dir" XDG_CONFIG_HOME="$dir/.config" XDG_STATE_HOME="$dir/state" XDG_DATA_HOME="$dir/data" XDG_CACHE_HOME="$dir/cache"
         cd "$dir"
@@ -177,6 +189,8 @@ in
         wantedBy = [ "multi-user.target" ];
         after = [ "network.target" ];
         environment.HOME = home;
+        # Audit existing sessions before narrowing the available tools on this host.
+        environment.HERMES_TOOL_MODE = lib.mkDefault "audit";
         environment.HERMES_MODEL_URL = models.providers.nabu.baseUrl;
         environment.HERMES_MEMORY_URL = config.memory.url;
         preStart = ''
