@@ -106,14 +106,13 @@
             openai.model = "transcription";
           };
 
-          # Spoken replies come from nabu's speech model (Qwen3-TTS, a voice designed for Hermes) rather than Hermes'
-          # default, which sends the text to Microsoft. The voice is also speech's default.
+          # Keep voice replies on Nabu. Emma is the voice used in the CPU listening test.
           tts = {
             provider = "openai";
             openai = {
               base_url = models;
               model = "speech";
-              voice = "female-b";
+              voice = "bf_emma";
             };
           };
           # Hermes Desktop would otherwise call the speech servers itself.

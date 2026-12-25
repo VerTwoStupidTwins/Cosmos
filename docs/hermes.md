@@ -26,12 +26,12 @@ Every model comes from nabu's llama-swap at `http://nabu.netbird.cloud:8080/v1`,
 | main | Qwen4 35B-A3B (abliterated, Radiance IQ4R-V4) | RX 7900 XT, in Radiance | chats, subagents, long work; up to 8 requests at once, 262K a request over one shared cache (Hermes compacts at 131K); reads pictures directly |
 | helper, vision | aliases of main | RX 7900 XT, same Radiance instance | names chats, reads pictures, does background jobs |
 | transcription | Whisper large-v3 | Tesla P100 (first) | speech to text, en |
-| speech | Qwen3-TTS 1.7B | Tesla P100 (first) | text to speech, with a cloned voice (female-b) designed for Hermes |
+| speech | Kokoro 82M (Emma) | CPU | text to speech in British English |
 | decision | Liquid d1-2B | Tesla P100 (first) | judges flagged commands, in one pass, about 80 ms |
 | embedding | embeddinggemma-2 | Tesla P100 (first) | embeds memory and wiki search |
 | reranker | qwen3-reranker-0.6b | Tesla P100 (first) | orders search results |
 
-decision, embedding and reranker share the first P100 with transcription and speech (13.7 GB of its 16 in use).
+Decision, embedding and reranking share the first P100 with transcription. Speech uses eight CPU threads.
 
 lugh serves its own coder model on its Arc B580 via llama-swap on 127.0.0.1:8080 (`modules/hosts/lugh/llm.nix`): Ornith 1.5 9B, two slots sharing the context so two coding subagents work at once. The card is the games' too: while Wolf streams, llama-swap is stopped (`wolf.pauseWhileStreaming`) and Hermes falls back to nabu's main.
 
@@ -150,7 +150,7 @@ The vault tools `notes` and `campaigns` are marked "untrusted", so Hermes asks t
 
 ## Voice and browser
 
-Voice messages go to nabu's Whisper through Hermes' OpenAI-style transcription (model `transcription`, language `en`). Spoken replies come from nabu's speech model (Qwen3-TTS, voice `female-b`) rather than Hermes' default, which sends the text to Microsoft. `voice.client_direct = false` so Desktop goes through Hermes instead of calling the speech servers itself. The browser is nixpkgs' chromium — Hermes' own Chromium download can't run on NixOS.
+Voice messages go to nabu's Whisper through Hermes' OpenAI-style transcription (model `transcription`, language `en`). Spoken replies come from nabu's speech model (Kokoro, voice `bf_emma`) rather than Hermes' default, which sends the text to Microsoft. `voice.client_direct = false` so Desktop goes through Hermes instead of calling the speech servers itself. The browser is nixpkgs' chromium — Hermes' own Chromium download can't run on NixOS.
 
 ## Secrets
 

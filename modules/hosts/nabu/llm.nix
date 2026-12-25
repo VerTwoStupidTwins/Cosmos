@@ -1,5 +1,5 @@
 # modules/hosts/nabu/llm.nix
-# Radiance shares Qwen4 across chat, helper and vision. Only the first P100 runs auxiliary services.
+# Radiance shares Qwen4 across chat, helper and vision. Speech runs on CPU.
 # Measurements live in /models/benchmarks/RESULTS.md on nabu.
 { config, ... }:
 let
@@ -14,8 +14,8 @@ let
 
   helpers = "/models/helpers";
 
-  # Decision, embedding and reranker share the first P100 with transcription and speech: 6.4 GB more, 13.7 GB of its 16
-  # in use. They were on the Arc Pro B50 until it went to nisaba (2026-12-03): decision and embedding are as fast here,
+  # Decision, embedding and reranker share the first P100 with transcription.
+  # They were on the Arc Pro B50 until it went to nisaba (2026-12-03): decision and embedding are as fast here,
   # the reranker 1.4-2x slower (notes search 4.1 s against 2.9, memory recall 0.6 s against 0.3; RESULTS.md).
   aux = [
     "-dev CUDA0"
@@ -31,51 +31,55 @@ in
       ...
     }:
     let
-      # qwentts.cpp: Qwen3-TTS on GGML, with an OpenAI-style tts-server. Built for the P100s' compute capability only.
-      qwentts =
-        let
-          cuda = config.gpu.nvidia.cudaPackages;
-        in
-        pkgs.stdenv.mkDerivation {
-          pname = "qwentts-cpp";
-          version = "0-unstable-2026-11-26";
-          src = pkgs.fetchFromGitHub {
-            owner = "ServeurpersoCom";
-            repo = "qwentts.cpp";
-            rev = "2edb35f87b709a070b2d5379f77e5c52a1daa585";
-            fetchSubmodules = true;
-            hash = "sha256-3WdKoa/1Jm61vB9eST0RoeC5ks99zBShDlZGHLTfCGA=";
-          };
-          nativeBuildInputs = [
-            pkgs.cmake
-            pkgs.ninja
-            cuda.cuda_nvcc
-            pkgs.autoAddDriverRunpath
-          ];
-          buildInputs = [
-            cuda.cuda_cudart
-            cuda.libcublas
-            cuda.cccl
-          ];
-          cmakeFlags = [
-            "-DGGML_CUDA=ON"
-            "-DCMAKE_CUDA_ARCHITECTURES=60"
-            "-DGGML_NATIVE=OFF"
-            # Its libraries are found next to the programs rather than in the build folder.
-            "-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON"
-            "-DCMAKE_INSTALL_RPATH=${placeholder "out"}/lib"
-          ];
-          # Its install rules don't cover the tools; take the programs and libraries from the build.
-          installPhase = ''
-            runHook preInstall
-            mkdir -p $out/bin $out/lib
-            find . -maxdepth 2 -type f -executable \( -name 'qwen-*' -o -name 'tts-*' \) -exec cp {} $out/bin/ \;
-            find . -name '*.so*' -exec cp -P {} $out/lib/ \;
-            runHook postInstall
-          '';
-        };
+      # The listening test used Sherpa-ONNX 1.13.8. Version 2 in nixpkgs ignores the eSpeak data directory
+      # and needs phonemes from a separate frontend. Keep the tested PyPI wheels together on Nabu.
+      python = pkgs.python314.withPackages (ps: [ ps.numpy ]);
+      bindings = pkgs.fetchurl {
+        url = "https://files.pythonhosted.org/packages/2d/e2/b1af63c1f6a9e0025cbc9aa3b1814ba97ede63db0ad9f297bb9f268fdfc2/sherpa_onnx-1.13.8-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl";
+        hash = "sha256-lzCeS12YUEkAhdph41sPygAqOeydqTzZ4h0tDcwcxio=";
+      };
+      core = pkgs.fetchurl {
+        url = "https://files.pythonhosted.org/packages/b6/ca/e27c1fb5c54b181d4a5450f3d5c789d9da02eb42dc9b20cfdab5dda4c864/sherpa_onnx_core-1.13.8-py3-none-manylinux2014_x86_64.whl";
+        hash = "sha256-TakKz0NTc9eyupzAvoBufidNKPY/V4CIC13qZyFibjY=";
+      };
+      phonemes = pkgs.fetchurl {
+        url = "https://files.pythonhosted.org/packages/de/1e/25ec5ab07528c0fbb215a61800a38eca05c8a99445515a02d7fa5debcb32/espeakng_loader-0.2.4-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl";
+        hash = "sha256-CHIbryfRPUYfa+bu2aZSd+cNaCNP9IT9i5iXsiLNy20=";
+      };
 
-      voice = "/models/voice/qwen3-tts";
+      # Sherpa's Kokoro v1 export on Hugging Face fixes Emma at speaker 21 in this voice table.
+      kokoro =
+        file: hash:
+        pkgs.fetchurl {
+          url = "https://huggingface.co/csukuangfj/kokoro-multi-lang-v1_0/resolve/f7b96bb6bef5c5da4d3aa4f4e0498fbbf62dc78b/${file}";
+          inherit hash;
+        };
+      speech =
+        pkgs.runCommand "kokoro-emma"
+          {
+            nativeBuildInputs = [
+              pkgs.unzip
+              pkgs.autoPatchelfHook
+              pkgs.makeWrapper
+            ];
+            buildInputs = [ pkgs.stdenv.cc.cc.lib ];
+          }
+          ''
+            mkdir -p "$out/lib" "$out/share"
+            unzip -q ${bindings} 'sherpa_onnx/*' 'sherpa_onnx.libs/*' -d "$out/lib"
+            unzip -qo ${core} 'sherpa_onnx/lib/*' -d "$out/lib"
+            unzip -q ${phonemes} 'espeakng_loader/espeak-ng-data/*' -d "$out/share"
+            ln -s ${kokoro "model.onnx" "sha256-tA9isWasgWSwYn70igs1jtoJheJy+wPvUlLnIGMF2hE="} "$out/share/model.onnx"
+            ln -s ${kokoro "voices.bin" "sha256-HFpbmD09UNhYbUN6UfP6otp5Gc52oBPAgeZWcaNEfCk="} "$out/share/voices.bin"
+            ln -s ${kokoro "tokens.txt" "sha256-brtrsojyDzro0ATTwsonaX2ifAN9degaYOKmpmP5VCU="} "$out/share/tokens.txt"
+            ln -s ${kokoro "lexicon-us-en.txt" "sha256-faqrU6GBvpiFuFOoWCvxg4GGMX5dray875xCbW+g2hQ="} "$out/share/lexicon-us-en.txt"
+            autoPatchelf "$out/lib"
+            makeWrapper ${python.interpreter} "$out/bin/speech" \
+              --set PYTHONPATH "$out/lib" --set OPENBLAS_NUM_THREADS 1 \
+              --prefix PATH : ${lib.makeBinPath [ pkgs.ffmpeg-headless ]} \
+              --add-flags "${./speech.py} --data $out/share"
+            "$out/bin/speech" --help > /dev/null
+          '';
 
       # whisper.cpp takes its compute library from llama-cpp, so both are built for CUDA here. One of llama.cpp's tests
       # (test-llama-mmap) fails in the build sandbox.
@@ -148,29 +152,9 @@ in
         timeouts.responseHeader = 600;
       };
 
-      # Hermes' voice: Qwen3-TTS 1.7B Base (Q8) on the first P100 beside transcription, cloning a voice designed with
-      # the VoiceDesign model ("woman around forty-eight, gentle warm mid-low voice, light British accent, composed,
-      # crisp, a senior infrastructure engineer"; voices/female-b.*, 2026-11-26). Speaks about 1.1-1.7x faster than real time alone;
-      # 2.9 GB. It left the helper's card, where each slowed the other down when both were busy (RESULTS.md).
-      # tts-server answers only in WAV or PCM and forgets voices when it stops, so speech.py starts it, registers the
-      # voices and encodes the mp3 or Opus Hermes asks for.
+      # On eight CPU threads Emma produced a seven-second reply in 1.3 seconds, freeing the P100 for other work.
       llm.models.speech = {
-        command = lib.concatStringsSep " " [
-          "${pkgs.python3.interpreter} ${./speech.py}"
-          "--port \${PORT}"
-          "--voices ${voice}/voices"
-          "--voice female-b"
-          "--"
-          (lib.getExe' qwentts "tts-server")
-          "--model ${voice}/qwen-talker-1.7b-base-Q8_0.gguf"
-          "--codec ${voice}/qwen-tokenizer-12hz-Q8_0.gguf"
-          "--device CUDA0"
-          "--alias speech"
-          "--lang English"
-        ];
-        path = [ pkgs.ffmpeg-headless ];
-        inherit (config.llama.backends.cuda) env units;
-        # The adapter listens only once the voices are registered.
+        command = "${speech}/bin/speech --port \${PORT}";
         checkEndpoint = "/v1/models";
       };
 
