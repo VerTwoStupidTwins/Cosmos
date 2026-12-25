@@ -1,3 +1,4 @@
+import { resumeScript } from "./resume.ts";
 import { profile, profileId } from "./profile.ts";
 import { editor, stylesheet } from "./editor.ts";
 import { SIGN_IN_STORAGE, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
@@ -63,7 +64,8 @@ async function login(link) {
       button.hidden = false;
     } else if (data.token || data.current) {
       if (data.token) localStorage.setItem(key, data.token);
-      location.replace("/");
+      const next = new URLSearchParams(location.search).get("next");
+      location.replace(next === "profile" ? "/profile?resumed" : next === "whoami" ? "/whoami?resumed" : "/");
     } else {
       message.textContent = "This account is not linked. Open the one-time Pi owner link on this browser first, then return here.";
     }
@@ -71,7 +73,7 @@ async function login(link) {
     message.textContent = "Sign-in failed. Check your Pocket ID session and linked account, then reload.";
   }
 }
-if (location.search === "?prompt") {
+if (new URLSearchParams(location.search).has("prompt")) {
   message.textContent = "Continue to your Hermes workspace.";
   button.textContent = "Continue with Pocket ID";
   button.hidden = false;
@@ -140,15 +142,18 @@ const identityRoutes = {
 <title>Hermes · Identity</title><main><h1>Hermes identity</h1>
 <pre role="status">Checking your session…</pre><a href="/profile">My profile</a> · <a href="/">Return to Hermes</a></main>
 <script nonce="${request.nonce}">
+${resumeScript("whoami")}
 (async () => {
   const status = document.querySelector("pre");
   try {
     const token = localStorage.getItem(${JSON.stringify(SIGN_IN_STORAGE)});
-    if (!token) throw new Error();
+    if (!token) return signIn();
     const response = await fetch("/whoami", {
       method: "POST", headers: { Authorization: "Bearer " + token }, redirect: "error"
     });
+    if (response.status === 401) return signIn(token);
     if (!response.ok) throw new Error();
+    verifiedSession();
     status.textContent = JSON.stringify(await response.json(), null, 2);
   } catch {
     status.textContent = "Could not verify this session. Sign in to Hermes and try again.";

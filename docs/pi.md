@@ -38,10 +38,33 @@ The server verifies the linked Pocket ID and Pi session on each request and sele
 Pi person ID. A browser cannot choose a different person. A profile belongs to the user. Editing it
 leaves the agent personality, sign-in link and memory service unchanged.
 
-Record preferences learned in conversation yourself after reviewing them. **Preview for chat**
-shows the text you may copy into a conversation. Check the preview before sharing. It includes
-location and work and excludes the address and household fields. There is no automatic prompt
-injection or extraction. Deletion does not erase chat history or backups.
+Opening `/profile` or `/whoami` without a Pi session takes you to **Continue with Pocket ID**.
+After signing in you return to that page. This happens once per visit. A rejected account or
+an interrupted save needs your attention. No write is replayed.
+
+### Automatic profile sharing
+
+For direct messages to Nabu main, the worker checks the latest user input in up to 32 recent
+entries. It uses Roam's recorded author in this conversation and checks that the outgoing
+sender matches. When identity is unclear or the database is unavailable, the request continues
+without profile context. A background task or subagent cannot choose a profile by writing a
+sender tag in chat.
+
+The outgoing prompt includes up to 80 characters of preferred name, 160 of work and 512 of
+general preferences. Keep sensitive information out of these fields. The worker adds this
+context once near the first matching message to keep the prefix stable across follow-ups.
+Changing the profile can invalidate the cache after that point. The worker leaves the stored
+transcript unchanged, though replies may repeat personal information. To opt out, check
+**Disable automatic sharing** and save. Changes apply to subsequent requests.
+
+Full name, location, learned preferences, address and household details stay out of automatic
+sharing. Record learned preferences yourself after review. **Preview for chat** lets you copy
+a broader summary including name, location and learned preferences. Check it before sharing.
+Deletion does not erase chat history or backups.
+
+After rebuilding Lugh, set a harmless, distinctive preferred name and start a fresh chat with
+Nabu main. Ask what preferred name is on file. Disable automatic sharing and repeat in a new
+chat, then restore your settings. Use fresh chats so earlier answers cannot supply the name.
 
 The SQLite file at `/var/lib/pi-roam/hermes-profiles.sqlite` is private to the Pi service account
 and unencrypted at the application layer. Host administrators and tools running as that account

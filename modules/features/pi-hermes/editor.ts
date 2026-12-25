@@ -1,3 +1,4 @@
+import { resumeScript } from "./resume.ts";
 import { SIGN_IN_STORAGE } from "@earendil-works/pi-roam/v1";
 import type { HttpRoute } from "@earendil-works/pi-roam/v1/server";
 import { fields } from "./profile.ts";
@@ -12,6 +13,9 @@ export const editor: HttpRoute = async (request) => ({
 <p>Saved on Lugh for your linked account. Only add details you want to keep here.</p>
 <p role="status" id="status">Checking your session…</p>
 <form hidden method="post" action="/profile" autocomplete="off">
+<p>Hermes uses your preferred name, work and general preferences in Nabu main chats.
+Other fields stay out of automatic prompts. Keep sensitive details out of these three fields.</p>
+<label><input type="checkbox" name="awareness" value="off"> Disable automatic sharing</label>
 <fieldset><legend>About you</legend>
 ${Object.entries(fields).map(([k, label], i) =>
   (k === "address" ? '</fieldset><fieldset><legend>Private details</legend><p>Excluded from the chat summary.</p>' : "") +
@@ -20,10 +24,11 @@ ${Object.entries(fields).map(([k, label], i) =>
 </fieldset>
 <p><button>Save profile</button> <button type="button" id="remove">Delete profile</button></p>
 <details><summary>Preview for chat</summary>
-<p>Review and copy this into a conversation to share it. Nothing is sent automatically.
+<p>Review and copy this into a conversation to share it. This preview also includes fields outside automatic sharing.
 Deleting your profile leaves shared chat messages intact.</p><pre></pre></details>
 </form></main>
 <script nonce="${request.nonce}">
+${resumeScript("profile")}
 const form = document.querySelector("form");
 const statusLine = document.querySelector("#status");
 const removeButton = document.querySelector("#remove");
@@ -42,11 +47,13 @@ async function update(action) {
   form.inert = true;
   statusLine.textContent = "Checking your profile…";
   try {
+    if (!token && action === "read") return signIn();
     if (!token || token !== localStorage.getItem(key)) throw new Error();
     const response = await fetch("/profile", {
       method:"POST", redirect:"error", body:JSON.stringify(body),
       headers:{"Content-Type":"application/json", Authorization:"Bearer "+token}
     });
+    if (response.status === 401 && action === "read") return signIn(token);
     if (response.status === 409) {
       statusLine.textContent = "This profile changed elsewhere. Reload before editing again.";
       return;
@@ -57,7 +64,9 @@ async function update(action) {
     }
     if (!response.ok) throw new Error();
     const result = await response.json();
+    verifiedSession();
     revision = result.revision;
+    form.elements.namedItem("awareness").checked = result.data.awareness === "off";
     for (const key of Object.keys(labels)) form.elements.namedItem(key).value = result.data[key] || "";
     removeButton.disabled = !revision;
     form.hidden = false;

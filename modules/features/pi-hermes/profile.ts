@@ -55,10 +55,11 @@ export async function profile(request: HttpRequest, person: string): Promise<Htt
     if (body.action !== "save" || !body.data || typeof body.data !== "object" || Array.isArray(body.data)) return invalid;
     const data: Record<string, string> = {};
     for (const [key, value] of Object.entries(body.data)) {
+      if (key === "awareness" && value === "off") { data.awareness = "off"; continue; }
       if (!Object.hasOwn(fields, key) || typeof value !== "string" || value.length > 2000) return invalid;
       if (value.trim()) data[key] = value.trim();
     }
-    if (!Object.keys(data).length) return invalid;
+    if (!Object.keys(data).some(k => k !== "awareness")) return invalid;
     // A stale tab must never overwrite a later edit or resurrect a deleted profile.
     const json = JSON.stringify(data);
     const result = rev === null

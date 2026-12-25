@@ -122,7 +122,8 @@ in
         pi-roam --pi hermes >owner-url.txt
         grep -Eq 'http://(localhost|127\.0\.0\.1):18799/' owner-url.txt
         ${pkgs.python3}/bin/python3 -I ${./pi-login-test.py}
-        echo "Hermes accepted Nabu, verified owner pairing, Pocket ID sign-in and WebSocket access."
+        ${pkgs.nodejs_26}/bin/node ${./pi-awareness-test.mjs}
+        echo "Hermes accepted Nabu, verified owner pairing, Pocket ID sign-in, profiles and WebSocket access."
       '';
     };
   };
@@ -176,6 +177,7 @@ in
         wantedBy = [ "multi-user.target" ];
         after = [ "network.target" ];
         environment.HOME = home;
+        environment.HERMES_MODEL_URL = models.providers.nabu.baseUrl;
         preStart = ''
           mkdir -p .config/pi/server/hermes/plugins
           ln -sfn ${./pi-hermes} .config/pi/server/hermes/plugins/cosmos.hermes
