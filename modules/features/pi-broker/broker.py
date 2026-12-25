@@ -28,7 +28,7 @@ def unique(pairs):
     return obj
 
 
-def decide(db, uid, agent, request, now):
+def decide(db, uid, agent, request, now, approver=None):
     if type(request) is not dict:
         return DENIED
     action = request.get("action")
@@ -41,7 +41,7 @@ def decide(db, uid, agent, request, now):
         db.execute("CREATE TABLE IF NOT EXISTS requests (ticket TEXT PRIMARY KEY, uid INTEGER, "
                    "host TEXT, operation TEXT, expires INTEGER, state TEXT)")
         db.execute("DELETE FROM requests WHERE expires <= ?", (now,))
-        if uid == 0:
+        if uid == 0 or uid == approver:
             if request == {"action": "list"}:
                 rows = db.execute("SELECT ticket, host, operation, expires-? FROM requests WHERE state='pending'", (now,))
                 return {"pending": [dict(ticket=t, host=h, check=c, seconds=s) for t, h, c, s in rows]}
@@ -150,7 +150,15 @@ def serve(conn, db, address, key):
         request = json.loads(line, object_pairs_hook=unique)
         if isinstance(request, dict) and request.get("action") in (*CHECKS, "list", "approve", "deny"):
             operation = request["action"]
-        result = decide(db, uid, pwd.getpwnam("pi-roam").pw_uid, request, int(time.time()))
+        result = decide(db, uid, pwd.getpwnam("pi-roam").pw_uid, request, int(time.time()),
+                        pwd.getpwnam("hermes-telegram").pw_uid)
+        if result.get("status") == "pending" and "ticket" not in request:
+            try:
+                with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as wake:
+                    wake.setblocking(False)
+                    wake.sendto(b"!", "/run/hermes-telegram/wake")
+            except OSError:
+                pass  # The bridge also reconciles on startup and once a minute.
         if result.get("status") == "dispatch":
             result = dispatch(result["check"], address, key)
     except Exception:

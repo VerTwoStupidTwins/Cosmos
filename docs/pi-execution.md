@@ -62,10 +62,11 @@ address and pinned host key. The broader Rust hosts MCP server stays disconnecte
    and at most 16 failed unit names. No confirmation is needed. An unavailable result
    means the state is unknown, even if a previous call reported zero.
 2. Ask for `check=overview`. Expect a pending ticket. The model stops while you decide.
-   On Lugh, run `sudo hermes-approval list`. Compare the host, check, expiry and full
-   ticket with the requested action. Use only the ticket printed by the local list.
-3. Run `sudo hermes-approval deny TICKET` to refuse, or `sudo hermes-approval approve TICKET`
-   to authorize one overview. Replace TICKET with the 32 hexadecimal characters.
+   Match the first eight ticket characters and operation to the card in the configured
+   Telegram group. Only the configured owner can use Approve or Deny on the original card.
+3. Choose a button. If Telegram is unavailable, run `sudo hermes-approval list` on Lugh.
+   Compare the full ticket and operation. Use `sudo hermes-approval deny TICKET` to refuse
+   or `sudo hermes-approval approve TICKET` to authorize one overview.
    Approval itself does not execute the check. Ask Hermes to resume the same overview
    with that ticket within five minutes of the initial request. A fresh request creates
    a different ticket. Reusing the approved ticket must fail after the first dispatch.
@@ -76,7 +77,13 @@ address and pinned host key. The broader Rust hosts MCP server stays disconnecte
 
 ### Authority and failure behavior
 
-Only the local root caller may list, approve or deny requests. The broker checks Unix
+The Telegram relay uses the existing bot, owner and group secrets through systemd credentials.
+All group members can see the request and outcome. Full tickets and results stay local.
+Keep the bot exclusive to this relay. Another poller or webhook will interfere with delivery.
+Check `journalctl -u hermes-telegram.service` for delivery errors. The relay checks for
+missed notifications once a minute and removes closed buttons on a best-effort basis.
+
+Only local root and the dedicated Telegram user may list, approve or deny requests. The broker checks Unix
 peer credentials independently of Pi. A ticket binds the service UID, Nabu and the
 argument-free overview check. The SQLite decision table is private to `hermes-hosts`
 under `/run/hermes-approvals`. Tickets survive individual broker exits and disappear

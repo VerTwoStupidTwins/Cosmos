@@ -14,8 +14,65 @@ in
     }:
     let
       key = config.sops.secrets.hermes-hosts-ssh-key.path;
+      audit = config.systemd.services.pi-roam.environment.HERMES_TOOL_MODE == "audit";
+      credentials = {
+        token = "telegram-bot-token";
+        owner = "telegram-allowed-users";
+        chat = "pi-telegram-chat";
+      };
     in
     {
+      users.groups.hermes-decisions = { };
+      users.groups.hermes-wake = { };
+      users.users.hermes-telegram = {
+        isSystemUser = true;
+        group = "hermes-wake";
+      };
+      systemd.services.pi-roam.serviceConfig.SupplementaryGroups = [ "hermes-decisions" ];
+      sops.secrets = lib.mapAttrs' (
+        name: keyName:
+        lib.nameValuePair "hermes-telegram-${name}" {
+          key = keyName;
+          sopsFile = ../../secrets/common.yaml;
+          restartUnits = [ "hermes-telegram.service" ];
+        }
+      ) credentials;
+      systemd.services.hermes-telegram = {
+        description = "Telegram decisions for Hermes diagnostics";
+        wantedBy = lib.optional audit "multi-user.target";
+        wants = [ "network-online.target" ];
+        after = [
+          "hermes-diagnostics.socket"
+          "network-online.target"
+        ];
+        requires = [ "hermes-diagnostics.socket" ];
+        serviceConfig = {
+          ExecStart = "${pkgs.python3}/bin/python3 -I ${./pi-broker/telegram_bridge.py}";
+          LoadCredential = lib.mapAttrsToList (
+            name: _: "${name}:${config.sops.secrets."hermes-telegram-${name}".path}"
+          ) credentials;
+          User = "hermes-telegram";
+          Group = "hermes-wake";
+          SupplementaryGroups = [ "hermes-decisions" ];
+          RuntimeDirectory = "hermes-telegram";
+          RuntimeDirectoryMode = "0710";
+          RuntimeDirectoryPreserve = "restart";
+          UMask = "0077";
+          Restart = "on-failure";
+          RestartSec = 10;
+          NoNewPrivileges = true;
+          ProtectSystem = "strict";
+          ProtectHome = true;
+          PrivateTmp = true;
+          PrivateDevices = true;
+          CapabilityBoundingSet = "";
+          RestrictAddressFamilies = [
+            "AF_UNIX"
+            "AF_INET"
+            "AF_INET6"
+          ];
+        };
+      };
       environment.systemPackages = [
         (pkgs.writeShellScriptBin "hermes-approval" ''
           exec ${pkgs.python3}/bin/python3 -I ${./pi-broker/approval.py} "$@"
@@ -30,11 +87,7 @@ in
         socketConfig = {
           Accept = true;
           SocketUser = "root";
-          SocketGroup =
-            if config.systemd.services.pi-roam.environment.HERMES_TOOL_MODE == "audit" then
-              "pi-roam"
-            else
-              "root";
+          SocketGroup = if audit then "hermes-decisions" else "root";
           SocketMode = "0660";
           MaxConnections = 4;
           RemoveOnStop = true;
@@ -53,6 +106,7 @@ in
           ];
           User = "hermes-hosts";
           Group = "hermes-hosts";
+          SupplementaryGroups = [ "hermes-wake" ];
           StandardInput = "socket";
           StandardOutput = "journal";
           StandardError = "journal";

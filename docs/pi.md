@@ -174,7 +174,7 @@ introducing outside messages, autonomous jobs or shared users.
   accounts, forced command, remote socket and mesh policy remain. Pi cannot use the key through its
   service identity. See the [Nabu diagnostic pilot](pi-execution.md#nabu-diagnostic-pilot).
 - Use owner SSH for other operations and [local NetBird approvals](netbird-management.md). Other host checks,
-  incident automation, bot approvals and scheduled agent jobs are paused. Existing monitoring is separate.
+  incident automation and scheduled agent jobs are paused. Telegram approvals cover only Nabu overviews.
 - Roll back using the previous system generation if needed. Stop new work first, review pending side
   effects and verify only one agent handles inbound work. Preserve Pi state for diagnosis.
 

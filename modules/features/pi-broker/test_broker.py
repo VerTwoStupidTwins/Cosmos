@@ -84,7 +84,7 @@ class Decisions(unittest.TestCase):
             self.assertEqual(json.loads(options["input"]), {"op":"check", "name":"failed"})
             options["stdout"].write(json.dumps(FAILED).encode())
 
-        with patch("broker.pwd.getpwnam", return_value=SimpleNamespace(pw_uid=os.getuid())), \
+        with patch("broker.pwd.getpwnam", side_effect=lambda name: SimpleNamespace(pw_uid=os.getuid() if name == "pi-roam" else 99999)), \
                 patch("broker.subprocess.run", side_effect=fake_ssh) as ssh:
             for data in [b'{"action":"root","action":"failed","host":"nabu"}', b"x"*1100, b'{"action":"root"}']:
                 self.assertNotEqual(exchange(data)["status"], "ok")

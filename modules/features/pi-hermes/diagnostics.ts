@@ -24,7 +24,7 @@ export function requestCheck(path: string, request: object, signal?: AbortSignal
 
 export const diagnostics = defineTool({
   name: "cosmos_host_check", direct: true, scope: "main", callers: ["model"],
-  description: "Read-only Nabu diagnostics. failed lists failed units. overview needs owner approval on Lugh. " +
+  description: "Read-only Nabu diagnostics. failed lists failed units. overview needs owner approval via Telegram or on Lugh. " +
     "On pending, show ticket and stop. After owner approval repeat overview with that ticket. Never approve or poll yourself.",
   parameters: obj({check: oneOf("failed", "overview"), ticket: opt(str({max: 32}))}),
   execute: async ({check, ticket}, _api, context) => {
