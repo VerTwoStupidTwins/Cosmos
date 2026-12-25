@@ -202,7 +202,33 @@ in
         # The flake builds Hermes without a version, so it calls itself 0.0.0, and plugins that ask for a minimum
         # Hermes (VCC, plan mode) are skipped. This is the release the pinned commit builds on:
         # `git describe --tags --match 'v[0-9]*' <rev>` in Hermes' repo. Update it with the flake input.
-        package = options.services.hermes-agent.package.default.override { version = "1.0.8"; };
+        package = options.services.hermes-agent.package.default.override (old: {
+          version = "1.0.8";
+          # Hermes constructs MemoryManager before loading our provider, with an eight-second default
+          # and no settings key. Give its ten-second recall request time to finish, even on the first turn.
+          uv2nix = lib.recursiveUpdate old.uv2nix {
+            lib.workspace.loadWorkspace =
+              args:
+              let
+                workspace = old.uv2nix.lib.workspace.loadWorkspace args;
+              in
+              workspace
+              // {
+                mkPyprojectOverlay =
+                  opts:
+                  lib.composeExtensions (workspace.mkPyprojectOverlay opts) (
+                    _: prev: {
+                      hermes-agent = prev.hermes-agent.overrideAttrs (attrs: {
+                        postPatch = (attrs.postPatch or "") + ''
+                          substituteInPlace agent/memory_manager.py \
+                            --replace-fail '_EXTERNAL_PREFETCH_TIMEOUT_S = 8.0' '_EXTERNAL_PREFETCH_TIMEOUT_S = 15.0'
+                        '';
+                      });
+                    }
+                  );
+              };
+          };
+        });
 
         # The dashboard (with everything Hermes Desktop and the phone app use), on loopback behind nginx.
         # dashboard.public_url below makes Hermes trust that name and ask for sign-in.

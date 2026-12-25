@@ -35,7 +35,9 @@ URL = os.environ.get("COSMOS_MEMORY_URL", "http://127.0.0.1:8095/mcp")
 PREFIX = "memory_"
 # The tools the model gets; the rest (auto_recall, index_exchange, consolidate, …) are this provider's own.
 MODEL_TOOLS = ("recall", "get", "list", "remember", "update", "retract", "stale_threads", "changes", "undo_change")
-# Hermes gives prefetch 8 s; the service's auto-recall takes 1-3 s.
+# CPU reranking takes about three seconds, and pending exchanges can need indexing first.
+# Leave five seconds before Hermes stops waiting for the provider.
+PREFETCH_TIMEOUT = 10.0
 RECALL_TIMEOUT = 5.0
 CALL_TIMEOUT = 60.0
 # Consolidation asks the helper model to read a whole conversation.
@@ -147,7 +149,7 @@ class CosmosMemoryProvider(MemoryProvider):
         if self._previous:
             arguments["previous"] = self._previous
         try:
-            hits = _call("auto_recall", arguments, timeout=RECALL_TIMEOUT).get("hits", [])
+            hits = _call("auto_recall", arguments, timeout=PREFETCH_TIMEOUT).get("hits", [])
         except MemoryServiceError as e:
             logger.warning("cosmos-memory: auto-recall failed: %s", e)
             return ""

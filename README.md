@@ -8,7 +8,7 @@ NixOS configuration for a small homelab: one flake, built with flake-parts and i
 | | Host | Role | Hardware |
 | :-: | --- | --- | --- |
 | <a href="modules/hosts/lugh/README.md"><img src="assets/hosts/lugh/lugh.png" alt="Lugh" width="160"></a> | [**lugh**](modules/hosts/lugh/README.md) | Infrastructure server: monitoring, builds and binary cache, web apps, game streaming | Ryzen 9 5900X, 128 GB, Arc B580 |
-| <a href="modules/hosts/nabu/README.md"><img src="assets/hosts/nabu/nabu.png" alt="Nabu" width="160"></a> | [**nabu**](modules/hosts/nabu/README.md) | LLM server: llama.cpp on NVIDIA and AMD | Xeon W-2145, 128 GB ECC, 2× Tesla P100, RX 7900 XT |
+| <a href="modules/hosts/nabu/README.md"><img src="assets/hosts/nabu/nabu.png" alt="Nabu" width="160"></a> | [**nabu**](modules/hosts/nabu/README.md) | Radiance on AMD and auxiliary inference on CPU | Xeon W-2145, 128 GB ECC, 2× Tesla P100, RX 7900 XT |
 | | [**odin**](modules/hosts/odin/README.md) | Main laptop | ASUS Zenbook 14 (i5-1240P, 8 GB) |
 | <a href="modules/hosts/tenjin/README.md"><img src="assets/hosts/tenjin/tenjin.png" alt="Tenjin" width="160"></a> | [**tenjin**](modules/hosts/tenjin/README.md) | Convertible laptop for notes and drawing | ThinkPad C13 Yoga Chromebook |
 | <a href="modules/hosts/brigid/README.md"><img src="assets/hosts/brigid/brigid.png" alt="Brigid" width="160"></a> | [**brigid**](modules/hosts/brigid/README.md) | Home desktop: running the homelab, writing, streamed games | GMKtec NucBox G10 (Ryzen 5 3500U, 12 GB) |

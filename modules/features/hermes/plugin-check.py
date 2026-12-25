@@ -95,11 +95,14 @@ def plugins(settings):
         else:
             print(f"plugin {name} {plugin['version']}: loaded")
 
+    from agent.memory_manager import MemoryManager
     from plugins.memory import load_memory_provider
 
     memory = settings["memory"]["provider"]
     if load_memory_provider(memory) is None:
         problems.append(f"memory provider {memory}: not loaded")
+    if MemoryManager()._external_prefetch_timeout != 15.0:
+        problems.append("Hermes must wait longer than the ten-second automatic recall request")
 
     from providers import get_provider_profile
 

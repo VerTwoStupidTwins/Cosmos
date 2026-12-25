@@ -1,5 +1,5 @@
 # modules/hosts/nabu/llm.nix
-# Radiance shares Qwen4 across chat, helper and vision. Speech runs on CPU.
+# Radiance shares Qwen4 across chat, helper and vision. Auxiliary inference runs on CPU.
 # Measurements live in /models/benchmarks/RESULTS.md on nabu.
 { config, ... }:
 let
@@ -14,12 +14,11 @@ let
 
   helpers = "/models/helpers";
 
-  # Decision, embedding and reranker share the first P100 with transcription.
-  # They were on the Arc Pro B50 until it went to nisaba (2026-12-03): decision and embedding are as fast here,
-  # the reranker 1.4-2x slower (notes search 4.1 s against 2.9, memory recall 0.6 s against 0.3; RESULTS.md).
+  # The nixpkgs build selects the Xeon's AVX-512 kernels at runtime. The P100 fork with offload
+  # disabled took 18 seconds to rerank a short search, against three on eight physical cores here.
   aux = [
-    "-dev CUDA0"
-    "-ngl 99"
+    "-ngl 0"
+    "-t 8 -tb 8"
   ];
 in
 {
@@ -81,12 +80,11 @@ in
             "$out/bin/speech" --help > /dev/null
           '';
 
-      # whisper.cpp takes its compute library from llama-cpp, so both are built for CUDA here. One of llama.cpp's tests
-      # (test-llama-mmap) fails in the build sandbox.
-      whisperCuda = pkgs.whisper-cpp.override {
-        cudaSupport = true;
-        inherit (config.gpu.nvidia) cudaPackages;
-        llama-cpp = pkgs.llama-cpp.overrideAttrs { doCheck = false; };
+      # The eight English voice clips took 3.6 seconds each on CPU. This is ggerganov's whisper.cpp
+      # conversion on Hugging Face. Bazarr uses its own multilingual model on Nisaba.
+      mediumEnglish = pkgs.fetchurl {
+        url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-medium.en.bin";
+        sha256 = "cc37e93478338ec7700281a7ac30a10128929eb8f427dda2e865faa8f6da4356";
       };
     in
     {
@@ -94,6 +92,11 @@ in
         nixos.llm-swap
         nixos.radiance
       ];
+
+      llama.backends.cpu = {
+        package = pkgs.llama-cpp;
+        devicePrefix = "CPU";
+      };
 
       # Hermes on lugh thinks with these models (modules/features/hermes/models.nix).
       llm.openOnMesh = true;
@@ -158,31 +161,25 @@ in
         checkEndpoint = "/v1/models";
       };
 
-      # Whisper large-v3 (f16) through whisper.cpp's CUDA build on the free P100 (2026-11-26): 1 word wrong in 166 across
-      # clean and noisy clips, against 3 for large-v3-turbo on the B50, and 0.7-0.8 s a clip against 1.1-1.5; 4.3 GB.
-      # Qwen3-ASR-1.7B also made 1 mistake, but prefixes its transcripts with a language tag and won't read Ogg.
       llm.models.transcription = {
         command = lib.concatStringsSep " " [
-          (lib.getExe' whisperCuda "whisper-server")
+          (lib.getExe' pkgs.whisper-cpp "whisper-server")
           "--host 127.0.0.1"
           "--port \${PORT}"
-          # whisper.cpp takes a device's number alone: the first P100 in PCI order (CUDA_DEVICE_ORDER).
-          "--device 0"
-          "-m ${helpers}/whisper-large-v3/ggml-large-v3.bin"
+          "--no-gpu -t 8"
+          "-m ${mediumEnglish}"
           "--language en"
           "--inference-path /v1/audio/transcriptions"
           # Telegram sends voice messages as Ogg, which whisper-server reads only after converting with ffmpeg.
           "--convert"
         ];
         path = [ pkgs.ffmpeg-headless ];
-        inherit (config.llama.backends.cuda) env units;
         checkEndpoint = "/";
       };
 
-      # Liquid's d1-2B judges flagged commands for Hermes through /v1/systemone, in one pass and about 80 ms. Four
-      # thousand tokens hold any command; its context and batch at lugh's 8192 and 4096 took memory the helper needed.
+      # The decision endpoint handles a flagged command in a single pass, about one second on CPU.
       llm.models.decision = {
-        backend = "cuda";
+        backend = "cpu";
         aliases = [ "d1-2b" ];
         args = aux ++ [
           "-m ${helpers}/d1-2b/d1-2B-Q8_0.gguf"
@@ -209,12 +206,12 @@ in
 
       # Every memory and wiki search embeds. Its projector embeds pictures into the same space as text.
       llm.models.embedding = {
-        backend = "cuda";
+        backend = "cpu";
         aliases = [ "embeddinggemma-2" ];
         args = aux ++ [
           "-m ${helpers}/embeddinggemma-2/embeddinggemma-2-Q8_0.gguf"
           "--mmproj ${helpers}/embeddinggemma-2/mmproj-embeddinggemma-2-BF16.gguf"
-          "--embedding"
+          "--embedding --no-mmproj-offload"
           "-c 8192"
           "-np 1"
           # A whole text must fit in one batch, and a text can be up to 8192 tokens.
@@ -222,10 +219,9 @@ in
         ];
       };
 
-      # Orders memory and wiki search results: the right section first for 16 of 17 questions, 1.6 s for 19 sections.
-      # Qwen3-VL-Reranker-2B got all 17 and ranks pictures, but took twice the time and memory.
+      # Automatic recall limits the candidate text so CPU reranking fits within the prefetch deadline.
       llm.models.reranker = {
-        backend = "cuda";
+        backend = "cpu";
         aliases = [ "qwen3-reranker-0.6b" ];
         args = aux ++ [
           "-m ${helpers}/qwen3-reranker-0.6b/qwen3-reranker-0.6b-q8_0.gguf"

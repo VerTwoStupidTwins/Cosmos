@@ -21,17 +21,17 @@ Hermes' home and state live under `/var/lib/hermes` (`.hermes`, the `stateDir` o
 
 Every model comes from nabu's llama-swap at `http://nabu.netbird.cloud:8080/v1`, reached over NetBird's CosmosModels policy. Clients ask for a role; the roles live in `modules/hosts/nabu/llm.nix`. llama-swap takes no key, but OpenAI-style clients refuse to run without one, so every model is called with the API key `local`.
 
-| Role | Model | Card | What it does |
+| Role | Model | Hardware | What it does |
 |---|---|---|---|
 | main | Qwen4 35B-A3B (abliterated, Radiance IQ4R-V4) | RX 7900 XT, in Radiance | chats, subagents, long work; up to 8 requests at once, 262K a request over one shared cache (Hermes compacts at 131K); reads pictures directly |
 | helper, vision | aliases of main | RX 7900 XT, same Radiance instance | names chats, reads pictures, does background jobs |
-| transcription | Whisper large-v3 | Tesla P100 (first) | speech to text, en |
+| transcription | Whisper Medium.en | CPU | speech to text, en |
 | speech | Kokoro 82M (Emma) | CPU | text to speech in British English |
-| decision | Liquid d1-2B | Tesla P100 (first) | judges flagged commands, in one pass, about 80 ms |
-| embedding | embeddinggemma-2 | Tesla P100 (first) | embeds memory and wiki search |
-| reranker | qwen3-reranker-0.6b | Tesla P100 (first) | orders search results |
+| decision | Liquid d1-2B | CPU | judges flagged commands, in one pass, about one second |
+| embedding | embeddinggemma-2 | CPU | embeds memory and wiki search |
+| reranker | qwen3-reranker-0.6b | CPU | orders search results |
 
-Decision, embedding and reranking share the first P100 with transcription. Speech uses eight CPU threads.
+Each auxiliary model is configured for eight CPU threads. Both P100s are available for other work. Bazarr transcribes on Nisaba’s B50 with multilingual Whisper large-v3 and sends subtitle lines to Nabu for translation.
 
 lugh serves its own coder model on its Arc B580 via llama-swap on 127.0.0.1:8080 (`modules/hosts/lugh/llm.nix`): Ornith 1.5 9B, two slots sharing the context so two coding subagents work at once. The card is the games' too: while Wolf streams, llama-swap is stopped (`wolf.pauseWhileStreaming`) and Hermes falls back to nabu's main.
 
@@ -44,6 +44,8 @@ Auxiliary roles have timeouts (`modules/features/hermes/models.nix`): compressio
 `modules/features/memory-store.nix` runs a Rust memory server (`modules/features/agent-tools/memory`) serving MCP over HTTP on loopback (port 8095). Its truth — items, topics, exchanges and every change to them — is the `homelab` knowledge database on lugh's PostgreSQL; the index derived from it (pgvector vectors beside a tsvector keyword index) sits in the same database, so anything derived can be wiped and rebuilt from the truth at any time, and inspection is plain SQL. Grafana and the owner read it with psql; notes and Hermes write through their tools. It consolidates conversations once they go quiet, and on its first start it took over the database of the Matrix agent that came before it, then moved that file's points into PostgreSQL once.
 
 Hermes' memory provider is the in-repo plugin `modules/features/hermes/memory-plugin` ("cosmos-memory"): recall for every message, every exchange stored, `memory_*` tools. `COSMOS_MEMORY_URL` points at the service, and Hermes waits for `memory.service` because conversations start with memory's core block. Hermes' built-in MEMORY.md and USER.md are off (`memory_enabled`/`user_profile_enabled` false) — memory is ours.
+
+Automatic recall reranks the first five hybrid search results. The first keeps up to 1,500 characters and the other four get 250 each. The plugin waits up to ten seconds, including pending indexing, and Hermes allows the provider fifteen seconds. Explicit memory searches still rerank up to twenty results with 1,500 characters each.
 
 Vault search by meaning: each vault's sections are indexed under a source type of their own in the same `homelab` database, embedded and reranked by nabu's models, kept in step by a `<collection>-index` service. The notes tools search them via `memory.vaultSearchArgs`. A new source — books next — is an adapter that writes rows here: no new service, no new tooling.
 

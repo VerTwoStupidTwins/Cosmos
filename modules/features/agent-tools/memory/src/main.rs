@@ -117,6 +117,31 @@ fn clip(text: &str, n: usize) -> String {
     out
 }
 
+#[derive(Clone, Copy)]
+enum Search {
+    Automatic,
+    Explicit,
+}
+
+impl Search {
+    fn candidates(self) -> usize {
+        match self {
+            Self::Automatic => 5,
+            Self::Explicit => 20,
+        }
+    }
+
+    // The first hybrid hit keeps its context. Shortening every hit pushed a relevant answer
+    // below the score cutoff. Short previews for the rest kept CPU recall near three seconds.
+    fn preview(self, rank: usize, text: &str) -> String {
+        let limit = match (self, rank) {
+            (Self::Automatic, 1..) => 250,
+            _ => 1500,
+        };
+        clip(text, limit)
+    }
+}
+
 impl App {
     /// The embedding model's name and dimensions, once the index is made to fit them.
     async fn model_key(&self) -> Result<String> {
@@ -155,15 +180,16 @@ impl App {
 
     /// Search by meaning and keywords, fused, then ordered by the reranker. Returns hits with their score (None when
     /// the reranker is down) and a note when something didn't work.
-    async fn search(&self, query: &str, filter: &Value, rerank_top: usize) -> Result<(Vec<(Point, Option<f64>)>, Option<String>)> {
+    async fn search(&self, query: &str, filter: &Value, search: Search) -> Result<(Vec<(Point, Option<f64>)>, Option<String>)> {
         if let Err(e) = self.index_pending().await {
             eprintln!("memory: indexing before a search failed: {e:#}");
         }
         let dense = self.models.embed(&[query_text(query)]).await?.remove(0);
         let ids = self.index.hybrid(&dense, query, filter, 30).await?;
         let mut points = self.store.lock().await.get_many(&ids).await?;
-        points.truncate(rerank_top);
-        let docs: Vec<String> = points.iter().map(|p| clip(&p.content, 1500)).collect();
+        points.truncate(search.candidates());
+        let docs: Vec<String> = points.iter().enumerate()
+            .map(|(rank, p)| search.preview(rank, &p.content)).collect();
         match self.models.rerank(query, &docs).await {
             Ok(scores) => {
                 let mut hits: Vec<(Point, Option<f64>)> = points.into_iter().zip(scores.into_iter().map(Some)).collect();
@@ -392,7 +418,7 @@ impl Memory {
             async {
                 let since = req.since_days.as_deref().map(days_ago).transpose()?;
                 let f = filter(&req.types, &req.kinds, &req.statuses, since, vec![]);
-                let (hits, mut note) = self.app.search(&req.query, &f, 20).await?;
+                let (hits, mut note) = self.app.search(&req.query, &f, Search::Explicit).await?;
                 let mut shown: Vec<Value> =
                     hits.iter().filter(|(p, s)| kept(p, *s)).take(req.limit.clamp(1, 20)).map(|(p, s)| hit_json(p, *s)).collect();
                 // The small reranker misses loose wording ("on hold" for "parked"): an explicit search gets its best few
@@ -584,7 +610,7 @@ impl Memory {
                     ] }));
                 }
                 let f = filter(&[], &[], &[], None, must_not);
-                let (hits, note) = self.app.search(&query, &f, 12).await?;
+                let (hits, note) = self.app.search(&query, &f, Search::Automatic).await?;
                 let hits: Vec<Value> = hits
                     .iter()
                     .filter(|(_, s)| s.is_some_and(|s| s >= self.app.args.auto_min_score))
@@ -791,4 +817,17 @@ async fn consolidate_quiet(app: Arc<App>) {
             }
         }
     }
+}
+
+#[test]
+fn automatic_recall_preserves_the_first_hit_and_explicit_search_keeps_full_previews() {
+    let text = "語".repeat(1600);
+    assert_eq!(Search::Automatic.candidates(), 5);
+    assert_eq!(Search::Automatic.preview(0, &text), format!("{}…", "語".repeat(1500)));
+    for rank in 1..5 {
+        assert_eq!(Search::Automatic.preview(rank, &text), format!("{}…", "語".repeat(250)));
+    }
+    assert_eq!(Search::Explicit.candidates(), 20);
+    assert_eq!(Search::Explicit.preview(19, &text), Search::Automatic.preview(0, &text));
+    assert_eq!(Search::Automatic.preview(1, "short"), "short");
 }
