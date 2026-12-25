@@ -26,11 +26,11 @@ export function requestCheck(path: string, request: object, signal?: AbortSignal
 export function diagnosticTool(path: string, interval = 2500) {
   return defineTool({
     name: "cosmos_host_check", direct: true, scope: "main", callers: ["model"],
-    description: "Read-only diagnostics. Default host nabu. Use health for automatic load, memory, disk and failure count. " +
+    description: "Read-only diagnostics. Default host nabu. inventory returns declared hardware without contacting the host. Use health for automatic load, memory, disk and failure count. " +
       "failed lists failed units. status and logs require unit (example sshd.service). logs gives keyword counts only. " +
       "gpu and sensors show available readings only. Detailed overview waits up to five minutes " +
       "for owner approval via Telegram or on Lugh and continues automatically. Never retry a denial or expiry.",
-    parameters: obj({check: oneOf("failed", "overview", "health", "status", "logs", "gpu", "sensors"),
+    parameters: obj({check: oneOf("inventory", "failed", "overview", "health", "status", "logs", "gpu", "sensors"),
       host: opt(oneOf("brigid", "kuebiko", "lugh", "macuil", "nabu", "nisaba", "odin", "tenjin")),
       unit: opt(str({max: 199}))}),
     execute: async ({check, host = "nabu", unit}, api, context) => {

@@ -65,6 +65,7 @@ installed commands and permissions. The broker accepts these `check` values.
 
 | Check | Output | Approval |
 | --- | --- | --- |
+| inventory | Hardware description from Lugh's deployed flake, available even when the target is offline | Automatic |
 | health | Load averages, memory, highest filesystem usage and failed unit count | Automatic |
 | failed | Failed unit count and up to 16 names | Automatic |
 | status | Service state, result and restart count where available | Automatic |
@@ -77,6 +78,12 @@ Supply a single `unit` such as `sshd.service` only for status and logs. Journal 
 overlap and are independent of severity. Zero matches do not establish that a service is healthy.
 GPU results may cover only some devices. Raw logs, environment values and process lists
 stay out of the tool result.
+
+`declared_hardware` comes from the flake's host description. The inventory request returns
+`source=flake_inventory` locally without SSH. A successful remote check returns
+`source=live_check` for the measurements alongside that same declaration. A temperature
+maximum compares sensors within one snapshot. It cannot identify a running process, a trend
+or a safe operating limit. An unavailable check alone cannot establish host downtime.
 
 1. Ask Hermes to use `cosmos_host_check` with `check=failed` on Nabu. Expect a count
    and at most 16 failed unit names. No confirmation is needed. An unavailable result

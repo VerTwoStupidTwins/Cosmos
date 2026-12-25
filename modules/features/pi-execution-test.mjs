@@ -109,6 +109,10 @@ try {
   replies.push({status:"ok", ActiveState:"active"});
   await diagnosticTool(path).execute({host:"odin", check:"status", unit:"sshd.service"}, {}, {});
   assert.deepEqual(calls.pop(), {host:"odin", action:"status", unit:"sshd.service"});
+  replies.push({status:"ok", host:"nisaba", source:"flake_inventory", declared_hardware:"fixture GPU"});
+  const declared = await diagnosticTool(path).execute({host:"nisaba", check:"inventory"}, {}, {});
+  assert.equal(JSON.parse(declared.output[0].text).source, "flake_inventory");
+  assert.deepEqual(calls.pop(), {host:"nisaba", action:"inventory"});
 
   const tool = diagnosticTool(path, 5);
   const ticket = "a".repeat(32);

@@ -75,7 +75,7 @@ class Decisions(unittest.TestCase):
             client, server = socket.socketpair()
             with client, server:
                 client.sendall(data + b"\n")
-                broker.serve(server, self.db, {"nabu": "192.0.2.1"}, "/fixture-key")
+                broker.serve(server, self.db, {"nabu": {"address": "192.0.2.1", "description": "fixture GPU"}}, "/fixture-key")
                 return json.loads(client.recv(8192))
 
         def fake_ssh(argv, **options):
@@ -88,9 +88,16 @@ class Decisions(unittest.TestCase):
                 patch("broker.subprocess.run", side_effect=fake_ssh) as ssh:
             for data in [b'{"action":"root","action":"failed","host":"nabu"}', b"x"*1100, b'{"action":"root"}']:
                 self.assertNotEqual(exchange(data)["status"], "ok")
+            inventory = exchange(b'{"host":"nabu","action":"inventory"}')
+            self.assertEqual(inventory, {"host":"nabu", "check":"inventory", "status":"ok",
+                                         "source":"flake_inventory", "declared_hardware":"fixture GPU"})
+            self.assertEqual(exchange(b'{"host":"other","action":"inventory"}'), broker.DENIED)
+            self.assertEqual(exchange(b'{"host":"nabu","action":"inventory","unit":"a.service"}'), broker.DENIED)
             ssh.assert_not_called()
             result = exchange(json.dumps(CHECK).encode())
             self.assertEqual(result["failed_units"], ["fixture.service"])
+            self.assertEqual(result["source"], "live_check")
+            self.assertEqual(result["declared_hardware"], "fixture GPU")
             self.assertNotIn("PRIVATE", str(result))
             ssh.side_effect = subprocess.TimeoutExpired("ssh", 18)
             self.assertEqual(exchange(json.dumps(CHECK).encode()), {"status":"unavailable"})

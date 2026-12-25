@@ -7,7 +7,7 @@ in
   # 14 TB drives behind two SATA SSDs (disko.nix). Named for the Mesopotamian goddess of grain stores and
   # record-keeping.
   cosmos.inventory.nisaba = {
-    description = "B550M Pro4 (Ryzen 3 PRO 4350G, 64 GB), 3× 14 TB + 2× 512 GB SSD array; NAS";
+    description = "B550M Pro4 (Ryzen 3 PRO 4350G, 64 GB), Intel Arc Pro B50 discrete GPU, 3× 14 TB + 2× 512 GB SSD array; NAS";
     monitoring = "always";
     station = true;
   };

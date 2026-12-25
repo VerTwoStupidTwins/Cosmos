@@ -2,9 +2,10 @@
 # Keep the existing remote key outside Pi. A separate service decides each named check.
 { config, ... }:
 let
-  targets = builtins.mapAttrs (
-    host: _: config.cosmos.netbird.peers.${host}.ip
-  ) config.cosmos.hostKeys;
+  targets = builtins.mapAttrs (host: _: {
+    address = config.cosmos.netbird.peers.${host}.ip;
+    inherit (config.cosmos.inventory.${host}) description;
+  }) config.cosmos.hostKeys;
 in
 {
   flake.modules.nixos.pi-broker =
@@ -130,7 +131,7 @@ in
             "AF_INET"
           ];
           IPAddressDeny = "any";
-          IPAddressAllow = builtins.attrValues targets;
+          IPAddressAllow = map (target: target.address) (builtins.attrValues targets);
         };
       };
     };

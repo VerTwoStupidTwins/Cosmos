@@ -16,7 +16,8 @@ import time
 SOCKET = "/run/hermes-diagnostics.sock"
 DATABASE = "/run/hermes-approvals/requests.db"
 TTL = 300
-CHECKS = ("failed", "overview", "health", "status", "logs", "gpu", "sensors")
+REMOTE_CHECKS = ("failed", "overview", "health", "status", "logs", "gpu", "sensors")
+CHECKS = (*REMOTE_CHECKS, "inventory")
 SERVICE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_:@.-]{0,190}\.service")
 DENIED = {"status": "denied"}
 
@@ -60,7 +61,7 @@ def metrics(check, lines):
                 if xe and label in ("pkg", "vram"):
                     intel[label] = max(intel.get(label, readings[-1]), readings[-1])
         if readings:
-            return {"sensor_count": len(readings), "max_celsius": max(readings),
+            return {"scope": "single_snapshot", "sensor_count": len(readings), "max_celsius": max(readings),
                     **({"intel_xe_max_celsius": intel} if intel else {})}
     if check == "gpu":
         cards = {}
@@ -212,7 +213,7 @@ def summarize(check, reply, host="nabu"):
 
 
 def dispatch(check, host, address, key, unit=None):
-    if check not in CHECKS:
+    if check not in REMOTE_CHECKS:
         raise ValueError("unsupported check")
     argv = ["ssh", "-4", "-F", "/dev/null", "-T", "-oBatchMode=yes", "-oConnectTimeout=6",
             "-oIdentitiesOnly=yes", "-oStrictHostKeyChecking=yes", "-oUserKnownHostsFile=/dev/null",
@@ -259,7 +260,14 @@ def serve(conn, db, targets, key):
             except OSError:
                 pass  # The bridge also reconciles on startup and once a minute.
         if result.get("status") == "dispatch":
-            result = dispatch(result["check"], host, targets[host], key, request.get("unit"))
+            target = targets[host]
+            if operation == "inventory":
+                result = {"status": "ok", "host": host, "check": operation, "source": "flake_inventory"}
+            else:
+                result = dispatch(operation, host, target["address"], key, request.get("unit"))
+                if result["status"] == "ok":
+                    result["source"] = "live_check"
+            result["declared_hardware"] = target["description"]
     except Exception:
         result = {"status": "unavailable"}
     print("hermes.broker", "admin" if uid == 0 else "client", host, operation,
