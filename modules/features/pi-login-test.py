@@ -53,6 +53,9 @@ assert b"/_pi-roam/sign-in/pocketid/?prompt" in conn.getresponse().read()
 conn.request("GET", "/_pi-roam/sign-in/pocketid/", headers=headers)
 page = conn.getresponse()
 assert page.status == 200 and b"Link this account" in page.read()
+conn.request("GET", "/whoami", headers=headers)
+page = conn.getresponse()
+assert page.status == 200 and b"Hermes identity" in page.read()
 conn.close()
 
 # The smoke build points only its private copy of the plugin at this verifier.
@@ -88,12 +91,28 @@ def pocket(cookie, bearer=None, link=None, expected=200, origin=headers["Origin"
     return data
 
 
+def whoami(cookie, bearer=None, expected=200, origin=headers["Origin"]):
+    conn = HTTPConnection("127.0.0.1", 18799, timeout=10)
+    auth = {"Authorization": "Bearer " + bearer} if bearer else {}
+    conn.request("POST", "/whoami", headers={**headers, **auth, "Origin": origin, "Cookie": cookie})
+    reply = conn.getresponse()
+    assert reply.status == expected, reply.status
+    if expected == 200:
+        assert "no-store" in reply.getheader("Cache-Control", "")
+    data = json.load(reply) if expected == 200 else None
+    conn.close()
+    return data
+
+
 with HTTPServer(("127.0.0.1", 18871), Verifier) as verifier:
     Thread(target=verifier.serve_forever, daemon=True).start()
     pocket("rejected", expected=403)
     pocket("invalid=id", expected=403)
     pocket("account=a", token, expected=403, origin="https://unrelated.invalid")
     assert pocket("account=a") == {"unlinked": True}
+    whoami("account=a", expected=401)
+    before = whoami("account=a", token)
+    assert before["person_id"] and not before["linked"] and before["provider"] is None
     confirmation = pocket("account=a", token)["confirm"]
     pocket("account=b", token, confirmation, expected=403)
     assert pocket("account=a", token, confirmation)["current"]
@@ -102,3 +121,10 @@ with HTTPServer(("127.0.0.1", 18871), Verifier) as verifier:
     fresh = pocket("renamed=a")["token"]
     assert fresh and fresh != token
     assert pocket("account=a", fresh)["current"]
+    mapped = whoami("account=a", token)
+    assert mapped == {"person_id": before["person_id"], "authenticated": True,
+                      "linked": True, "provider": "pocketid", "profile_id": None}
+    assert whoami("renamed=a", fresh) == mapped
+    whoami("account=b", fresh, 403)
+    whoami("rejected", fresh, 403)
+    whoami("account=a", fresh, 403, "https://unrelated.invalid")

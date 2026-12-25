@@ -1,5 +1,5 @@
 import { SIGN_IN_STORAGE, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
-import { People, type HttpRequest, type HttpResponse } from "@earendil-works/pi-roam/v1/server";
+import { People, type HttpRequest, type HttpResponse, type HttpRoute } from "@earendil-works/pi-roam/v1/server";
 import { SignInFlow, type SignInProvider } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { hermes } from "./plugin.ts";
 
@@ -126,3 +126,49 @@ export const pocketID: SignInProvider = {
     },
   },
 };
+
+// Navigation cannot send Pi's bearer token. Only the authenticated request returns identity data.
+export const whoami = {
+  "GET /whoami": {
+    public: true,
+    handler: async (request): Promise<HttpResponse> => ({
+      kind: "html", headers: noStore,
+      body: `<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hermes · Identity</title><main><h1>Hermes identity</h1>
+<pre role="status">Checking your session…</pre><a href="/">Return to Hermes</a></main>
+<script nonce="${request.nonce}">
+(async () => {
+  const status = document.querySelector("pre");
+  try {
+    const token = localStorage.getItem(${JSON.stringify(SIGN_IN_STORAGE)});
+    if (!token) throw new Error();
+    const response = await fetch("/whoami", {
+      method: "POST", headers: { Authorization: "Bearer " + token }, redirect: "error"
+    });
+    if (!response.ok) throw new Error();
+    status.textContent = JSON.stringify(await response.json(), null, 2);
+  } catch {
+    status.textContent = "Could not verify this session. Sign in to Hermes and try again.";
+  }
+})();
+</script></html>`,
+    }),
+  },
+  "POST /whoami": {
+    handler: async (request, ctx): Promise<HttpResponse> => {
+      const person = ctx.principal as PiRoamPrincipal | undefined;
+      if (request.headers.get("origin") !== origin || person?.kind !== "person" || !person.signIn) return denied;
+      const identity = await verified(request).catch(() => undefined);
+      if (!identity) return denied;
+      const flow = await ctx.get(SignInFlow, {});
+      const { items } = await flow.identities.ofProvider.page({ provider }, 2, ctx);
+      const linked = items.length === 1 && items[0]?.person === person.person && items[0].subject === identity.subject;
+      if (items.length && !linked) return denied;
+      return {
+        kind: "json", headers: noStore,
+        value: { authenticated: true, provider: linked ? provider : null, person_id: person.person, profile_id: null, linked },
+      };
+    },
+  },
+} satisfies Record<string, { public?: true; handler: HttpRoute }>;

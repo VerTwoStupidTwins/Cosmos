@@ -18,6 +18,14 @@ sessions. Sign out of both before handing a browser to someone else. Do not shar
 between users. The integration links one account and never creates users or changes an existing link.
 A replacement Pocket ID account needs a separate recovery procedure, even if the email is unchanged.
 
+### Verify the account mapping
+
+Open [Hermes identity](https://hermes.gatica.one/whoami) in a signed-in browser and again after
+signing in through Pocket ID in a private window. Compare `person_id` locally. Both sessions should
+show the same value, `linked: true` and provider `pocketid`. The provider describes the verified
+account link, regardless of how the Pi session started. `profile_id` stays null until profiles exist.
+The check never creates a link. A mismatched account receives no identity data.
+
 ### Recovery before pairing
 
 If no HTTPS browser has an owner session, sign into Pocket ID first. On Lugh, generate a one-use
