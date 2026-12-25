@@ -1,7 +1,7 @@
 {
   "name": "cosmos.hermes",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "title": "Hermes",
   "description": "Cosmos workspace identity, private web address and inference timing.",
-  "requires": ["pi.harness"]
+  "requires": ["pi.harness", "pi.sign-in"]
 }

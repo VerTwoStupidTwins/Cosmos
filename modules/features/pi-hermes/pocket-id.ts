@@ -1,0 +1,128 @@
+import { SIGN_IN_STORAGE, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
+import { People, type HttpRequest, type HttpResponse } from "@earendil-works/pi-roam/v1/server";
+import { SignInFlow, type SignInProvider } from "@earendil-works/pi-roam/v1/server/sign-in";
+import { hermes } from "./plugin.ts";
+
+const provider = "pocketid";
+const origin = "https://hermes.gatica.one";
+const issuer = "https://id.gatica.one";
+const messages = hermes.messages({ en: { pocket: "Pocket ID" } });
+const denied: HttpResponse = { kind: "error", status: 403 };
+const noStore = { "Cache-Control": "no-store" };
+
+// Ask the configured OIDC verifier directly. Anyone on loopback could supply a forwarded username.
+async function verified(request: HttpRequest) {
+  const cookie = request.headers.get("cookie");
+  if (!cookie) return;
+  const result = await fetch("http://127.0.0.1:4180/oauth2/auth?allowed_groups=cosmos", {
+    headers: { cookie, "X-Forwarded-Proto": "https", "X-Forwarded-Host": "hermes.gatica.one" },
+    signal: AbortSignal.timeout(4000),
+    redirect: "error",
+  });
+  await result.body?.cancel();
+  const id = result.headers.get("x-auth-request-user");
+  if (result.status !== 202 || !id || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) return;
+  return {
+    subject: issuer + "#" + id,
+    label: result.headers.get("x-auth-request-preferred-username") || result.headers.get("x-auth-request-email") || id,
+  };
+}
+
+function page(nonce: string) {
+  return `<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hermes · Pocket ID</title>
+<style nonce="${nonce}">
+:root{color-scheme:dark;font:17px/1.55 system-ui;background:#18191c;color:#eee}
+main{margin:16vh auto;padding:2rem;max-width:30rem}small{color:#80c9eb;letter-spacing:.1em}
+h1{line-height:1.2}button{background:#80c9eb;color:#12171b;font:inherit;border:none;border-radius:.5rem;padding:.6rem 1rem;cursor:pointer}
+</style><main><small>COSMOS / HERMES</small><h1>Sign in with Pocket ID</h1>
+<p role="status" id="status">Checking your account…</p>
+<button hidden>Link this account</button></main>
+<script nonce="${nonce}">
+const key = ${JSON.stringify(SIGN_IN_STORAGE)};
+const message = document.getElementById("status");
+const button = document.querySelector("button");
+async function login(link) {
+  button.hidden = true;
+  try {
+    const token = localStorage.getItem(key);
+    const headers = {"Content-Type":"application/json"};
+    if (token) headers.Authorization = "Bearer " + token;
+    const response = await fetch(location.pathname, {
+      method:"POST", headers, body: JSON.stringify({link}), redirect:"error"
+    });
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    if (data.confirm) {
+      message.textContent = "Link " + data.label + " to this Pi owner? Only continue if this is your own Pocket ID account. Future sign-ins will grant owner access.";
+      button.textContent = "Link this account";
+      button.onclick = () => login(data.confirm);
+      button.hidden = false;
+    } else if (data.token || data.current) {
+      if (data.token) localStorage.setItem(key, data.token);
+      location.replace("/");
+    } else {
+      message.textContent = "This account is not linked. Open the one-time Pi owner link on this browser first, then return here.";
+    }
+  } catch {
+    message.textContent = "Sign-in failed. Check your Pocket ID session and linked account, then reload.";
+  }
+}
+if (location.search === "?prompt") {
+  message.textContent = "Continue to your Hermes workspace.";
+  button.textContent = "Continue with Pocket ID";
+  button.hidden = false;
+  button.onclick = () => login(null);
+} else login(null);
+</script></html>`;
+}
+
+// One server serves all sign-in routes. Serialize the initial check and insert across browser tabs.
+let linking = false;
+export const pocketID: SignInProvider = {
+  name: provider,
+  title: messages.message("pocket"),
+  routes: {
+    "GET /": async (request) => ({
+      kind: "html", body: page(request.nonce), headers: noStore,
+    }),
+    "POST /": async (request, ctx): Promise<HttpResponse> => {
+      if (request.headers.get("origin") !== origin ||
+          request.headers.get("content-type") !== "application/json") return denied;
+      const identity = await verified(request).catch(() => undefined);
+      if (!identity) return denied;
+      const body = await request.json() as { link?: unknown } | null;
+      const person = ctx.principal as PiRoamPrincipal | undefined;
+      const owner = await (await ctx.get(People, {})).owner({}, ctx);
+      const current = person?.kind === "person" && person.person === owner.person;
+      const flow = await ctx.get(SignInFlow, {});
+      const { subject } = identity;
+      if (linking) return denied;
+      linking = true;
+      try {
+        const { items } = await flow.identities.ofProvider.page({ provider }, 2, ctx);
+        if (!items.length) {
+          if (!current) return { kind: "json", value: { unlinked: true }, headers: noStore };
+          if (body?.link === null) return {
+            kind: "json", value: { confirm: subject, label: identity.label }, headers: noStore,
+          };
+          if (body?.link !== subject) return denied;
+          await flow.identify({ provider, subject, person: owner.person }, ctx);
+        } else if (items.length !== 1 || items[0]?.subject !== subject || items[0].person !== owner.person) {
+          return denied;
+        }
+      } finally {
+        linking = false;
+      }
+      if (current) return { kind: "json", value: { current: true }, headers: noStore };
+      if (person?.kind === "person") return denied;
+      const done = await flow.complete({
+        provider, subject, name: owner.name, makes: "none", label: "Pocket ID", kind: "browser",
+      }, ctx);
+      return done.kind === "signed-in" && done.person === owner.person
+        ? { kind: "json", value: { token: done.issued.token }, headers: noStore }
+        : denied;
+    },
+  },
+};

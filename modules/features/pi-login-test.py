@@ -5,6 +5,8 @@ import json
 import os
 import re
 from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Thread
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -44,3 +46,59 @@ for expected, protocols in [(401, "pi-roam"), (101, f"pi-roam, pi.token.{token}"
     if expected == 101:
         assert response.getheader("Sec-WebSocket-Protocol") == "pi-roam"
     connection.close()
+
+conn = HTTPConnection("127.0.0.1", 18799, timeout=5)
+conn.request("GET", "/", headers=headers)
+assert b"/_pi-roam/sign-in/pocketid/?prompt" in conn.getresponse().read()
+conn.request("GET", "/_pi-roam/sign-in/pocketid/", headers=headers)
+page = conn.getresponse()
+assert page.status == 200 and b"Link this account" in page.read()
+conn.close()
+
+# The smoke build points only its private copy of the plugin at this verifier.
+
+
+class Verifier(BaseHTTPRequestHandler):
+    def do_GET(self):
+        assert self.path == "/oauth2/auth?allowed_groups=cosmos"
+        who = self.headers.get("cookie")
+        if who not in ("account=a", "account=b", "renamed=a", "invalid=id"):
+            self.send_error(401)
+            return
+        self.send_response(202)
+        subject = "00000000-0000-4000-8000-00000000000" + who[-1]
+        self.send_header("X-Auth-Request-User", "invalid" if who == "invalid=id" else subject)
+        self.send_header("X-Auth-Request-Preferred-Username", who.split("=")[0])
+        self.end_headers()
+
+
+def pocket(cookie, bearer=None, link=None, expected=200, origin=headers["Origin"]):
+    conn = HTTPConnection("127.0.0.1", 18799, timeout=10)
+    request_headers = {
+        **headers, "Origin": origin, "Cookie": cookie, "Content-Type": "application/json",
+        "X-Auth-Request-User": "00000000-0000-4000-8000-00000000000a",
+    }
+    if bearer:
+        request_headers["Authorization"] = "Bearer " + bearer
+    conn.request("POST", "/_pi-roam/sign-in/pocketid/", json.dumps({"link": link}), request_headers)
+    reply = conn.getresponse()
+    assert reply.status == expected, reply.status
+    data = json.load(reply) if expected == 200 else {}
+    conn.close()
+    return data
+
+
+with HTTPServer(("127.0.0.1", 18871), Verifier) as verifier:
+    Thread(target=verifier.serve_forever, daemon=True).start()
+    pocket("rejected", expected=403)
+    pocket("invalid=id", expected=403)
+    pocket("account=a", token, expected=403, origin="https://unrelated.invalid")
+    assert pocket("account=a") == {"unlinked": True}
+    confirmation = pocket("account=a", token)["confirm"]
+    pocket("account=b", token, confirmation, expected=403)
+    assert pocket("account=a", token, confirmation)["current"]
+    pocket("account=b", expected=403)
+    pocket("account=b", token, expected=403)
+    fresh = pocket("renamed=a")["token"]
+    assert fresh and fresh != token
+    assert pocket("account=a", fresh)["current"]

@@ -95,7 +95,9 @@ in
         export HOME="$dir" XDG_CONFIG_HOME="$dir/.config" XDG_STATE_HOME="$dir/state" XDG_DATA_HOME="$dir/data" XDG_CACHE_HOME="$dir/cache"
         cd "$dir"
         mkdir -p .config/pi/server/hermes/plugins
-        ln -sfn ${./pi-hermes} .config/pi/server/hermes/plugins/cosmos.hermes
+        cp -rL ${./pi-hermes} .config/pi/server/hermes/plugins/cosmos.hermes
+        chmod -R u+w .config/pi/server/hermes/plugins/cosmos.hermes
+        ${pkgs.gnused}/bin/sed -i "s/127.0.0.1:4180/127.0.0.1:18871/" .config/pi/server/hermes/plugins/cosmos.hermes/pocket-id.ts
         ln -s ${modelFile pkgs} .config/pi/server/hermes/models.json
         pi-roam server --pi hermes --port 18799 >server.log 2>errors &
         pid=$!
@@ -120,7 +122,7 @@ in
         pi-roam --pi hermes >owner-url.txt
         grep -Eq 'http://(localhost|127\.0\.0\.1):18799/' owner-url.txt
         ${pkgs.python3}/bin/python3 -I ${./pi-login-test.py}
-        echo "Hermes accepted Nabu, verified single-use sign-in and upgraded the private WebSocket."
+        echo "Hermes accepted Nabu, verified owner pairing, Pocket ID sign-in and WebSocket access."
       '';
     };
   };
@@ -166,6 +168,7 @@ in
           group = "Tools";
           icon = "mdi-robot-outline";
           description = "Private Pi workspace";
+          path = "/_pi-roam/sign-in/pocketid/";
         };
       };
       systemd.services.pi-roam = {

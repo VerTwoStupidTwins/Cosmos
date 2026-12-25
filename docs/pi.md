@@ -3,22 +3,40 @@
 Hermes is the agent on Lugh. It uses Nabu's `main` model. The welcome page shows the signed-in
 person's name. Changing that name does not change the agent's identity.
 
-## Sign in from an owner device
+## Link Pocket ID once
 
-1. After `rebuild-lugh`, open [Hermes](https://hermes.gatica.one) over NetBird. Complete Pocket ID
-   sign-in before opening a Pi link. Pi stores browser credentials separately for each origin.
-2. For the first visit in a browser, run this on Lugh. The link signs you in as the Pi owner.
-   Use it privately in the same browser within ten minutes. Never paste the output into a ticket or chat.
+1. Rebuild Lugh and use the browser already signed in to the existing Pi owner at
+   [Hermes](https://hermes.gatica.one). Keep the same browser profile and HTTPS origin.
+2. Open [Pocket ID sign-in](https://hermes.gatica.one/_pi-roam/sign-in/pocketid/) or the Hermes card
+   on the Cosmos homepage. Confirm the account shown belongs to you before choosing **Link this account**.
+   This grants future sign-ins with that account full access to the existing Pi owner.
+3. Test in a separate private window through the same link. Sign in through Pocket ID. You should
+   see the existing workspace and conversation history without another command on Lugh.
 
-   ```sh
-   systemctl is-active --quiet pi-roam && sudo -u pi-roam -H /run/current-system/sw/bin/pi-roam --pi hermes | sed 's|http://127.0.0.1:8799/|https://hermes.gatica.one/|g'
-   ```
+The domain root offers **Continue with Pocket ID** when signed out. Roam and Pocket ID keep separate
+sessions. Sign out of both before handing a browser to someone else. Do not share a browser profile
+between users. The integration links one account and never creates users or changes an existing link.
+A replacement Pocket ID account needs a separate recovery procedure, even if the email is unchanged.
 
-3. Select **Hermes (Nabu main)**. Start a new conversation, ask for a short response, then reload.
-   Check that the session remains available. Signing out of Pocket ID leaves the Pi sign-in separate.
+### Recovery before pairing
 
-For recovery, run `ssh -N -L 127.0.0.1:8799:127.0.0.1:8799 lugh` locally and use the original
-loopback link from the command above without the sed pipe. Never bind this tunnel to all interfaces.
+If no HTTPS browser has an owner session, sign into Pocket ID first. On Lugh, generate a one-use
+link and open it privately within ten minutes. Return to step 2. Keep the output out of chat and logs.
+
+```sh
+systemctl is-active --quiet pi-roam && sudo -u pi-roam -H /run/current-system/sw/bin/pi-roam --pi hermes | sed 's|http://127.0.0.1:8799/|https://hermes.gatica.one/|g'
+```
+
+For local recovery, use `ssh -N -L 127.0.0.1:8799:127.0.0.1:8799 lugh` and the original link
+without the sed pipe. Loopback and HTTPS sign-ins have different browser storage.
+
+### Profile identity
+
+The provider asks Lugh's OAuth2 Proxy to validate the session and group membership. Its OIDC user
+claim must remain the Pocket ID subject. The provider combines the issuer and subject and uses
+Roam's persistent identity mapping to find the same Pi person. Profile code should use that verified
+person ID from the authenticated principal. Display names, model prompts and emails are unsuitable
+as keys. No account identifier or profile value is stored in the flake.
 
 ## What the plugin does
 
