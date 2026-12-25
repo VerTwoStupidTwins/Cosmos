@@ -75,7 +75,7 @@ class Decisions(unittest.TestCase):
             client, server = socket.socketpair()
             with client, server:
                 client.sendall(data + b"\n")
-                broker.serve(server, self.db, "192.0.2.1", "/fixture-key")
+                broker.serve(server, self.db, {"nabu": "192.0.2.1"}, "/fixture-key")
                 return json.loads(client.recv(8192))
 
         def fake_ssh(argv, **options):
@@ -119,4 +119,58 @@ class Decisions(unittest.TestCase):
         result = broker.summarize("overview", dict(FAILED, output=overview))
         self.assertEqual(result["memory"]["available"], "20Gi")
         self.assertEqual(result["filesystems_percent_used"], [50])
+        health = broker.summarize("health", dict(FAILED, output=overview), "odin")
+        self.assertEqual(health["max_filesystem_percent_used"], 50)
+        self.assertNotIn("filesystems_percent_used", health)
         self.assertNotIn("PRIVATE", str(result))
+
+    def test_inventory_and_units(self):
+        def decide(request):
+            return broker.decide(self.db, AGENT, AGENT, request, 100, hosts=("nabu", "odin"))
+
+        status = dict(host="odin", action="status", unit="sshd.service")
+        self.assertEqual(decide(status)["status"], "dispatch")
+        for unit in [None, "--all.service", "*.service", "../a.service", "a.timer", "a;b.service", "a.service\n"]:
+            self.assertEqual(decide(dict(status, unit=unit)), broker.DENIED)
+        for action in ["root", "restart", "show", "run", "cat", "health"]:
+            self.assertEqual(decide(dict(status, action=action)), broker.DENIED)
+        for host in ["other", "127.0.0.1", "odin.netbird.cloud", [], None]:
+            self.assertEqual(decide(dict(status, host=host)), broker.DENIED)
+        ticket = decide(OVERVIEW)["ticket"]
+        self.decide({"action":"approve", "ticket":ticket}, 0)
+        self.assertEqual(decide(dict(OVERVIEW, host="odin", ticket=ticket)), broker.DENIED)
+        self.assertEqual(decide(dict(OVERVIEW, ticket=ticket))["status"], "dispatch")
+
+    def test_fixed_ssh_requests(self):
+        def fake(argv, **kwargs):
+            self.assertIn("-oHostKeyAlias=odin.netbird.cloud", argv)
+            self.assertEqual(argv[-1], "hermes-diag@192.0.2.2")
+            self.assertEqual(json.loads(kwargs["input"]), {"op":"check", "name":"logs",
+                                                          "lines":50, "unit":"sshd.service"})
+            kwargs["stdout"].write(json.dumps(dict(FAILED, output="-- No entries --")).encode())
+        with patch("broker.subprocess.run", side_effect=fake):
+            result = broker.dispatch("logs", "odin", "192.0.2.2", "/fixture-key", "sshd.service")
+            self.assertEqual(result["host"], "odin")
+            self.assertEqual(result["sampled_entries"], 0)
+
+    def test_metrics(self):
+        output = ("Environment=PRIVATE\nLoadState=loaded\nActiveState=active\nSubState=running\n"
+                  "NRestarts=3\nExecStart=PRIVATE\n")
+        status = broker.summarize("status", dict(FAILED, output=output))
+        self.assertEqual(status["NRestarts"], 3)
+        self.assertNotIn("PRIVATE", str(status))
+        logs = broker.metrics("logs", ["2026-01-01T00:00:00+0000 PRIVATE: failed, timed out"])
+        self.assertEqual(logs["keyword_counts"]["timeout"], 1)
+        self.assertNotIn("PRIVATE", str(logs))
+        gpu = broker.metrics("gpu", ["$ nvidia-smi", "|  0  PRIVATE On | 00000000:00:00.0 Off |",
+            "| N/A 45C P0 27W / 200W | 12MiB /  16384MiB |  2% Default |",
+            "$ rocm-smi --showuse", "GPU[0] : GPU use (%): 12",
+            "$ xpu-smi discovery", "| 0 | Device Name: PRIVATE |"])
+        self.assertEqual(gpu["reported_gpus"]["nvidia-0"]["temp_c"], 45)
+        self.assertEqual(gpu["reported_gpus"]["amd-0"]["busy_percent"], 12)
+        self.assertTrue(gpu["reported_gpus"]["intel-0"]["discovered"])
+        self.assertNotIn("PRIVATE", str(gpu))
+        self.assertEqual(broker.metrics("sensors", ["chip: +37.5°C (high = +90°C)"])["max_celsius"], 37.5)
+        for name in ("gpu", "logs", "sensors", "status"):
+            with self.assertRaises(ValueError):
+                broker.metrics(name, ["unavailable"])

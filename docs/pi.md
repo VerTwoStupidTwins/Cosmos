@@ -172,9 +172,9 @@ introducing outside messages, autonomous jobs or shared users.
   retiring them. Never import the former home as Pi's home.
 - The `hermes-hosts` identity retains the SSH key. The restricted `hermes-diag` and `hermes-run`
   accounts, forced command, remote socket and mesh policy remain. Pi cannot use the key through its
-  service identity. See the [Nabu diagnostic pilot](pi-execution.md#nabu-diagnostic-pilot).
-- Use owner SSH for other operations and [local NetBird approvals](netbird-management.md). Other host checks,
-  incident automation and scheduled agent jobs are paused. Telegram approvals cover only Nabu overviews.
+  service identity. See the [host diagnostics](pi-execution.md#host-diagnostics).
+- Use owner SSH for other operations and [local NetBird approvals](netbird-management.md). Host mutations,
+  incident automation and scheduled agent jobs are paused. Telegram approvals cover only detailed host overviews.
 - Roll back using the previous system generation if needed. Stop new work first, review pending side
   effects and verify only one agent handles inbound work. Preserve Pi state for diagnosis.
 
@@ -190,7 +190,7 @@ and permissions. For writes, also test owner denial, changed arguments and repla
 | 1 | Memory | Keep the Rust service and PostgreSQL schema. Track follow-up tests in the memory refinement backlog. |
 | 1 | Embedding and reranking | Compare idle and loaded p95 under both indexers. Test smaller background batches before adding a queue. Track wait separately from inference. |
 | 1 | Pi shell, files, code mode and plugins | Check live tool events and place switches. Enforce privileged actions outside the plugin. |
-| 2 | Hosts and remote executor | Validate the Nabu pilot before considering more checks. Keep credentials in the broker. |
+| 2 | Hosts and remote executor | Verify read-only coverage on each host. Keep credentials in the broker. |
 | 2 | Approval model and Telegram | Review the decision adapter against Pi's interfaces. Park human decisions outside inference. Bind each approval to identity, target, arguments, expiry and single use. |
 | 2 | Monitor, observe and Grafana | Compare overlapping metrics, logs and alerts. Choose a minimal read-only interface and test truncation and redaction. |
 | 2 | Incidents, alerts and schedules | Preserve historical records. Design idempotent delivery and a single scheduler. Simulate restart during an incident. |

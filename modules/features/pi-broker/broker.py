@@ -16,9 +16,70 @@ import time
 SOCKET = "/run/hermes-diagnostics.sock"
 DATABASE = "/run/hermes-approvals/requests.db"
 TTL = 300
-HOST = "nabu"
-CHECKS = ("failed", "overview")
+CHECKS = ("failed", "overview", "health", "status", "logs", "gpu", "sensors")
+SERVICE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_:@.-]{0,190}\.service")
 DENIED = {"status": "denied"}
+
+
+def metrics(check, lines):
+    if check == "status":
+        # systemctl show also contains environment variables and command lines.
+        keys = {"LoadState", "ActiveState", "SubState", "Result", "UnitFileState"}
+        fields = {}
+        for line in lines:
+            key, _, value = line.partition("=")
+            if key in keys and re.fullmatch(r"[a-z][a-z0-9-]{0,39}", value):
+                fields[key] = value
+            if key == "NRestarts" and re.fullmatch(r"[0-9]{1,10}", value):
+                fields[key] = int(value)
+        if {"LoadState", "ActiveState", "SubState"} <= fields.keys():
+            return fields
+    if check == "logs":
+        # Counts describe matches in sampled messages, not journal priorities.
+        patterns = {"failure": r"\b(fail(ed|ure)?|error|fatal)\b",
+                    "timeout": r"\b(timeout|timed out)\b",
+                    "access": r"\b(denied|unauthorized|forbidden)\b",
+                    "memory": r"\b(oom|out of memory)\b",
+                    "storage": r"\b(no space left|read-only file system)\b"}
+        entries = [line for line in lines if re.match(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", line)]
+        if entries or lines == ["-- No entries --"]:
+            return {"sampled_entries": len(entries), "limit": 50,
+                    "keyword_counts": {key: sum(bool(re.search(pattern, line, re.I)) for line in entries)
+                                       for key, pattern in patterns.items()}}
+    if check == "sensors":
+        readings = [float(m[1]) for line in lines
+                    if (m := re.search(r":\s*([+-]?\d{1,3}(?:\.\d+)?)\s*°?C\b", line))]
+        if readings:
+            return {"sensor_count": len(readings), "max_celsius": max(readings)}
+    if check == "gpu":
+        cards = {}
+        tool = None
+        index = None
+        for line in lines:
+            if line.startswith("$ "):
+                tool = line.split()[1]
+                index = None
+            elif tool == "nvidia-smi":
+                if match := re.match(r"\|\s+(\d{1,3})\s+.*\|\s+[0-9A-Fa-f]+:", line):
+                    index = int(match[1])
+                elif index is not None and (match := re.search(
+                        r"\b(\d{1,3})C\s+.*?\|\s*(\d+)MiB /\s*(\d+)MiB\s*\|\s*(\d+)%", line)):
+                    cards[f"nvidia-{index}"] = dict(zip(
+                        ("temp_c", "used_mib", "total_mib", "busy_percent"), map(int, match.groups())))
+                    index = None
+            elif tool == "rocm-smi":
+                match = re.match(r"GPU\[(\d{1,3})\]\s*:\s*([^:]+):\s*(\d+(?:\.\d+)?)$", line.strip())
+                if match:
+                    field = {"Temperature (Sensor junction) (C)": "junction_c", "GPU use (%)": "busy_percent",
+                             "GPU Memory Allocated (VRAM%)": "vram_percent",
+                             "Average Graphics Package Power (W)": "power_w"}.get(match[2])
+                    if field:
+                        cards.setdefault("amd-" + match[1], {})[field] = float(match[3])
+            elif tool == "xpu-smi" and (match := re.match(r"\|\s*(\d{1,3})\s*\|\s*Device Name:", line)):
+                cards["intel-" + match[1]] = {"discovered": True}
+        if cards:
+            return {"reported_gpus": dict(list(cards.items())[:16])}
+    raise ValueError("no recognizable telemetry")
 
 
 def unique(pairs):
@@ -28,9 +89,10 @@ def unique(pairs):
     return obj
 
 
-def decide(db, uid, agent, request, now, approver=None):
+def decide(db, uid, agent, request, now, approver=None, hosts=("nabu",)):
     if type(request) is not dict:
         return DENIED
+    host = request.get("host")
     action = request.get("action")
     ticket = request.get("ticket")
     if ticket is not None and (not isinstance(ticket, str) or not re.fullmatch("[0-9a-f]{32}", ticket)):
@@ -50,20 +112,25 @@ def decide(db, uid, agent, request, now, approver=None):
             state = "approved" if action == "approve" else "denied"
             changed = db.execute("UPDATE requests SET state=? WHERE ticket=? AND state='pending'", (state, ticket))
             return {"status": state} if changed.rowcount else {"status": "not_pending"}
-        if uid != agent or request.get("host") != HOST or action not in CHECKS:
+        if uid != agent or not isinstance(host, str) or host not in hosts or action not in CHECKS:
             return DENIED
+        if action in ("status", "logs"):
+            unit = request.get("unit")
+            if set(request) != {"host", "action", "unit"} or not isinstance(unit, str) or not SERVICE.fullmatch(unit):
+                return DENIED
+            return {"status": "dispatch", "check": action}
         if set(request) == {"host", "action"}:
-            if action == "failed":
+            if action != "overview":
                 return {"status": "dispatch", "check": action}
             if db.execute("SELECT count(*) FROM requests").fetchone()[0] >= 32:
                 return {"status": "busy"}
             ticket = secrets.token_hex(16)
-            db.execute("INSERT INTO requests VALUES (?,?,?,?,?,'pending')", (ticket, uid, HOST, action, now + TTL))
+            db.execute("INSERT INTO requests VALUES (?,?,?,?,?,'pending')", (ticket, uid, host, action, now + TTL))
             return {"status": "pending", "ticket": ticket, "seconds": TTL}
         if set(request) != {"host", "action", "ticket"} or action != "overview" or not ticket:
             return DENIED
         row = db.execute("SELECT state, expires FROM requests WHERE ticket=? AND uid=? AND host=? AND operation=?",
-                         (ticket, uid, HOST, action)).fetchone()
+                         (ticket, uid, host, action)).fetchone()
         if not row:
             return DENIED
         if row[0] == "pending":
@@ -74,13 +141,15 @@ def decide(db, uid, agent, request, now, approver=None):
         return {"status": "dispatch", "check": action}
 
 
-def summarize(check, reply):
+def summarize(check, reply, host="nabu"):
     if reply.get("ok") is not True or reply.get("exit") != 0 or reply.get("truncated"):
         raise ValueError("incomplete check")
     # Unit descriptions, mount paths and diagnostic errors can contain private text.
     lines = reply["output"].splitlines()
-    result = {"status": "ok", "host": HOST, "check": check}
-    if check == "overview":
+    result = {"status": "ok", "host": host, "check": check}
+    if check in ("status", "logs", "gpu", "sensors"):
+        return {**result, **metrics(check, lines)}
+    if check in ("overview", "health"):
         sections = {}
         section = None
         for line in lines:
@@ -119,27 +188,42 @@ def summarize(check, reply):
         units.append(parts[0])
     if check == "failed" and listed != len(units):
         raise ValueError("missing or inconsistent unit count")
-    result.update(failed_count=len(units), failed_units=units[:16])
+    if check == "health":
+        percentages = result.pop("filesystems_percent_used")
+        if percentages:
+            result["max_filesystem_percent_used"] = max(percentages)
+        result["failed_count"] = len(units)
+    else:
+        result.update(failed_count=len(units), failed_units=units[:16])
     return result
 
 
-def dispatch(check, address, key):
+def dispatch(check, host, address, key, unit=None):
     if check not in CHECKS:
         raise ValueError("unsupported check")
     argv = ["ssh", "-4", "-F", "/dev/null", "-T", "-oBatchMode=yes", "-oConnectTimeout=6",
             "-oIdentitiesOnly=yes", "-oStrictHostKeyChecking=yes", "-oUserKnownHostsFile=/dev/null",
-            "-oGlobalKnownHostsFile=/etc/ssh/ssh_known_hosts", "-oHostKeyAlias=nabu.netbird.cloud",
+            "-oGlobalKnownHostsFile=/etc/ssh/ssh_known_hosts", f"-oHostKeyAlias={host}.netbird.cloud",
             "-i", key, "hermes-diag@" + address]
+    payload = {"op": "check", "name": {"health": "overview", "status": "show"}.get(check, check)}
+    if check in ("status", "logs"):
+        payload["unit"] = unit
+        if check == "logs":
+            payload["lines"] = 50
     with tempfile.TemporaryFile() as out:
-        subprocess.run(argv, input=json.dumps({"op": "check", "name": check}).encode(),
+        subprocess.run(argv, input=json.dumps(payload).encode(),
                        stdout=out, stderr=subprocess.DEVNULL, timeout=18, check=True)
         if out.tell() > 131072:
             raise ValueError("oversize")
         out.seek(0)
-        return summarize(check, json.load(out, object_pairs_hook=unique))
+        result = summarize(check, json.load(out, object_pairs_hook=unique), host)
+        if unit:
+            result["unit"] = unit
+        return result
 
 
-def serve(conn, db, address, key):
+def serve(conn, db, targets, key):
+    host = "-"
     conn.settimeout(4)
     _, uid, _ = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
     operation = "unknown"
@@ -150,8 +234,10 @@ def serve(conn, db, address, key):
         request = json.loads(line, object_pairs_hook=unique)
         if isinstance(request, dict) and request.get("action") in (*CHECKS, "list", "approve", "deny"):
             operation = request["action"]
+            if isinstance(request.get("host"), str) and request["host"] in targets:
+                host = request["host"]
         result = decide(db, uid, pwd.getpwnam("pi-roam").pw_uid, request, int(time.time()),
-                        pwd.getpwnam("hermes-telegram").pw_uid)
+                        pwd.getpwnam("hermes-telegram").pw_uid, targets)
         if result.get("status") == "pending" and "ticket" not in request:
             try:
                 with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as wake:
@@ -160,14 +246,14 @@ def serve(conn, db, address, key):
             except OSError:
                 pass  # The bridge also reconciles on startup and once a minute.
         if result.get("status") == "dispatch":
-            result = dispatch(result["check"], address, key)
+            result = dispatch(result["check"], host, targets[host], key, request.get("unit"))
     except Exception:
         result = {"status": "unavailable"}
-    print("hermes.broker", "admin" if uid == 0 else "client", HOST, operation,
+    print("hermes.broker", "admin" if uid == 0 else "client", host, operation,
           result.get("status", "listed"), file=sys.stderr)
     conn.sendall(json.dumps(result).encode() + b"\n")
 
 
 if __name__ == "__main__":
-    with socket.socket(fileno=0) as connection:
-        serve(connection, sqlite3.connect(DATABASE, timeout=2), *sys.argv[1:])
+    with socket.socket(fileno=0) as connection, open(sys.argv[1]) as inventory:
+        serve(connection, sqlite3.connect(DATABASE, timeout=2), json.load(inventory), sys.argv[2])

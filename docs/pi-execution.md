@@ -20,7 +20,7 @@ and rebuild Lugh. This setting applies to every worker in the service. It has no
 Context mode still runs model-written code in Pi's code-mode runtime. Use chat mode if that
 is inappropriate. Both modes leave model inference, profile sharing, automatic memory hooks
 and human UI actions intact. Blocked tools can still appear in the model's catalog. Pi's
-Agent tools settings control what is advertised. The Nabu pilot adds one direct tool in audit mode.
+Agent tools settings control what is advertised. The diagnostics broker adds one direct tool in audit mode.
 
 The worker emits `cosmos.tool` decisions and results to stderr. To check delivery on Lugh,
 ask Hermes to list Pi docs, then inspect `journalctl -u pi-roam -g cosmos.tool --since '10 min ago'`.
@@ -39,7 +39,7 @@ separate. Missing result events after a restart do not prove the operation faile
 | Code mode, terminals, port forwards | Check nested calls independently. Terminal operations and forwards are outside the context allowlist. | Test a disposable terminal and remote device before granting access. |
 | Agent tools, places, plugin configuration, MCP, subagents | Deny unmatched names in restricted modes, including configuration calls inside an allowed namespace. | Compare installed tools with the place's switches and remove unused definitions. |
 | Memory | Keep the existing automatic worker path and optional session adapter. | Evaluate a separate service credential before admitting other users. |
-| Hosts and remote executor | Allow two named Nabu checks through the diagnostics broker. | Verify denial and single consumption on Lugh. |
+| Hosts and remote executor | Allow named read-only checks through the diagnostics broker. | Verify denial and single consumption on Lugh. |
 | Observe and incidents | Keep monitoring separate. | Bound and redact reads before enabling any incident writes. |
 | NetBird and Telegram | Preserve the owner approval path outside Pi. | Verify requester identity and replay handling before connecting notification tools. |
 | Notes and figures | Retain indexers. Keep edits and artifact publishing separate. | Require a vault scope or workspace and test traversal denial. |
@@ -50,13 +50,33 @@ mediate arbitrary network calls or survive plugin removal. Keep privileged opera
 an independently enforcing broker. The service already runs as `pi-roam`, with write access to
 its own state and network access to loopback and Nabu. Worker audit events are best effort.
 
-## Nabu diagnostic pilot
+## Host diagnostics
 
 After `rebuild-lugh`, start a fresh private owner session in audit mode. The direct
 `cosmos_host_check` tool is scoped to top-level conversations. Pi's worker omits it in
-context and chat modes, and the service socket then belongs to root only. The pilot only
-targets Nabu. It uses the existing Rust `hermes-remote` forced command, outbound mesh
+context and chat modes, and the service socket then belongs to root only. The inventory
+uses pinned SSH hosts and their NetBird addresses. Checks use the existing Rust `hermes-remote` forced command, outbound mesh
 address and pinned host key. The broader Rust hosts MCP server stays disconnected.
+
+Choose one short `host` per call from brigid, kuebiko, lugh, macuil, nabu (default),
+nisaba, odin or tenjin. Run fleet checks sequentially to leave broker capacity for decisions.
+Offline machines and unavailable tools yield unknown state. Coverage depends on the target's
+installed commands and permissions. The broker accepts these `check` values.
+
+| Check | Output | Approval |
+| --- | --- | --- |
+| health | Load averages, memory, highest filesystem usage and failed unit count | Automatic |
+| failed | Failed unit count and up to 16 names | Automatic |
+| status | Service state, result and restart count where available | Automatic |
+| logs | Keyword matches in a sample of up to 50 journal entries | Automatic |
+| sensors | Temperature count and maximum in Celsius | Automatic |
+| gpu | Recognized NVIDIA and AMD readings or Intel discovery | Automatic |
+| overview | Health with individual filesystem percentages and failed unit names | Telegram or local |
+
+Supply a single `unit` such as `sshd.service` only for status and logs. Journal categories can
+overlap and are independent of severity. Zero matches do not establish that a service is healthy.
+GPU results may cover only some devices. Raw logs, environment values and process lists
+stay out of the tool result.
 
 1. Ask Hermes to use `cosmos_host_check` with `check=failed` on Nabu. Expect a count
    and at most 16 failed unit names. No confirmation is needed. An unavailable result
@@ -87,7 +107,7 @@ Check `journalctl -u hermes-telegram.service` for delivery errors. The relay che
 missed notifications once a minute and removes closed buttons on a best-effort basis.
 
 Only local root and the dedicated Telegram user may list, approve or deny requests. The broker checks Unix
-peer credentials independently of Pi. A ticket binds the service UID, Nabu and the
+peer credentials independently of Pi. A ticket binds the service UID, target host and the
 argument-free overview check. The SQLite decision table is private to `hermes-hosts`
 under `/run/hermes-approvals`. Tickets survive individual broker exits and disappear
 on reboot. Up to 32 tickets can exist during the five-minute window. Expiry, rejection,
@@ -100,7 +120,7 @@ including a shell tool, can use the same socket in audit mode. An approval is no
 to an individual chat or Pocket ID. Keep the workspace owner-only. The existing SSH key
 belongs to the broker account and is more powerful than this interface. Protect it even
 if the plugin is removed. No command, file read, unit change, root operation, model approval
-or remote administration endpoint is exposed by this pilot. Future mutations require
+or remote administration endpoint is exposed by this tool. Future mutations require
 verified requester and session binding, normalized arguments, persistent audit records and
 an independent authorization review.
 

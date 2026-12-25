@@ -2,7 +2,9 @@
 # Keep the existing remote key outside Pi. A separate service decides each named check.
 { config, ... }:
 let
-  target = config.cosmos.netbird.peers.nabu.ip;
+  targets = builtins.mapAttrs (
+    host: _: config.cosmos.netbird.peers.${host}.ip
+  ) config.cosmos.hostKeys;
 in
 {
   flake.modules.nixos.pi-broker =
@@ -101,7 +103,7 @@ in
             "${pkgs.python3}/bin/python3"
             "-I"
             "${./pi-broker/broker.py}"
-            target
+            (pkgs.writeText "hermes-targets.json" (builtins.toJSON targets))
             key
           ];
           User = "hermes-hosts";
@@ -128,7 +130,7 @@ in
             "AF_INET"
           ];
           IPAddressDeny = "any";
-          IPAddressAllow = [ target ];
+          IPAddressAllow = builtins.attrValues targets;
         };
       };
     };

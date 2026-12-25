@@ -106,6 +106,9 @@ try {
   const result = await requestCheck(path, {host:"nabu", action:"failed"});
   assert.equal(JSON.parse(result).failed_count, 0);
   assert.deepEqual(calls.pop(), {host:"nabu", action:"failed"});
+  replies.push({status:"ok", ActiveState:"active"});
+  await diagnosticTool(path).execute({host:"odin", check:"status", unit:"sshd.service"}, {}, {});
+  assert.deepEqual(calls.pop(), {host:"odin", action:"status", unit:"sshd.service"});
 
   const tool = diagnosticTool(path, 5);
   const ticket = "a".repeat(32);

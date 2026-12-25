@@ -1,6 +1,6 @@
 import {setTimeout as delay} from "node:timers/promises";
 import { createConnection } from "node:net";
-import { obj, oneOf } from "@earendil-works/pi-roam/v1";
+import { obj, oneOf, opt, str } from "@earendil-works/pi-roam/v1";
 import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
 
 export function requestCheck(path: string, request: object, signal?: AbortSignal): Promise<string> {
@@ -26,12 +26,16 @@ export function requestCheck(path: string, request: object, signal?: AbortSignal
 export function diagnosticTool(path: string, interval = 2500) {
   return defineTool({
     name: "cosmos_host_check", direct: true, scope: "main", callers: ["model"],
-    description: "Read-only Nabu diagnostics. failed lists failed units. overview waits up to five minutes " +
+    description: "Read-only diagnostics. Default host nabu. Use health for automatic load, memory, disk and failure count. " +
+      "failed lists failed units. status and logs require unit (example sshd.service). logs gives keyword counts only. " +
+      "gpu and sensors show available readings only. Detailed overview waits up to five minutes " +
       "for owner approval via Telegram or on Lugh and continues automatically. Never retry a denial or expiry.",
-    parameters: obj({check: oneOf("failed", "overview")}),
-    execute: async ({check}, api, context) => {
+    parameters: obj({check: oneOf("failed", "overview", "health", "status", "logs", "gpu", "sensors"),
+      host: opt(oneOf("brigid", "kuebiko", "lugh", "macuil", "nabu", "nisaba", "odin", "tenjin")),
+      unit: opt(str({max: 199}))}),
+    execute: async ({check, host = "nabu", unit}, api, context) => {
       const signal = context.abortSignal;
-      const request = {host: "nabu", action: check};
+      const request = {host, action: check, unit};
       try {
         signal?.throwIfAborted();
         const deadline = performance.now() + 300_000;
@@ -42,7 +46,7 @@ export function diagnosticTool(path: string, interval = 2500) {
           if (check !== "overview" || typeof ticket !== "string" || !/^[a-f0-9]{32}$/.test(ticket)) {
             throw new Error("invalid pending check");
           }
-          api.output("Waiting for Telegram approval of Nabu overview " + ticket.slice(0, 8) + ".\n");
+          api.output("Waiting for Telegram approval of " + host + " overview " + ticket.slice(0, 8) + ".\n");
           // Keep a single tool call open. Only the broker can consume and dispatch an approved ticket.
           while (result.status === "pending") {
             if (result.ticket !== ticket) throw new Error("ticket changed");
