@@ -157,7 +157,7 @@ def decide(db, uid, agent, request, now, approver=None, hosts=("nabu",)):
 # comm is mutable, and even a service name can include private instance data.
 PROCESS_LABELS = frozenset("""
 ffmpeg ffprobe jellyfin sabnzbd sabnzbdplus sonarr radarr prowlarr seerr media-av1
-llama-server llama-swap whisper-server whisper-cli python python3 node postgres
+radiance llama-server llama-swap whisper-server whisper-cli python python3 node postgres
 prometheus grafana alloy nix-daemon rustc cargo cc1 cc1plus clang systemd
 chromium firefox code plasmashell kwin_wayland pipewire steam obs nvidia-smi
 """.split())

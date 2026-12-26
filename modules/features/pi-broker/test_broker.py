@@ -228,3 +228,10 @@ class Decisions(unittest.TestCase):
                 broker.workloads(json.dumps(bad))
         old = broker.summarize("workloads", {"ok":False,"error":'no check named "workloads"; the checks are old'})
         self.assertEqual(old["reason"], "executor_update_required")
+
+    def test_radiance_label_without_container_identity(self):
+        row = dict(pid=42, name="radiance", cpu_percent=1, service="libpod-PRIVATE.scope", rss_kib=4096)
+        result = broker.workloads(json.dumps(dict(interval_ms=1012, compared=2, processes=[
+            row, dict(row, pid=43, name="radiance-extra")])))
+        self.assertEqual([p["process"] for p in result["selected_processes"]], ["radiance", "other"])
+        self.assertNotIn("PRIVATE", str(result))
