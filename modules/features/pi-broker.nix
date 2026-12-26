@@ -119,8 +119,10 @@ in
           StandardError = "journal";
           SyslogIdentifier = "hermes-broker";
           UMask = "0077";
-          RuntimeMaxSec = 26;
-          LimitFSIZE = 262144;
+          RuntimeMaxSec = 85;
+          StateDirectory = "hermes-approvals";
+          StateDirectoryMode = "0700";
+          LimitFSIZE = "64M";
           MemoryMax = "128M";
           TasksMax = 8;
           ReadWritePaths = [ "/run/hermes-approvals" ];

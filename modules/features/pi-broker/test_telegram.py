@@ -14,7 +14,7 @@ class Telegram(unittest.TestCase):
         self.request = {"host": "nabu", "action": "overview"}
 
         def call(uid, request):
-            return broker.decide(db, uid, 10, request, self.now, approver=20)
+            return broker.decide(db, uid, 10, request, self.now, approver=20, hosts=("nabu", "nisaba"), pid=7)
 
         self.call = call
         self.ticket = call(10, self.request)["ticket"]
@@ -65,3 +65,13 @@ class Telegram(unittest.TestCase):
     def test_local_decision_wins(self):
         self.call(0, {"action": "deny", "ticket": self.ticket})
         self.assertEqual(self.press(), "Closed or expired.")
+
+    def test_service_card(self):
+        req = dict(host="nisaba", action="stop", unit="seerr.service", binding="a"*64)
+        ticket = self.call(10, req)["ticket"]
+        bridge.sync(self.cards, -2, self.api)
+        text = self.api.call_args.kwargs["text"]
+        self.assertIn("nisaba", text)
+        self.assertIn("STOP seerr.service", text)
+        self.assertNotIn(ticket, text)
+        self.assertNotIn(req["binding"], text)

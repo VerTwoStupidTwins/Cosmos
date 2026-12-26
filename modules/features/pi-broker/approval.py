@@ -4,10 +4,10 @@ import json
 import socket
 
 parser = argparse.ArgumentParser()
-parser.add_argument("action", choices=["list", "approve", "deny"])
+parser.add_argument("action", choices=["history", "list", "approve", "deny"])
 parser.add_argument("ticket", nargs="?")
 args = parser.parse_args()
-if bool(args.ticket) != (args.action != "list"):
+if bool(args.ticket) != (args.action not in ("list", "history")):
     parser.error("Supply a ticket only with approve or deny")
 with socket.socket(socket.AF_UNIX) as client:
     client.settimeout(6)

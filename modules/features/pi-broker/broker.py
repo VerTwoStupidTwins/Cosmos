@@ -1,4 +1,4 @@
-"""One socket-activated decision per connection. Only named hermes-remote checks cross SSH."""
+"""One socket-activated decision per connection. Only named checks and approved media actions cross SSH."""
 
 import json
 import os
@@ -136,55 +136,103 @@ def unique(pairs):
     return obj
 
 
-def decide(db, uid, agent, request, now, approver=None, hosts=("nabu",)):
+ACTIONS = ("start", "stop", "restart")
+MEDIA = ("jellyfin.service", "sonarr.service", "seerr.service")
+
+
+def audit(db, ticket, event, now, before=None, after=None):
+    db.execute("INSERT INTO events SELECT ?, substr(ticket,1,8), host, operation, unit, ?, ?, ? "
+               "FROM grants WHERE ticket=? AND unit!=''", (now, event, before, after, ticket))
+
+
+def history(db):
+    rows = db.execute("SELECT * FROM events ORDER BY rowid DESC LIMIT 30")
+    return {"events": [dict(zip((c[0] for c in rows.description), row)) for row in rows]}
+
+
+def decide(db, uid, agent, request, now, approver=None, hosts=("nabu",), pid=0):
     if type(request) is not dict:
         return DENIED
     host = request.get("host")
     action = request.get("action")
     ticket = request.get("ticket")
-    if ticket is not None and (not isinstance(ticket, str) or not re.fullmatch("[0-9a-f]{32}", ticket)):
+    if "ticket" in request and (not isinstance(ticket, str) or not re.fullmatch("[0-9a-f]{32}", ticket)):
         return DENIED
     # Lock before checking state. Commit consumption before spawning SSH, even if it later fails.
     with db:
         db.execute("BEGIN IMMEDIATE")
-        db.execute("CREATE TABLE IF NOT EXISTS requests (ticket TEXT PRIMARY KEY, uid INTEGER, "
-                   "host TEXT, operation TEXT, expires INTEGER, state TEXT)")
-        db.execute("DELETE FROM requests WHERE expires <= ?", (now,))
+        if now is None:
+            now = int(time.time())
+        db.execute("CREATE TABLE IF NOT EXISTS grants (ticket TEXT PRIMARY KEY, uid INTEGER, "
+                   "host TEXT, operation TEXT, expires INTEGER, state TEXT, unit TEXT, binding TEXT, pid INTEGER)")
+        # Production attaches a persistent ledger. Grants remain in /run and die on reboot.
+        schema = "ledger" if any(r[1] == "ledger" for r in db.execute("PRAGMA database_list")) else "main"
+        db.execute(f"CREATE TABLE IF NOT EXISTS {schema}.events (time INTEGER, ref TEXT, host TEXT, "
+                   "action TEXT, unit TEXT, event TEXT, before TEXT, after TEXT)")
+        for ref, state in db.execute("SELECT ticket,state FROM grants WHERE expires<=? AND unit!='' "
+                                     "AND state IN ('pending','approved','executing')", (now,)):
+            audit(db, ref, "unknown" if state == "executing" else "expired", now)
+        db.execute("DELETE FROM grants WHERE expires <= ?", (now,))
+        if uid == 0 and request == {"action": "history"}:
+            return history(db)
         if uid == 0 or uid == approver:
             if request == {"action": "list"}:
-                rows = db.execute("SELECT ticket, host, operation, expires-? FROM requests WHERE state='pending'", (now,))
-                return {"pending": [dict(ticket=t, host=h, check=c, seconds=s) for t, h, c, s in rows]}
+                rows = db.execute("SELECT ticket, host, operation, expires-?, unit FROM grants WHERE state='pending'", (now,))
+                return {"pending": [dict(ticket=t, host=h, check=c, seconds=s, unit=u) for t, h, c, s, u in rows]}
             if action not in ("approve", "deny") or set(request) != {"action", "ticket"}:
                 return DENIED
             state = "approved" if action == "approve" else "denied"
-            changed = db.execute("UPDATE requests SET state=? WHERE ticket=? AND state='pending'", (state, ticket))
+            if action == "approve" and uid != approver and db.execute(
+                    "SELECT 1 FROM grants WHERE ticket=? AND unit!=''", (ticket,)).fetchone():
+                return DENIED
+            changed = db.execute("UPDATE grants SET state=? WHERE ticket=? AND state='pending'", (state, ticket))
+            if changed.rowcount:
+                audit(db, ticket, ("telegram_" if uid == approver else "local_") + state, now)
             return {"status": state} if changed.rowcount else {"status": "not_pending"}
-        if uid != agent or not isinstance(host, str) or host not in hosts or action not in CHECKS:
+        if uid != agent or not isinstance(host, str) or host not in hosts or action not in (*CHECKS, *ACTIONS):
             return DENIED
         if action in ("status", "logs"):
             unit = request.get("unit")
             if set(request) != {"host", "action", "unit"} or not isinstance(unit, str) or not SERVICE.fullmatch(unit):
                 return DENIED
             return {"status": "dispatch", "check": action}
-        if set(request) == {"host", "action"}:
-            if action != "overview":
-                return {"status": "dispatch", "check": action}
-            if db.execute("SELECT count(*) FROM requests").fetchone()[0] >= 32:
+        keys = {"host", "action"}
+        if action in ACTIONS:
+            keys.update(("unit", "binding"))
+            if (host != "nisaba" or request.get("unit") not in MEDIA or pid <= 0
+                    or not isinstance(request.get("binding"), str)
+                    or not re.fullmatch("[0-9a-f]{64}", request["binding"])):
+                return DENIED
+        elif action != "overview":
+            return {"status": "dispatch", "check": action} if set(request) == keys else DENIED
+        unit = request.get("unit", "")
+        identity = (uid, host, action, unit, request.get("binding", ""), pid if unit else 0)
+        if set(request) == keys:
+            if unit and db.execute("SELECT 1 FROM grants WHERE unit=? AND state IN "
+                                   "('pending','approved','executing')", (unit,)).fetchone():
+                return {"status": "busy"}
+            if db.execute("SELECT count(*) FROM grants").fetchone()[0] >= 32:
                 return {"status": "busy"}
             ticket = secrets.token_hex(16)
-            db.execute("INSERT INTO requests VALUES (?,?,?,?,?,'pending')", (ticket, uid, host, action, now + TTL))
+            db.execute("INSERT INTO grants(ticket,expires,state,uid,host,operation,unit,binding,pid) "
+                       "VALUES (?,?,'pending',?,?,?,?,?,?)", (ticket, now + TTL, *identity))
+            audit(db, ticket, "requested", now)
             return {"status": "pending", "ticket": ticket, "seconds": TTL}
-        if set(request) != {"host", "action", "ticket"} or action != "overview" or not ticket:
+        if set(request) != keys | {"ticket"}:
             return DENIED
-        row = db.execute("SELECT state, expires FROM requests WHERE ticket=? AND uid=? AND host=? AND operation=?",
-                         (ticket, uid, host, action)).fetchone()
+        row = db.execute("SELECT state, expires FROM grants WHERE ticket=? AND uid=? AND host=? "
+                         "AND operation=? AND unit=? AND binding=? AND pid=?", (ticket, *identity)).fetchone()
         if not row:
             return DENIED
         if row[0] == "pending":
             return {"status": "pending", "ticket": ticket, "seconds": row[1] - now}
         if row[0] != "approved":
             return DENIED
-        db.execute("UPDATE requests SET state='used' WHERE ticket=?", (ticket,))
+        if unit:
+            db.execute("UPDATE grants SET state='executing', expires=? WHERE ticket=?", (now + 100, ticket))
+            audit(db, ticket, "dispatch", now)
+            return {"status": "dispatch", "check": action}
+        db.execute("UPDATE grants SET state='used' WHERE ticket=?", (ticket,))
         return {"status": "dispatch", "check": action}
 
 
@@ -295,43 +343,68 @@ def summarize(check, reply, host="nabu"):
 def dispatch(check, host, address, key, unit=None):
     if check not in REMOTE_CHECKS:
         raise ValueError("unsupported check")
-    argv = ["ssh", "-4", "-F", "/dev/null", "-T", "-oBatchMode=yes", "-oConnectTimeout=6",
-            "-oIdentitiesOnly=yes", "-oStrictHostKeyChecking=yes", "-oUserKnownHostsFile=/dev/null",
-            "-oGlobalKnownHostsFile=/etc/ssh/ssh_known_hosts", f"-oHostKeyAlias={host}.netbird.cloud",
-            "-i", key, "hermes-diag@" + address]
     payload = {"op": "check", "name": {"health": "overview", "status": "show"}.get(check, check)}
     if check in ("status", "logs"):
         payload["unit"] = unit
         if check == "logs":
             payload["lines"] = 50
+    result = summarize(check, transport(host, address, key, payload, 18), host)
+    if unit:
+        result["unit"] = unit
+    return result
+
+
+def transport(host, address, key, payload, timeout):
+    argv = ["ssh", "-4", "-F", "/dev/null", "-T", "-oBatchMode=yes", "-oConnectTimeout=6",
+            "-oIdentitiesOnly=yes", "-oStrictHostKeyChecking=yes", "-oUserKnownHostsFile=/dev/null",
+            "-oGlobalKnownHostsFile=/etc/ssh/ssh_known_hosts", f"-oHostKeyAlias={host}.netbird.cloud",
+            "-i", key, "hermes-diag@" + address]
     with tempfile.TemporaryFile() as out:
         subprocess.run(argv, input=json.dumps(payload).encode(),
-                       stdout=out, stderr=subprocess.DEVNULL, timeout=18, check=True)
+                       stdout=out, stderr=subprocess.DEVNULL, timeout=timeout, check=True)
         if out.tell() > 131072:
             raise ValueError("oversize")
         out.seek(0)
-        result = summarize(check, json.load(out, object_pairs_hook=unique), host)
-        if unit:
-            result["unit"] = unit
-        return result
+        return json.load(out, object_pairs_hook=unique)
+
+
+def manage(db, request, address, key):
+    action, host, unit, ticket = (request[k] for k in ("action", "host", "unit", "ticket"))
+    result = dict(status="unknown", host=host, action=action, unit=unit, ref=ticket[:8])
+    try:
+        reply = transport(host, address, key, dict(op="service", action=action, unit=unit), 70)
+        if reply["ok"] is not True or reply["exit"] != 0 or reply["truncated"]:
+            raise ValueError("incomplete response")
+        data = json.loads(reply["output"], object_pairs_hook=unique)
+        if not all(re.fullmatch("[a-z-]{1,40}/[a-z-]{1,40}", data[k]) for k in ("before", "after")):
+            raise ValueError("invalid state")
+        expected = "inactive/dead" if action == "stop" else "active/running"
+        ok = data["action_succeeded"] is True and data["verified"] is True and data["after"] == expected
+        result.update(status="ok" if ok else "unverified", before=data["before"], after=data["after"])
+    except Exception:
+        pass  # An interrupted SSH connection may have delivered the command. Never repeat it.
+    with db:
+        db.execute("UPDATE grants SET state='used' WHERE ticket=?", (ticket,))
+        audit(db, ticket, result["status"], int(time.time()), result.get("before"), result.get("after"))
+    return result
 
 
 def serve(conn, db, targets, key):
     host = "-"
     conn.settimeout(4)
-    _, uid, _ = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+    pid, uid, _ = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
     operation = "unknown"
     try:
         line = conn.makefile("rb").readline(1025)
         if len(line) > 1024 or not line.endswith(b"\n"):
             raise ValueError("invalid frame")
         request = json.loads(line, object_pairs_hook=unique)
-        if isinstance(request, dict) and request.get("action") in (*CHECKS, "list", "approve", "deny"):
+        if isinstance(request, dict) and request.get("action") in (*CHECKS, *ACTIONS, "history", "list", "approve", "deny"):
             operation = request["action"]
             if isinstance(request.get("host"), str) and request["host"] in targets:
                 host = request["host"]
-        result = decide(db, uid, pwd.getpwnam("pi-roam").pw_uid, request, int(time.time()),
-                        pwd.getpwnam("hermes-telegram").pw_uid, targets)
+        result = decide(db, uid, pwd.getpwnam("pi-roam").pw_uid, request, None,
+                        pwd.getpwnam("hermes-telegram").pw_uid, targets, pid)
         if result.get("status") == "pending" and "ticket" not in request:
             try:
                 with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as wake:
@@ -341,7 +414,9 @@ def serve(conn, db, targets, key):
                 pass  # The bridge also reconciles on startup and once a minute.
         if result.get("status") == "dispatch":
             target = targets[host]
-            if operation == "inventory":
+            if operation in ACTIONS:
+                result = manage(db, request, target["address"], key)
+            elif operation == "inventory":
                 result = {"status": "ok", "host": host, "check": operation, "source": "flake_inventory"}
             else:
                 result = dispatch(operation, host, target["address"], key, request.get("unit"))
@@ -359,4 +434,6 @@ def serve(conn, db, targets, key):
 
 if __name__ == "__main__":
     with socket.socket(fileno=0) as connection, open(sys.argv[1]) as inventory:
-        serve(connection, sqlite3.connect(DATABASE, timeout=2), json.load(inventory), sys.argv[2])
+        db = sqlite3.connect(DATABASE, timeout=2)
+        db.execute("ATTACH DATABASE ? AS ledger", ("/var/lib/hermes-approvals/events.db",))
+        serve(connection, db, json.load(inventory), sys.argv[2])

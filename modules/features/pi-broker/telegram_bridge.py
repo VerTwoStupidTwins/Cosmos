@@ -50,7 +50,7 @@ def save(cards):
 
 def sync(cards, chat, api):
     pending = {item["ticket"]: item for item in broker("list")["pending"]
-               if item["check"] == "overview"}
+               if item["check"] in ("overview", "start", "stop", "restart")}
     for ticket, card in list(cards.items()):
         if ticket in pending and card["chat"] == chat:
             continue
@@ -67,6 +67,9 @@ def sync(cards, chat, api):
             continue
         nonce = secrets.token_hex(16)
         label = "Hermes · " + item["host"] + " · " + ticket[:8] + "\nRead failed services, load, memory and disk usage once."
+        if item["check"] != "overview":
+            label = (f"Hermes · {item['host']} · {ticket[:8]}\n{item['check'].upper()} {item['unit']} once. "
+                     "This changes service state and may interrupt users.")
         buttons = [{"text": action.title(), "callback_data": action + ":" + nonce}
                    for action in ("approve", "deny")]
         sent = api("sendMessage", chat_id=chat, text=label + f"\n{item['seconds']} seconds left when sent.",

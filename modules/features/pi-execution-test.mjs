@@ -90,7 +90,7 @@ console.log("Hermes tool decisions and redacted results passed for direct and ne
 import {createServer} from "node:net";
 import {mkdtemp, rmdir} from "node:fs/promises";
 import {tmpdir} from "node:os";
-import {diagnosticTool, requestCheck} from "./pi-hermes/diagnostics.ts";
+import {diagnosticTool, serviceTool, requestCheck} from "./pi-hermes/diagnostics.ts";
 const directory = await mkdtemp(tmpdir() + "/diag-");
 const path = directory + "/check.sock";
 const calls = [];
@@ -121,6 +121,16 @@ try {
   const tool = diagnosticTool(path, 5);
   const ticket = "a".repeat(32);
   const pending = {status:"pending", ticket, seconds:300};
+  const service = serviceTool(path, new Map([[1,"fixture"]]), 5);
+  const args = {host:"nisaba", action:"restart", unit:"sonarr.service"};
+  const serviceApi = {conversationId:1, taskId:3, callId:"fixture", output:()=>{}};
+  assert((await service.execute(args, {...serviceApi, conversationId:2}, {})).isError);
+  replies.push(pending, {status:"unverified"});
+  assert((await service.execute(args, serviceApi, {})).isError);
+  const poll = calls.pop();
+  assert.match(poll.binding, /^[a-f0-9]{64}$/);
+  assert.deepEqual(poll, {...args, binding:poll.binding, ticket});
+  assert.deepEqual(calls.pop(), {...args, binding:poll.binding});
   const start = {host:"nabu", action:"overview"};
   const resume = {...start, ticket};
   const models = createModels();

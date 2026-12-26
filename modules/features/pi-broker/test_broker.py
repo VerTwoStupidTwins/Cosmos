@@ -249,3 +249,40 @@ class Decisions(unittest.TestCase):
                     b50 + " path=PRIVATE", b580 + " video_max_percent=0", b580.replace("e20b", "ffff")]:
             with self.assertRaises(ValueError):
                 broker.xe_card(bad)
+
+
+class ServiceControl(unittest.TestCase):
+    def test_bound_action(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("ATTACH DATABASE ':memory:' AS ledger")
+
+        def call(req, uid=AGENT, pid=7, now=100):
+            return broker.decide(db, uid, AGENT, req, now, 20, ("nisaba", "nabu"), pid)
+
+        request = dict(host="nisaba", unit="sonarr.service", action="restart", binding="a"*64)
+        for change in [dict(host="nabu"), dict(unit="sshd.service"), dict(action="enable"),
+                       dict(binding=""), dict(command="extra")]:
+            self.assertEqual(call(request | change), broker.DENIED)
+        ticket = call(request)["ticket"]
+        resume = dict(request, ticket=ticket)
+        self.assertEqual(call(dict(request, action="stop"))["status"], "busy")
+        approve = dict(action="approve", ticket=ticket)
+        self.assertEqual(call(approve, 0), broker.DENIED)
+        self.assertEqual(call(approve, 20)["status"], "approved")
+        self.assertEqual(call(resume, pid=8), broker.DENIED)
+        for change in [dict(binding="b"*64), dict(unit="seerr.service"), dict(action="stop")]:
+            self.assertEqual(call(resume | change), broker.DENIED)
+        self.assertEqual(call(resume)["status"], "dispatch")
+        self.assertEqual(call(resume), broker.DENIED)
+        with patch.object(broker, "transport", side_effect=TimeoutError) as ssh:
+            self.assertEqual(broker.manage(db, resume, "address", "key")["status"], "unknown")
+            ssh.assert_called_once_with("nisaba", "address", "key",
+                                        dict(op="service", action="restart", unit="sonarr.service"), 70)
+        self.assertEqual(call(resume), broker.DENIED)
+        self.assertEqual(call(dict(action="history")), broker.DENIED)
+        events = call(dict(action="history"), 0)["events"]
+        self.assertNotIn(ticket, str(events))
+        self.assertEqual([e["event"] for e in events], ["unknown", "dispatch", "telegram_approved", "requested"])
+        expired = call(request)["ticket"]
+        self.assertEqual(call(dict(action="approve", ticket=expired), 20, now=400)["status"], "not_pending")

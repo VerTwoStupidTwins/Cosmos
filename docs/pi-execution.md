@@ -39,7 +39,7 @@ separate. Missing result events after a restart do not prove the operation faile
 | Code mode, terminals, port forwards | Check nested calls independently. Terminal operations and forwards are outside the context allowlist. | Test a disposable terminal and remote device before granting access. |
 | Agent tools, places, plugin configuration, MCP, subagents | Deny unmatched names in restricted modes, including configuration calls inside an allowed namespace. | Compare installed tools with the place's switches and remove unused definitions. |
 | Memory | Keep the existing automatic worker path and optional session adapter. | Evaluate a separate service credential before admitting other users. |
-| Hosts and remote executor | Allow named read-only checks through the diagnostics broker. | Verify denial and single consumption on Lugh. |
+| Hosts and remote executor | Allow named checks and Telegram-approved media service actions. | Verify denial and single consumption on Lugh. |
 | Observe and incidents | Keep monitoring separate. | Bound and redact reads before enabling any incident writes. |
 | NetBird and Telegram | Preserve the owner approval path outside Pi. | Verify requester identity and replay handling before connecting notification tools. |
 | Notes and figures | Retain indexers. Keep edits and artifact publishing separate. | Require a vault scope or workspace and test traversal denial. |
@@ -153,13 +153,48 @@ A disconnect after dispatch may still run the read-only check. Check the outcome
 requesting another ticket. SSH stops waiting after 18 seconds.
 
 The identity boundary is the Pi service account. Any process running as that user,
-including a shell tool, can use the same socket in audit mode. An approval is not bound
+including a shell tool, can use the same socket in audit mode. An overview approval is not bound
 to an individual chat or Pocket ID. Keep the workspace owner-only. The existing SSH key
 belongs to the broker account and is more powerful than this interface. Protect it even
-if the plugin is removed. No command, file read, unit change, root operation, model approval
-or remote administration endpoint is exposed by this tool. Future mutations require
-verified requester and session binding, normalized arguments, persistent audit records and
-an independent authorization review.
+if the plugin is removed.
+
+## Media service controls
+
+Rebuild Nisaba first for the executor, then Lugh for the broker, Telegram bridge and
+Pi worker. Start a fresh owner conversation in audit mode. The direct main conversation
+tool `cosmos_service` requires all three arguments.
+
+| Host | Unit | Actions | Readiness after start or restart |
+| --- | --- | --- | --- |
+| nisaba | jellyfin.service | start, stop, restart | HTTP 200 on loopback port 8096 /health |
+| nisaba | sonarr.service | start, stop, restart | HTTP 200 on loopback port 8989 /ping |
+| nisaba | seerr.service | start, stop, restart | HTTP 200 on loopback port 5055 /api/v1/status |
+
+The broker and remote executor independently restrict host, unit and verb. The executor
+checks the loaded unit's canonical ID, runs one synchronous systemctl action and samples
+state afterward. Start and restart require active/running and the readiness probe.
+Stop requires inactive/dead. These checks establish state at that moment only.
+
+First ask to start an already running service and **deny** the Telegram card. Verify the
+chat resumes with a denial and `sudo hermes-approval history` on Lugh shows no dispatch
+for that reference. For an approved test, check the service is still running, ask to
+start it, match the host, unit, verb and reference, then approve. Starting a stopped
+service will bring it online. A restart can interrupt playback or other work.
+
+Only the Telegram bridge can grant service actions. Local root can deny them.
+The five-minute ticket also binds the kernel peer PID and a worker-supplied digest of
+the human Pi author, session, conversation and tool call. This correlates polls within
+one worker. The broker cannot independently authenticate a Pocket ID user from a
+digest supplied by the Pi account. Keep the workspace owner-only and reject unexpected
+cards. Approval requires an active poll to dispatch. A disconnect after dispatch does
+not cancel a systemd job. SSH waits up to 70 seconds. Check status after an unknown
+or unverified result before considering a new request.
+
+The private SQLite ledger in `/var/lib/hermes-approvals/events.db` survives reboot.
+History displays the last 30 events with Unix time, short reference, host, action,
+unit and any confirmed state observations. A dispatch without a result means the
+outcome is unknown. Raw tickets, conversation content and SSH output stay out of the
+ledger. Invalid requests rejected before ticket creation have no ledger entry.
 
 ## Verification
 

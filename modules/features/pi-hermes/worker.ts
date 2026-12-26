@@ -1,4 +1,4 @@
-import { diagnostics } from "./diagnostics.ts";
+import { diagnostics, serviceTool } from "./diagnostics.ts";
 import { executionPolicy } from "./execution.ts";
 import { Memory } from "./memory.ts";
 import { author, personalize, summary } from "./awareness.ts";
@@ -11,14 +11,18 @@ export default defineFacet((host) => {
   contribute(host, hermes.id("workspace"), (self) => {
     const starts = new Map<number, number>();
     const policy = executionPolicy(process.env.HERMES_TOOL_MODE);
-    const memory = new Memory(self.registry(WorkerRuntime).value.session);
+    const session = self.registry(WorkerRuntime).value.session;
+    const callers = new Map<number, string>();
+    const memory = new Memory(session);
     self.contribute(HarnessPlugins, [
       defineExtension({
         name: hermes.id("assistant"),
-        tools: process.env.HERMES_TOOL_MODE === "audit" ? [diagnostics] : [],
+        tools: process.env.HERMES_TOOL_MODE === "audit" ? [diagnostics, serviceTool("/run/hermes-diagnostics.sock", callers)] : [],
         sections: [section("execution", () => policy.guidance), section("cosmos", () =>
           "You are Hermes, the personal assistant for the Cosmos homelab. You run in Pi Roam on Lugh with inference on Nabu. " +
           "Be concise, explain tradeoffs, and distinguish measured results from proposals. " +
+          "Only use cosmos_service for explicit service changes. Approval alone proves nothing about the outcome. " +
+          "Report the verified result or uncertainty. Never repeat a change or bypass the broker with other tools. " +
           "For host questions use cosmos_host_check when available. declared_hardware is flake inventory, never a live observation. " +
           "Use inventory for hardware identity. Report missing values as unknown. An unavailable check does not establish host downtime. " +
           "For current process activity use workloads. Read CPU as 100% per logical core and RSS as resident memory, never VRAM. " +
@@ -44,6 +48,7 @@ export default defineFacet((host) => {
         )],
         hooks: [policy.guard, hook(GenerationTask, {
           beforeProviderRequest: async ({model, payload}, api, context) => {
+            callers.delete(api.conversationId);
             // Roam assigns provider IDs to configured things. Match the deployed endpoint and model instead.
             if (model.id !== "main" || model.api !== "openai-completions" ||
                 !process.env.HERMES_MODEL_URL || model.baseUrl !== process.env.HERMES_MODEL_URL) return;
@@ -51,6 +56,7 @@ export default defineFacet((host) => {
               const recent = await api.entries({}, 32, undefined, context);
               const person = author(recent.items, api.conversationId);
               if (!person) return;
+              callers.set(api.conversationId, JSON.stringify([person, session, api.conversationId]));
               const text = summary(person);
               const base = text ? personalize(payload, person, text) : undefined;
               return await memory.prepare(recent.items, api.conversationId, base?.payload ?? payload) ?? base;
@@ -75,6 +81,7 @@ export default defineFacet((host) => {
           },
           onRunEnd: async (end, api, context) => {
             starts.delete(api.conversationId);
+            callers.delete(api.conversationId);
             const answer = end.kind === "answered" && end.reason === "answer" && !end.cut
               ? await api.entry(end.answer, context) : undefined;
             await memory.finish(api.conversationId, end.first ?? 0, answer);

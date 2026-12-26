@@ -13,6 +13,7 @@
 
 mod files;
 mod redact;
+mod service;
 mod workloads;
 
 use std::ffi::CString;
@@ -40,6 +41,10 @@ const ROOT_TIME: Duration = Duration::from_secs(300);
 #[derive(Deserialize, Serialize, Debug)]
 #[serde(tag = "op", rename_all = "kebab-case")]
 enum Request {
+    Service {
+        action: String,
+        unit: String,
+    },
     /// A named check (see `check_steps`).
     Check {
         name: String,
@@ -51,13 +56,22 @@ enum Request {
         container: Option<String>,
     },
     /// A file under /etc or /var/lib, or a folder's listing.
-    Read { path: String },
+    Read {
+        path: String,
+    },
     /// A shell command the decision model or the owner approved, as `hermes-run`.
-    Run { command: String },
+    Run {
+        command: String,
+    },
     /// The decision model's short list: restart (or rerun) or reset a unit that has failed.
-    Fix { action: String, unit: String },
+    Fix {
+        action: String,
+        unit: String,
+    },
     /// A shell command as root, approved by the owner.
-    Root { command: String },
+    Root {
+        command: String,
+    },
 }
 
 #[derive(Serialize, Default)]
@@ -650,6 +664,7 @@ fn handle(request: Request) -> Result<Response> {
             let r = execute(&shell(command), As::Root, ROOT_TIME)?;
             Ok(finish(r.text, r.exit, r.cut))
         }
+        Request::Service { action, unit } => service::manage(&action, &unit),
         Request::Fix { action, unit } => fix(action, unit),
     }
 }
