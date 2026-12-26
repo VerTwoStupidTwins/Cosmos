@@ -30,6 +30,7 @@ in
     };
 
     imports = [
+      nixos.pi-xe
       nixos.systemd-boot
       nixos.server
       nixos.watchdog

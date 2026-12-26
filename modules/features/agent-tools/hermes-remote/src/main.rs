@@ -364,6 +364,7 @@ fn check_steps(request: &Request) -> Result<Vec<Step>> {
             step(As::Run, &["ss", "-tuln"]),
         ],
         "gpu" => vec![
+            optional(step(As::Run, &["cosmos-xe"])),
             optional(step(As::Run, &["nvidia-smi"])),
             optional(step(
                 As::Run,

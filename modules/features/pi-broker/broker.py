@@ -22,6 +22,38 @@ SERVICE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_:@.-]{0,190}\.service")
 DENIED = {"status": "denied"}
 
 
+XE_MODELS = {"e212": "Intel Arc Pro B50", "e20b": "Intel Arc B580"}
+XE_ENGINES = {name + "_max_percent" for name in ("render", "copy", "video", "video_enhance", "compute")}
+
+
+def xe_card(line):
+    prefix, device, *fields = line.split()
+    if prefix != "xe" or device not in XE_MODELS:
+        raise ValueError("unexpected Xe device")
+    limits = {"interval_ms": 8000, "engines_opened": 64, "engines_sampled": 64,
+              "total_mib": 65536, "used_mib": 65536, "power_w": 1000,
+              "package_c": 200, "vram_c": 200, **dict.fromkeys(XE_ENGINES, 100)}
+    data = {}
+    for field in fields:
+        key, _, raw = field.partition("=")
+        if key not in limits or key in data or not re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,2})?", raw):
+            raise ValueError("invalid Xe field")
+        value = float(raw) if "." in raw else int(raw)
+        if value > limits[key]:
+            raise ValueError("invalid Xe measurement")
+        data[key] = value
+    if not 0 <= data["engines_sampled"] <= data["engines_opened"] or data["interval_ms"] < 1000:
+        raise ValueError("invalid Xe interval")
+    if bool(XE_ENGINES.intersection(data)) != bool(data["engines_sampled"]):
+        raise ValueError("invalid Xe counters")
+    if "used_mib" in data or "total_mib" in data:
+        if not 0 < data["total_mib"] or data["used_mib"] > data["total_mib"]:
+            raise ValueError("invalid Xe memory")
+    if len(data) == 3:
+        raise ValueError("no Xe measurements")
+    return {"model": XE_MODELS[device], **data}
+
+
 def metrics(check, lines):
     if check == "status":
         # systemctl show also contains environment variables and command lines.
@@ -72,6 +104,8 @@ def metrics(check, lines):
             if line.startswith("$ "):
                 tool = line.split()[1]
                 index = None
+            elif tool == "cosmos-xe" and line.startswith("xe "):
+                cards[f"intel-xe-{len(cards)}"] = xe_card(line)
             elif tool == "nvidia-smi":
                 if match := re.match(r"\|\s+(\d{1,3})\s+.*\|\s+[0-9A-Fa-f]+:", line):
                     index = int(match[1])

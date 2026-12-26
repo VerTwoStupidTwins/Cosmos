@@ -14,6 +14,7 @@ in
 
   hosts.nisaba = nisaba: {
     imports = [
+      nixos.pi-xe
       nixos.systemd-boot
       nixos.server
       nixos.watchdog

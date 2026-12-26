@@ -29,7 +29,7 @@ export function diagnosticTool(path: string, interval = 2500) {
     description: "Read-only diagnostics. Default host nabu. inventory returns declared hardware without contacting the host. Use health for automatic load, memory, disk and failure count. " +
       "failed lists failed units. status and logs require unit (example sshd.service). logs gives keyword counts only. " +
       "workloads samples visible CPU and RSS for one second and includes FFmpeg workers and known service labels. " +
-      "gpu and sensors show available readings only. Detailed overview waits up to five minutes " +
+      "gpu reports available engine activity, VRAM, power and temperatures. sensors reads hardware temperatures. Detailed overview waits up to five minutes " +
       "for owner approval via Telegram or on Lugh and continues automatically. Never retry a denial or expiry.",
     parameters: obj({check: oneOf("inventory", "workloads", "failed", "overview", "health", "status", "logs", "gpu", "sensors"),
       host: opt(oneOf("brigid", "kuebiko", "lugh", "macuil", "nabu", "nisaba", "odin", "tenjin")),

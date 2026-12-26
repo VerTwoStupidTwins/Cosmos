@@ -72,7 +72,7 @@ installed commands and permissions. The broker accepts these `check` values.
 | status | Service state, result and restart count where available | Automatic |
 | logs | Keyword matches in a sample of up to 50 journal entries | Automatic |
 | sensors | Temperature count and maximum in Celsius | Automatic |
-| gpu | Recognized NVIDIA and AMD readings or Intel discovery | Automatic |
+| gpu | NVIDIA and AMD readings, Intel Arc B50/B580 telemetry or Intel discovery | Automatic |
 | overview | Health with individual filesystem percentages and failed unit names | Telegram or local |
 
 Supply a single `unit` such as `sshd.service` only for status and logs. Journal categories can
@@ -92,6 +92,22 @@ below the sample resolution. RSS is measured in KiB and can include shared pages
 It cannot identify GPU memory. An FFmpeg worker in `media-av1.service` or
 `jellyfin.service` identifies the owning service, but a process name alone cannot
 confirm the codec, stream, encoder or use of a particular GPU.
+
+On Lugh and Nisaba the GPU check also asks the local `hermes-xe.socket` for a single
+sample. The socket accepts the restricted diagnostic account. Its short-lived service
+reads no input and holds `CAP_PERFMON` for Xe performance counters. Pi and the SSH
+executor do not receive that capability. The render node allowed by the service is
+`/dev/dri/renderD128` on both hosts. Recheck it after changing cards.
+
+The sampler queries usable and allocated device memory in MiB, package and VRAM
+temperatures in Celsius, and average card watts from the change in the energy counter.
+Over about one second it compares active ticks with total ticks on each readable engine.
+Each `*_max_percent` is the busiest measured engine in that class. Do not add these
+percentages or treat them as device-wide activity. Video engine activity alone cannot
+identify a process, codec or encode direction. Missing classes have unknown activity.
+If `engines_sampled` is zero, check `engines_opened` and the service journal. Running
+the sampler manually without performance counter access can still return memory,
+power and temperature. After rebuilding both hosts, verify `check=gpu` on each.
 
 `declared_hardware` comes from the flake's host description. The inventory request returns
 `source=flake_inventory` locally without SSH. A successful remote check returns

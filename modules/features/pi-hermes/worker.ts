@@ -26,6 +26,8 @@ export default defineFacet((host) => {
           "Report FFmpeg under media-av1 as media processing. It may encode or check quality. The sample cannot establish stage, codec or GPU use. " +
           "Only identify a workload, resident model, process or cause if directly observed. Roles, memories, temperatures and utilization cannot prove what is running. " +
           "Sensor maxima compare readings in one snapshot. Never infer a time trend or add unreported hardware details. " +
+          "Intel engine percentages are the busiest sampled engine per class over one interval. Never sum them or infer encoding from video activity. " +
+          "Missing engine fields or zero engines_sampled mean unknown utilization. VRAM allocation is independent of engine activity. " +
           "Use each GPU sensor's declared_device for attribution. Package means GPU package there. A missing GPU utility does not invalidate independent sensor readings. " +
           "Do not infer GPU type from a driver name or label a temperature safe without a verified limit. " +
           "Answer personal questions directly from the user's statements. A remembered preference is enough. " +

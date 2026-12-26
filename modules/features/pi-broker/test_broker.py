@@ -235,3 +235,17 @@ class Decisions(unittest.TestCase):
             row, dict(row, pid=43, name="radiance-extra")])))
         self.assertEqual([p["process"] for p in result["selected_processes"]], ["radiance", "other"])
         self.assertNotIn("PRIVATE", str(result))
+
+    def test_intel_cards(self):
+        b50 = "xe e212 interval_ms=1000 engines_opened=6 engines_sampled=5 video_max_percent=82.10 compute_max_percent=0.00 total_mib=16303 used_mib=3796 power_w=21.12 package_c=56.0 vram_c=56.0"
+        b580 = "xe e20b interval_ms=1000 engines_opened=0 engines_sampled=0 total_mib=12216 used_mib=42 power_w=3.51 package_c=51.0 vram_c=54.0"
+        cards = broker.metrics("gpu", ["$ cosmos-xe", b50, b580])["reported_gpus"]
+        self.assertEqual(cards["intel-xe-0"]["model"], "Intel Arc Pro B50")
+        self.assertEqual(cards["intel-xe-0"]["video_max_percent"], 82.1)
+        self.assertEqual(cards["intel-xe-0"]["compute_max_percent"], 0)
+        self.assertEqual(cards["intel-xe-1"]["model"], "Intel Arc B580")
+        self.assertFalse(broker.XE_ENGINES.intersection(cards["intel-xe-1"]))
+        for bad in [b50.replace("82.10", "110"), b50.replace("3796", "20000"),
+                    b50 + " path=PRIVATE", b580 + " video_max_percent=0", b580.replace("e20b", "ffff")]:
+            with self.assertRaises(ValueError):
+                broker.xe_card(bad)
