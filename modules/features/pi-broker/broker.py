@@ -16,7 +16,7 @@ import time
 SOCKET = "/run/hermes-diagnostics.sock"
 DATABASE = "/run/hermes-approvals/requests.db"
 TTL = 300
-REMOTE_CHECKS = ("failed", "overview", "health", "status", "logs", "gpu", "sensors")
+REMOTE_CHECKS = ("failed", "overview", "health", "status", "logs", "gpu", "sensors", "workloads")
 CHECKS = (*REMOTE_CHECKS, "inventory")
 SERVICE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_:@.-]{0,190}\.service")
 DENIED = {"status": "denied"}
@@ -154,12 +154,57 @@ def decide(db, uid, agent, request, now, approver=None, hosts=("nabu",)):
         return {"status": "dispatch", "check": action}
 
 
+# comm is mutable, and even a service name can include private instance data.
+PROCESS_LABELS = frozenset("""
+ffmpeg ffprobe jellyfin sabnzbd sabnzbdplus sonarr radarr prowlarr seerr media-av1
+llama-server llama-swap whisper-server whisper-cli python python3 node postgres
+prometheus grafana alloy nix-daemon rustc cargo cc1 cc1plus clang systemd
+chromium firefox code plasmashell kwin_wayland pipewire steam obs nvidia-smi
+""".split())
+SYSTEM_UNITS = {name + ".service" for name in """
+jellyfin sabnzbd sonarr radarr prowlarr seerr media-av1 media-metrics
+subtitle-whisper subtitles llama-swap llama-metrics podman-radiance pi-roam
+postgresql grafana prometheus alloy nix-daemon forgejo caddy sshd netbird
+""".split()}
+
+
+def workloads(raw):
+    data = json.loads(raw, object_pairs_hook=unique)
+
+    def number(n, low, high):
+        if type(n) is not int or not low <= n <= high:
+            raise ValueError("invalid process measurement")
+        return n
+
+    compared = number(data["compared"], 1, 2**32)
+    rows = data["processes"]
+    if not isinstance(rows, list) or not 1 <= len(rows) <= min(20, compared):
+        raise ValueError("invalid process count")
+    visible = []
+    for row in rows:
+        name = row["name"].lower()
+        unit = row.get("service")
+        visible.append({
+            "pid": number(row["pid"], 1, 2**32),
+            "process": name if name in PROCESS_LABELS else "other",
+            "service": unit if unit in SYSTEM_UNITS else None,
+            "cpu_percent": number(row["cpu_percent"], 0, 10**7),
+            "rss_kib": number(row["rss_kib"], 1, 2**53),
+        })
+    return {"interval_ms": number(data["interval_ms"], 1000, 18000),
+            "compared": compared, "cpu_percent_per_core": 100, "selected_processes": visible}
+
+
 def summarize(check, reply, host="nabu"):
+    if check == "workloads" and str(reply.get("error", "")).startswith('no check named "workloads"'):
+        return {"status": "unavailable", "host": host, "check": check, "reason": "executor_update_required"}
     if reply.get("ok") is not True or reply.get("exit") != 0 or reply.get("truncated"):
         raise ValueError("incomplete check")
     # Unit descriptions, mount paths and diagnostic errors can contain private text.
     lines = reply["output"].splitlines()
     result = {"status": "ok", "host": host, "check": check}
+    if check == "workloads":
+        return {**result, **workloads(reply["output"])}
     if check in ("gpu", "sensors") and reply["output"].strip() == "none of this check's tools is installed on this host":
         return {**result, "status": "unavailable", "reason": "missing_host_tool"}
     if check in ("status", "logs", "gpu", "sensors"):

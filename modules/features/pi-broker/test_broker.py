@@ -205,3 +205,26 @@ class Decisions(unittest.TestCase):
             self.assertEqual(cards["xe-pci-0300"]["declared_device"], "fixture discrete GPU")
             self.assertEqual(cards["xe-pci-0300"]["package_c"], 62)
             self.assertEqual(cards["xe-pci-0400"], {"package_c": 30, "declared_device": "unknown"})
+
+    def test_workload_visibility(self):
+        self.assertEqual(self.decide(dict(CHECK, action="workloads"))["status"], "dispatch")
+        for key in ["unit", "command", "pid", "lines", "ticket"]:
+            self.assertEqual(self.decide(dict(CHECK, action="workloads", **{key:"extra"})), broker.DENIED)
+        row = dict(pid=42, name="ffmpeg", cpu_percent=153, service="media-av1.service", rss_kib=1024,
+                   args="/PRIVATE", user="PRIVATE")
+        sample = dict(interval_ms=1010, compared=50, processes=[
+            row, dict(row, pid=43, name="PRIVATE", service="app@PRIVATE.service")])
+        result = broker.summarize("workloads", dict(FAILED, output=json.dumps(sample)))
+        self.assertNotIn("PRIVATE", str(result))
+        visible, hidden = result["selected_processes"]
+        self.assertEqual(visible["service"], "media-av1.service")
+        self.assertEqual(visible["cpu_percent"], 153)
+        self.assertIsNone(hidden["service"])
+        self.assertEqual(hidden["process"], "other")
+        for bad in [dict(sample, processes=[]), dict(sample, interval_ms=0),
+                    dict(sample, processes=[dict(row, cpu_percent="PRIVATE")]),
+                    dict(sample, processes=[row]*21)]:
+            with self.assertRaises(ValueError):
+                broker.workloads(json.dumps(bad))
+        old = broker.summarize("workloads", {"ok":False,"error":'no check named "workloads"; the checks are old'})
+        self.assertEqual(old["reason"], "executor_update_required")

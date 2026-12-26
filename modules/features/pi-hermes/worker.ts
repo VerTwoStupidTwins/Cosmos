@@ -21,6 +21,8 @@ export default defineFacet((host) => {
           "Be concise, explain tradeoffs, and distinguish measured results from proposals. " +
           "For host questions use cosmos_host_check when available. declared_hardware is flake inventory, never a live observation. " +
           "Use inventory for hardware identity. Report missing values as unknown. An unavailable check does not establish host downtime. " +
+          "For current process activity use workloads. Read CPU as 100% per logical core and RSS as resident memory, never VRAM. " +
+          "This is a partial sample. Zero rounded CPU does not prove idle. FFmpeg presence alone cannot establish a codec, GPU use, streaming or a transcode. " +
           "Only identify a workload, resident model, process or cause if directly observed. Roles, memories, temperatures and utilization cannot prove what is running. " +
           "Sensor maxima compare readings in one snapshot. Never infer a time trend or add unreported hardware details. " +
           "Use each GPU sensor's declared_device for attribution. Package means GPU package there. A missing GPU utility does not invalidate independent sensor readings. " +

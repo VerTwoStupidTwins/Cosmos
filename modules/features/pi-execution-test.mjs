@@ -113,6 +113,10 @@ try {
   const declared = await diagnosticTool(path).execute({host:"nisaba", check:"inventory"}, {}, {});
   assert.equal(JSON.parse(declared.output[0].text).source, "flake_inventory");
   assert.deepEqual(calls.pop(), {host:"nisaba", action:"inventory"});
+  replies.push({status:"ok", interval_ms:1001, selected_processes:[{process:"ffmpeg"}]});
+  const sample = await diagnosticTool(path).execute({host:"nisaba", check:"workloads"}, {}, {});
+  assert.equal(JSON.parse(sample.output[0].text).selected_processes[0].process, "ffmpeg");
+  assert.deepEqual(calls.pop(), {host:"nisaba", action:"workloads"});
 
   const tool = diagnosticTool(path, 5);
   const ticket = "a".repeat(32);

@@ -13,6 +13,7 @@
 
 mod files;
 mod redact;
+mod workloads;
 
 use std::ffi::CString;
 use std::io::{Read, Write};
@@ -72,6 +73,13 @@ struct Response {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--workloads") {
+        match workloads::sample() {
+            Ok(report) => println!("{report}"),
+            Err(_) => std::process::exit(1),
+        }
+        return;
+    }
     let root = std::env::args().nth(1).as_deref() == Some("--root");
     if let Err(e) = if root { serve() } else { relay() } {
         eprintln!("hermes-remote: {e:#}");
@@ -177,7 +185,7 @@ fn need<'a>(what: &str, value: &'a Option<String>, pattern: &Regex) -> Result<&'
 }
 
 const CHECKS: &str = "overview, failed, status, show, cat, logs, errors, kernel, boots, timers, services, disk, \
-                      mounts, memory, processes, network, gpu, sensors, system, containers, container-logs, drives, \
+                      mounts, memory, processes, workloads, network, gpu, sensors, system, containers, container-logs, drives, \
                       smart, bcachefs";
 
 /// The named checks: each a fixed command, with only validated names filled in, never a shell.
@@ -334,6 +342,7 @@ fn check_steps(request: &Request) -> Result<Vec<Step>> {
                 20,
             ),
         ],
+        "workloads" => vec![step(As::Run, &["hermes-remote", "--workloads"])],
         "processes" => vec![
             step(As::Run, &["uptime"]),
             head(
@@ -471,8 +480,13 @@ struct Ran {
 
 /// Runs one command without a shell (unless argv is bash -c), in a session of its own so a timeout kills all of it.
 fn execute(argv: &[String], who: As, timeout: Duration) -> Result<Ran> {
-    let program = find_program(&argv[0])
-        .with_context(|| format!("{} isn't installed on this host", argv[0]))?;
+    // Re-enter only the fixed sampler after the child drops privileges.
+    let program = if argv == ["hermes-remote", "--workloads"] && who == As::Run {
+        std::env::current_exe()?
+    } else {
+        find_program(&argv[0])
+            .with_context(|| format!("{} isn't installed on this host", argv[0]))?
+    };
     let mut command = Command::new(program);
     command
         .args(&argv[1..])
@@ -695,6 +709,14 @@ mod tests {
             mount: None,
             container: None,
         })
+    }
+
+    #[test]
+    fn workload_sampler_is_a_fixed_unprivileged_step() {
+        let steps = check("workloads", None).unwrap();
+        assert_eq!(steps.len(), 1);
+        assert!(steps[0].who == As::Run);
+        assert_eq!(steps[0].argv, ["hermes-remote", "--workloads"]);
     }
 
     #[test]

@@ -67,6 +67,7 @@ installed commands and permissions. The broker accepts these `check` values.
 | --- | --- | --- |
 | inventory | Hardware description from Lugh's deployed flake, available even when the target is offline | Automatic |
 | health | Load averages, memory, highest filesystem usage and failed unit count | Automatic |
+| workloads | Sampled CPU, resident memory and recognized process and service names | Automatic |
 | failed | Failed unit count and up to 16 names | Automatic |
 | status | Service state, result and restart count where available | Automatic |
 | logs | Keyword matches in a sample of up to 50 journal entries | Automatic |
@@ -76,8 +77,21 @@ installed commands and permissions. The broker accepts these `check` values.
 
 Supply a single `unit` such as `sshd.service` only for status and logs. Journal categories can
 overlap and are independent of severity. Zero matches do not establish that a service is healthy.
-GPU results may cover only some devices. Raw logs, environment values and process lists
+GPU results may cover only some devices. Raw logs, environment values and full process lists
 stay out of the tool result.
+
+Rebuild Lugh and each target where you want `workloads`. Older executors can still run
+their existing checks. The sampler runs as `hermes-run` and compares visible processes
+one second apart by PID, start time and name. It selects up to eight busy processes,
+six by resident memory and six FFmpeg workers, with duplicates removed. Short-lived jobs
+can be missed. A null service or `other` process means no recognized label was available.
+Arguments, usernames, file paths and arbitrary labels are excluded from chat.
+
+CPU is rounded to whole percentages with 100% per logical core. Zero can mean activity
+below the sample resolution. RSS is measured in KiB and can include shared pages.
+It cannot identify GPU memory. An FFmpeg worker in `media-av1.service` or
+`jellyfin.service` identifies the owning service, but a process name alone cannot
+confirm the codec, stream, encoder or use of a particular GPU.
 
 `declared_hardware` comes from the flake's host description. The inventory request returns
 `source=flake_inventory` locally without SSH. A successful remote check returns
