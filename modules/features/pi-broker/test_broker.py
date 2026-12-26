@@ -187,5 +187,21 @@ class Decisions(unittest.TestCase):
         self.assertEqual(broker.summarize("gpu", missing)["reason"], "missing_host_tool")
         result = broker.metrics("sensors", ["xe-pci-0100", "Adapter: PCI adapter", "pkg: +41.0°C",
                                             "vram: +58.0°C", "", "other", "pkg: +65.0°C"])
-        self.assertEqual(result["intel_xe_max_celsius"], {"pkg": 41, "vram": 58})
+        self.assertEqual(result["gpu_temperatures"], {"xe-pci-0100": {"package_c": 41, "vram_c": 58}})
         self.assertEqual(result["max_celsius"], 65)
+
+    def test_device_attribution(self):
+        targets = {"nisaba": {"address": "192.0.2.1", "description": "fixture",
+                              "sensorDevices": {"xe-pci-0300": "fixture discrete GPU"}}}
+        lines = ["xe-pci-0300", "pkg: +62°C", "vram: +60°C", "", "xe-pci-0400", "pkg: +30°C"]
+        sample = broker.summarize("sensors", dict(FAILED, output="\n".join(lines)), "nisaba")
+        client, server = socket.socketpair()
+        with client, server, patch("broker.decide", return_value={"status": "dispatch"}), \
+                patch("broker.pwd.getpwnam", return_value=SimpleNamespace(pw_uid=AGENT)), \
+                patch("broker.dispatch", return_value=sample):
+            client.sendall(b'{"action":"sensors","host":"nisaba"}\n')
+            broker.serve(server, self.db, targets, "/fixture-key")
+            cards = json.loads(client.recv(8192))["gpu_temperatures"]
+            self.assertEqual(cards["xe-pci-0300"]["declared_device"], "fixture discrete GPU")
+            self.assertEqual(cards["xe-pci-0300"]["package_c"], 62)
+            self.assertEqual(cards["xe-pci-0400"], {"package_c": 30, "declared_device": "unknown"})

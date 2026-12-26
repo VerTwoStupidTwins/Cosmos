@@ -49,20 +49,21 @@ def metrics(check, lines):
                                        for key, pattern in patterns.items()}}
     if check == "sensors":
         readings = []
-        intel = {}
-        xe = False
+        devices = {}
+        sensor = None
         for line in lines:
             if not line.strip() or re.fullmatch(r"\S+", line):
-                xe = line.startswith("xe-pci-")
+                sensor = line if re.fullmatch(r"xe-pci-[0-9a-fA-F]{4}", line) else None
             match = re.match(r"^([^:]+):\s*([+-]?\d{1,3}(?:\.\d+)?)\s*°?C\b", line)
             if match:
                 readings.append(float(match[2]))
                 label = match[1].strip().lower()
-                if xe and label in ("pkg", "vram"):
-                    intel[label] = max(intel.get(label, readings[-1]), readings[-1])
+                if sensor and label in ("pkg", "vram"):
+                    device = devices.setdefault(sensor, {})
+                    device["package_c" if label == "pkg" else "vram_c"] = readings[-1]
         if readings:
             return {"scope": "single_snapshot", "sensor_count": len(readings), "max_celsius": max(readings),
-                    **({"intel_xe_max_celsius": intel} if intel else {})}
+                    **({"gpu_temperatures": devices} if devices else {})}
     if check == "gpu":
         cards = {}
         tool = None
@@ -267,6 +268,8 @@ def serve(conn, db, targets, key):
                 result = dispatch(operation, host, target["address"], key, request.get("unit"))
                 if result["status"] == "ok":
                     result["source"] = "live_check"
+                    for sensor, values in result.get("gpu_temperatures", {}).items():
+                        values["declared_device"] = target["sensorDevices"].get(sensor, "unknown")
             result["declared_hardware"] = target["description"]
     except Exception:
         result = {"status": "unavailable"}

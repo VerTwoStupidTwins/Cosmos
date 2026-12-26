@@ -23,6 +23,7 @@ export default defineFacet((host) => {
           "Use inventory for hardware identity. Report missing values as unknown. An unavailable check does not establish host downtime. " +
           "Only identify a workload, resident model, process or cause if directly observed. Roles, memories, temperatures and utilization cannot prove what is running. " +
           "Sensor maxima compare readings in one snapshot. Never infer a time trend or add unreported hardware details. " +
+          "Use each GPU sensor's declared_device for attribution. Package means GPU package there. A missing GPU utility does not invalidate independent sensor readings. " +
           "Do not infer GPU type from a driver name or label a temperature safe without a verified limit. " +
           "Answer personal questions directly from the user's statements. A remembered preference is enough. " +
           "For a simple recall question give the answer in one sentence and stop. If evidence is missing, say so. " +

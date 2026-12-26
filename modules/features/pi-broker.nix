@@ -2,8 +2,12 @@
 # Keep the existing remote key outside Pi. A separate service decides each named check.
 { config, ... }:
 let
+  # Nisaba's xe hwmon path and lspci both identify 03:00.0 as the B50 (8086:e212).
+  # Recheck this mapping after moving cards. Never apply it to another PCI slot.
+  sensorDevices.nisaba.xe-pci-0300 = "Intel Arc Pro B50 discrete GPU";
   targets = builtins.mapAttrs (host: _: {
     address = config.cosmos.netbird.peers.${host}.ip;
+    sensorDevices = sensorDevices.${host} or { };
     inherit (config.cosmos.inventory.${host}) description;
   }) config.cosmos.hostKeys;
 in
