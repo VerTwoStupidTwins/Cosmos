@@ -286,3 +286,28 @@ class ServiceControl(unittest.TestCase):
         self.assertEqual([e["event"] for e in events], ["unknown", "dispatch", "telegram_approved", "requested"])
         expired = call(request)["ticket"]
         self.assertEqual(call(dict(action="approve", ticket=expired), 20, now=400)["status"], "not_pending")
+
+    def test_service_reply(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        request = dict(host="nisaba", unit="sonarr.service", action="start", binding="b"*64)
+        # The Rust executor skips serialization of a false truncated flag.
+        output = dict(before="active/running", after="active/running", action_succeeded=True, verified=True)
+        for flags, expected in [({}, "ok"), ({"truncated": False}, "ok"), ({"truncated": True}, "unknown")]:
+            with self.subTest(flags=flags):
+                def call(req, uid):
+                    return broker.decide(db, uid, AGENT, req, 100, 20, ("nisaba",), 7)
+
+                ticket = call(request, AGENT)["ticket"]
+                call(dict(action="approve", ticket=ticket), 20)
+                resume = dict(request, ticket=ticket)
+                self.assertEqual(call(resume, AGENT)["status"], "dispatch")
+                reply = dict(ok=True, exit=0, output=json.dumps(output), **flags)
+                with patch.object(broker, "transport", return_value=reply) as ssh:
+                    result = broker.manage(db, resume, "address", "key")
+                    ssh.assert_called_once()
+                self.assertEqual(result["status"], expected)
+                event = call(dict(action="history"), 0)["events"][0]
+                self.assertEqual(event["event"], expected)
+                if expected == "ok":
+                    self.assertEqual(event["after"], "active/running")

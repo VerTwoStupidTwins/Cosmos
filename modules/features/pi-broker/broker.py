@@ -373,7 +373,7 @@ def manage(db, request, address, key):
     result = dict(status="unknown", host=host, action=action, unit=unit, ref=ticket[:8])
     try:
         reply = transport(host, address, key, dict(op="service", action=action, unit=unit), 70)
-        if reply["ok"] is not True or reply["exit"] != 0 or reply["truncated"]:
+        if reply["ok"] is not True or reply["exit"] != 0 or reply.get("truncated", False) is not False:
             raise ValueError("incomplete response")
         data = json.loads(reply["output"], object_pairs_hook=unique)
         if not all(re.fullmatch("[a-z-]{1,40}/[a-z-]{1,40}", data[k]) for k in ("before", "after")):
