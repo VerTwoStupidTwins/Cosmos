@@ -119,19 +119,23 @@ try {
   assert.equal(JSON.parse(sample.output[0].text).selected_processes[0].process, "ffmpeg");
   assert.deepEqual(calls.pop(), {host:"nisaba", action:"workloads"});
 
-  const draw = imageTool(path);
+  const draw = imageTool("http://fixture/v1", async (url, options) => {
+    assert.equal(url, "http://fixture/v1/images/generations");
+    calls.push(JSON.parse(options.body));
+    return replies.shift();
+  });
   const input = {prompt:"blue lake"};
   const png = Buffer.alloc(200000);
   png.writeBigUInt64BE(0x89504e470d0a1a0an);
   png.writeUInt32BE(1024, 16);
   png.writeUInt32BE(1024, 20);
   const image = png.toString("base64");
-  replies.push({status:"ok", image});
+  replies.push(Response.json({data:[{b64_json:image}]}));
   const made = await draw.execute(input, {output:()=>{}}, {});
   assert.deepEqual(made.output, [{type:"image", mimeType:"image/png", data:image}]);
-  assert.deepEqual(calls.pop(), {host:"nabu", action:"image", ...input, format:"square"});
-  for (const reply of [{status:"busy"}, {status:"offline"}, {status:"ok", image:"invalid"}]) {
-    replies.push(reply);
+  assert.deepEqual(calls.pop(), {model:"klein", ...input, size:"1024x1024", response_format:"b64_json"});
+  for (const reply of [429, 503, 200]) {
+    replies.push(Response.json({data:[{b64_json:"invalid"}]}, {status:reply}));
     assert((await draw.execute(input, {output:()=>{}}, {})).isError);
     assert.equal(calls.splice(0).length, 1);
   }

@@ -119,8 +119,7 @@ in
           StandardError = "journal";
           SyslogIdentifier = "hermes-broker";
           UMask = "0077";
-          # Klein may need three minutes to finish a single image.
-          RuntimeMaxSec = 210;
+          RuntimeMaxSec = 85;
           StateDirectory = "hermes-approvals";
           StateDirectoryMode = "0700";
           LimitFSIZE = "64M";

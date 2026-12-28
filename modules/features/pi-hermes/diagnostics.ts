@@ -7,14 +7,13 @@ import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
 export function requestCheck(path: string, request: object, signal?: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
     const socket = createConnection(signal ? {path, signal} : {path});
-    const image = "action" in request && request.action === "image";
-    const timer = setTimeout(() => socket.destroy(new Error("timeout")), image ? 215000 : "binding" in request ? 80000 : 24000);
+    const timer = setTimeout(() => socket.destroy(new Error("timeout")), "binding" in request ? 80000 : 24000);
     let data = "";
     socket.setEncoding("utf8");
     socket.once("connect", () => socket.write(JSON.stringify(request) + "\n"));
     socket.on("data", chunk => {
       data += chunk;
-      if (data.length > (image ? 6 * 1024 * 1024 : 8192)) socket.destroy(new Error("oversize"));
+      if (data.length > 8192) socket.destroy(new Error("oversize"));
     });
     socket.once("error", reject);
     socket.once("close", () => {

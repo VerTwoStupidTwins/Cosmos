@@ -30,17 +30,32 @@ Config: [`system.nix`](system.nix) · disks: [`disko.nix`](disko.nix)
 
 ## Image generation
 
-Run `systemctl --user start klein` as the user who built the rootless Podman image.
-The API listens on localhost only. From a workstation, forward it with
-`ssh -N -L 7860:127.0.0.1:7860 nabu`. In another terminal with curl and jq, try
+The llama-swap model `klein` runs in `card-p100`. This group swaps its own members
+independently of the CPU models and Radiance peer. Both P100s load on the first
+request and unload after ten idle minutes. Assign other models that need these cards
+to `card = "p100"` and disable their startup preload.
+
+For the first migration, finish any generation and stop the previous manual container
+on Nabu with `podman stop klein` (or `systemctl --user stop klein` for the old unit).
+Rebuild Nabu, then Lugh. Check `systemctl --user is-active klein-lease.socket` on Nabu
+as the rootless image owner. If the existing login has not picked up the new socket,
+run `systemctl --user daemon-reload` and `systemctl --user start klein-lease.socket`.
+Lingering keeps this user manager available after logout. The socket starts the
+container when the adapter connects and releases it when llama-swap unloads the model.
+Leave port 7860 free for that container.
+
+From Nabu, use the OpenAI images endpoint. The first call includes model loading.
 
 ```sh
-curl -fsS http://127.0.0.1:7860/sdapi/v1/txt2img -H 'Content-Type: application/json' \
-  -d '{"prompt":"watercolor of a fox in autumn","width":1024,"height":1024,"steps":4,"cfg_scale":1,"sampler_name":"euler"}' \
-  | jq -er '.images[0]' | base64 -d > fox.png
+curl -fsS http://127.0.0.1:8080/v1/images/generations -H 'Content-Type: application/json' \
+  -d '{"model":"klein","prompt":"watercolor of a fox in autumn","size":"1024x1024","response_format":"b64_json"}' \
+  | jq -er '.data[0].b64_json' | base64 -d > fox.png
 ```
 
-Stop with `systemctl --user stop klein` before other GPU tests. The unit uses the existing local image and
+Check `/running` on port 8080 for model residency. For other GPU tests, stop
+`klein-lease.socket` and `klein.service` with `systemctl --user stop` after
+generation finishes, then start just the socket when the cards are free again.
+The unit uses the existing local image and
 read-only weights in `~/p100-test/models`, excluded from restic. It downloads nothing at startup.
 The [launcher](klein/serve.sh) records the exact filenames and local image ID. To restore the setup:
 
@@ -50,4 +65,4 @@ The [launcher](klein/serve.sh) records the exact filenames and local image ID. T
   [VAE](https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/tree/5b3abca5c0dc1ecd4eaf3340868d09063fc1c965/split_files/vae)
   and [gated Q4_K_M encoder](https://huggingface.co/ponpoke/flux2-klein-9b-uncensored-text-encoder).
   For the original encoder, set `Environment=KLEIN_ENCODER=Qwen3-8B-Q4_K_S.gguf` under `[Service]` in
-  `systemctl --user edit klein` and restart the unit.
+  `systemctl --user edit klein` before the next load.

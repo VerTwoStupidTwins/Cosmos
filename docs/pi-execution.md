@@ -52,22 +52,20 @@ its own state and network access to loopback and Nabu. Worker audit events are b
 
 ## Local image generation
 
-Rebuild Nabu and then Lugh. Use the [Klein startup instructions](../modules/hosts/nabu/README.md#image-generation)
-on Nabu if the server is stopped. Leave an existing container serving port 7860 alone.
+Follow [Nabu's Klein migration steps](../modules/hosts/nabu/README.md#image-generation)
+and rebuild Lugh. Pi sends model `klein` to the same llama-swap base URL as chat.
 In a fresh private Hermes chat, ask “Generate a landscape watercolor of a blue observatory at dusk.”
 Expand the `cosmos_image` tool result to see the PNG. This direct tool is available to the main
 conversation in audit mode. It does not register a second chat provider.
 
 Each call sends a visual prompt of up to 4096 UTF-8 bytes and a format. The default square is
 1024×1024, landscape is 1152×768 and portrait is 768×1152. Klein uses four Euler steps and
-CFG 1. The broker accepts one image request at a time without a Telegram prompt. A busy or
-offline response ends the call. Cancelling a chat can leave a submitted generation running.
+CFG 1. The adapter runs one generation at a time without a Telegram prompt. A busy response
+ends the call. Cancelling a chat can leave a submitted generation running.
 
-Lugh uses the existing broker key and pinned SSH route to a dedicated forced command on Nabu.
-The account can submit one text-to-image request to loopback and cannot use the diagnostics
-socket. No new mesh rule is needed. The broker logs status only. Treat the conversation and
-Klein's own logs as private. Pi stores image results with the chat and can include them in
-later model context. No separate gallery is created.
+Clients with access to Nabu's inference endpoint can also request images. No additional
+mesh port, SSH account or key is needed. Treat the chat and inference logs as private.
+Pi stores image results with the chat and can include them in later model context.
 
 ## Host diagnostics
 

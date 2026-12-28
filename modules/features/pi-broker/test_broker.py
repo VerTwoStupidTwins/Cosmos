@@ -311,29 +311,3 @@ class ServiceControl(unittest.TestCase):
                 self.assertEqual(event["event"], expected)
                 if expected == "ok":
                     self.assertEqual(event["after"], "active/running")
-
-
-class ImageGeneration(unittest.TestCase):
-    def test_fixed_target_and_payload(self):
-        request = dict(action="image", host="nabu", format="square", prompt="blue lake")
-        self.assertTrue(broker.image_request(request))
-        for change in [dict(host="lugh"), dict(format="large"), dict(prompt=" "),
-                       dict(prompt="🌊"*1025), dict(url="extra"), dict(steps=100)]:
-            self.assertFalse(broker.image_request(request | change))
-
-        def ssh(argv, **options):
-            self.assertEqual(argv[-1], "hermes-image@192.0.2.1")
-            self.assertEqual(json.loads(options["input"]), dict(prompt="blue lake", format="square"))
-            self.assertNotIn("blue lake", str(argv))
-            options["stdout"].write(json.dumps(dict(status="ok", image="a"*200000, extra="private")).encode())
-
-        with tempfile.TemporaryDirectory() as directory, patch("broker.subprocess.run", side_effect=ssh) as run:
-            lock = directory + "/lock"
-            args = (request, "192.0.2.1", "key", lock)
-            with open(lock, "a") as gate:
-                broker.fcntl.flock(gate, broker.fcntl.LOCK_EX)
-                self.assertEqual(broker.image(*args), {"status": "busy"})
-            result = broker.image(*args)
-            self.assertEqual(set(result), {"status", "image"})
-            self.assertEqual(len(result["image"]), 200000)
-            run.assert_called_once()

@@ -18,7 +18,7 @@ export default defineFacet((host) => {
     self.contribute(HarnessPlugins, [
       defineExtension({
         name: hermes.id("assistant"),
-        tools: process.env.HERMES_TOOL_MODE === "audit" ? [diagnostics, imageTool("/run/hermes-diagnostics.sock"), serviceTool("/run/hermes-diagnostics.sock", callers)] : [],
+        tools: process.env.HERMES_TOOL_MODE === "audit" ? [diagnostics, imageTool(process.env.HERMES_MODEL_URL), serviceTool("/run/hermes-diagnostics.sock", callers)] : [],
         sections: [section("execution", () => policy.guidance), section("cosmos", () =>
           "You are Hermes, the personal assistant for the Cosmos homelab. You run in Pi Roam on Lugh with inference on Nabu. " +
           "Be concise, explain tradeoffs, and distinguish measured results from proposals. " +

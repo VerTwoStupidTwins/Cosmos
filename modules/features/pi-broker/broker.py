@@ -1,6 +1,5 @@
-"""One socket-activated decision per connection. Named checks, approved media actions and local image generation."""
+"""One socket-activated decision per connection. Only named checks and approved media actions cross SSH."""
 
-import fcntl
 import json
 import os
 import pwd
@@ -355,40 +354,15 @@ def dispatch(check, host, address, key, unit=None):
     return result
 
 
-def image_request(request):
-    return (set(request) == {"action", "host", "prompt", "format"}
-            and request["action"] == "image" and request["host"] == "nabu"
-            and request["format"] in ("square", "landscape", "portrait")
-            and isinstance(request["prompt"], str) and request["prompt"].strip() != ""
-            and len(request["prompt"].encode()) <= 4096)
-
-
-def image(request, address, key, lock="/run/hermes-approvals/klein.lock"):
-    # Reject concurrent requests across workers instead of queuing GPU work past the chat timeout.
-    with open(lock, "a") as gate:
-        try:
-            fcntl.flock(gate, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return {"status": "busy"}
-        payload = {k: request[k] for k in ("format", "prompt")}
-        reply = transport("nabu", address, key, payload, 195, images=True)
-        if reply.get("status") == "offline":
-            return {"status": "offline"}
-        if reply.get("status") == "ok" and isinstance(reply.get("image"), str):
-            return {"status": "ok", "image": reply["image"]}
-        return {"status": "unavailable"}
-
-
-def transport(host, address, key, payload, timeout, *, images=False):
-    account = "hermes-image" if images else "hermes-diag"
+def transport(host, address, key, payload, timeout):
     argv = ["ssh", "-4", "-F", "/dev/null", "-T", "-oBatchMode=yes", "-oConnectTimeout=6",
             "-oIdentitiesOnly=yes", "-oStrictHostKeyChecking=yes", "-oUserKnownHostsFile=/dev/null",
             "-oGlobalKnownHostsFile=/etc/ssh/ssh_known_hosts", f"-oHostKeyAlias={host}.netbird.cloud",
-            "-i", key, account + "@" + address]
-    with (os.fdopen(os.memfd_create("klein"), "w+b") if images else tempfile.TemporaryFile()) as out:
+            "-i", key, "hermes-diag@" + address]
+    with tempfile.TemporaryFile() as out:
         subprocess.run(argv, input=json.dumps(payload).encode(),
                        stdout=out, stderr=subprocess.DEVNULL, timeout=timeout, check=True)
-        if out.tell() > (6 * 1024 * 1024 if images else 131072):
+        if out.tell() > 131072:
             raise ValueError("oversize")
         out.seek(0)
         return json.load(out, object_pairs_hook=unique)
@@ -421,21 +395,16 @@ def serve(conn, db, targets, key):
     pid, uid, _ = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
     operation = "unknown"
     try:
-        line = conn.makefile("rb").readline(32769)
-        if len(line) > 32768 or not line.endswith(b"\n"):
+        line = conn.makefile("rb").readline(1025)
+        if len(line) > 1024 or not line.endswith(b"\n"):
             raise ValueError("invalid frame")
         request = json.loads(line, object_pairs_hook=unique)
-        if isinstance(request, dict) and request.get("action") in (*CHECKS, *ACTIONS, "image", "history", "list", "approve", "deny"):
+        if isinstance(request, dict) and request.get("action") in (*CHECKS, *ACTIONS, "history", "list", "approve", "deny"):
             operation = request["action"]
             if isinstance(request.get("host"), str) and request["host"] in targets:
                 host = request["host"]
-        agent = pwd.getpwnam("pi-roam").pw_uid
-        if operation == "image":
-            result = image(request, targets["nabu"]["address"], key) if uid == agent and image_request(request) else DENIED
-        elif len(line) > 1024:
-            result = DENIED
-        else:
-            result = decide(db, uid, agent, request, None, pwd.getpwnam("hermes-telegram").pw_uid, targets, pid)
+        result = decide(db, uid, pwd.getpwnam("pi-roam").pw_uid, request, None,
+                        pwd.getpwnam("hermes-telegram").pw_uid, targets, pid)
         if result.get("status") == "pending" and "ticket" not in request:
             try:
                 with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as wake:

@@ -1,40 +1,75 @@
 # modules/hosts/nabu/klein.nix
-# The measured image is in rootless Podman storage. Start it on demand so other tests can use both cards.
-{ config, lib, ... }:
-let
-  lugh = config.cosmos.netbird.peers.lugh.ip;
-  key = lib.removeSuffix "\n" (builtins.readFile ../../base/hermes-hosts.pub);
-in
+# llama-swap manages residency, but only the rootless Podman owner has the pinned image and weights.
 {
   hosts.nabu =
-    { pkgs, ... }:
+    { pkgs, config, ... }:
+    let
+      owner = config.users.users.twins.name;
+      socket = "/run/klein/lease";
+    in
     {
-      # Keep the API local. This SSH account has no access to the privileged diagnostics socket.
-      users.groups.hermes-image = { };
-      users.users.hermes-image = {
-        isSystemUser = true;
-        group = "hermes-image";
-        shell = pkgs.bashInteractive;
-        openssh.authorizedKeys.keys = [
-          ''restrict,from="${lugh}",command="${pkgs.python3}/bin/python3 -I ${./klein/generate.py}" ${key}''
-        ];
-      };
-
       virtualisation.podman.enable = true;
       backup.exclude = [ "/home/*/p100-test/models" ];
 
+      llm.models.klein = {
+        card = "p100";
+        preload = false;
+        command = "${pkgs.python3.interpreter} -I ${./klein/generate.py} \${PORT} ${socket}";
+      };
+      # Keep both cards warm for follow-up prompts, then release them together.
+      services.llama-swap.settings.models.klein.ttl = 600;
+
+      # A connection pins the user service for exactly the lifetime of the adapter.
+      # The parent directory gates access without exposing the user's systemd bus.
+      users.users.twins.linger = true;
+      users.groups.klein-clients = { };
+      systemd.services.llama-swap.serviceConfig.SupplementaryGroups = [ "klein-clients" ];
+      systemd.tmpfiles.rules = [ "d /run/klein 0710 ${owner} klein-clients -" ];
+      systemd.user.sockets.klein-lease = {
+        description = "Hold Klein while llama-swap has the P100 group loaded";
+        unitConfig.ConditionUser = owner;
+        wantedBy = [ "sockets.target" ];
+        listenStreams = [ socket ];
+        socketConfig = {
+          Accept = true;
+          SocketMode = "0666";
+          RemoveOnStop = true;
+        };
+      };
+      systemd.user.services."klein-lease@" = {
+        unitConfig.ConditionUser = owner;
+        bindsTo = [ "klein.service" ];
+        after = [ "klein.service" ];
+        serviceConfig = {
+          StandardInput = "socket";
+          StandardOutput = "socket";
+          ExecStart = pkgs.writeShellScript "klein-lease" ''
+            echo ready
+            exec ${pkgs.coreutils}/bin/cat >/dev/null
+          '';
+        };
+      };
       systemd.user.services.klein = {
         description = "Klein 9B image generation on both P100s";
-        serviceConfig.ExecStart =
-          pkgs.writeShellApplication {
-            name = "klein";
-            runtimeInputs = [
-              pkgs.coreutils
-              pkgs.podman
-            ];
-            text = builtins.readFile ./klein/serve.sh;
-          }
-          + "/bin/klein";
+        unitConfig = {
+          ConditionUser = owner;
+          StopWhenUnneeded = true;
+        };
+        serviceConfig = {
+          # sd.cpp can echo prompts to the journal.
+          StandardOutput = "null";
+          StandardError = "null";
+          ExecStart =
+            pkgs.writeShellApplication {
+              name = "klein";
+              runtimeInputs = [
+                pkgs.coreutils
+                pkgs.podman
+              ];
+              text = builtins.readFile ./klein/serve.sh;
+            }
+            + "/bin/klein";
+        };
       };
     };
 }
