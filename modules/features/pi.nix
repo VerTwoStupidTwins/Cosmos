@@ -34,6 +34,16 @@ let
         runHook preInstall
         mkdir -p "$out/lib" "$out/bin"
         cp -r node_modules "$out/lib/"
+        # The image grid needs the transcript's private viewer and session context.
+        # Reuse its existing references so older calls render without another copy.
+        substituteInPlace "$out/lib/node_modules/@earendil-works/pi-roam/plugins/transcript/web.tsx" \
+          --replace-fail 'import { WorkingMarkView }' 'import { Images } from "./rows/images.tsx";
+        import { WorkingMarkView }' \
+          --replace-fail 'toolCard(self, CODEMODE_TOOL,' 'toolCard(self, "cosmos_image", {
+          hasResult: call => call.status === "done" && call.images.length > 0,
+          result: ({call}) => <Images images={call.images} />,
+        });
+        toolCard(self, CODEMODE_TOOL,'
         makeWrapper ${runtime}/bin/node "$out/bin/pi-roam" \
           --prefix PATH : ${runtime}/bin \
           --add-flags "$out/lib/node_modules/@earendil-works/pi-roam/dist/pi-roam.js"

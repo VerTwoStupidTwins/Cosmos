@@ -55,7 +55,8 @@ its own state and network access to loopback and Nabu. Worker audit events are b
 Follow [Nabu's Klein migration steps](../modules/hosts/nabu/README.md#image-generation)
 and rebuild Lugh. Pi sends model `klein` to the same llama-swap base URL as chat.
 In a fresh private Hermes chat, ask “Generate a landscape watercolor of a blue observatory at dusk.”
-Expand the `cosmos_image` tool result to see the PNG. This direct tool is available to the main
+The PNG appears below the `cosmos_image` activity in chat and remains available in Steps.
+Select it to open the viewer or download it. This direct tool is available to the main
 conversation in audit mode. It does not register a second chat provider.
 
 Each call sends a visual prompt of up to 4096 UTF-8 bytes and a format. The default square is
