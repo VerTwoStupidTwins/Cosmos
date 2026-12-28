@@ -90,6 +90,7 @@ console.log("Hermes tool decisions and redacted results passed for direct and ne
 import {createServer} from "node:net";
 import {mkdtemp, rmdir} from "node:fs/promises";
 import {tmpdir} from "node:os";
+import {imageTool} from "./pi-hermes/image.ts";
 import {diagnosticTool, serviceTool, requestCheck} from "./pi-hermes/diagnostics.ts";
 const directory = await mkdtemp(tmpdir() + "/diag-");
 const path = directory + "/check.sock";
@@ -118,6 +119,22 @@ try {
   assert.equal(JSON.parse(sample.output[0].text).selected_processes[0].process, "ffmpeg");
   assert.deepEqual(calls.pop(), {host:"nisaba", action:"workloads"});
 
+  const draw = imageTool(path);
+  const input = {prompt:"blue lake"};
+  const png = Buffer.alloc(200000);
+  png.writeBigUInt64BE(0x89504e470d0a1a0an);
+  png.writeUInt32BE(1024, 16);
+  png.writeUInt32BE(1024, 20);
+  const image = png.toString("base64");
+  replies.push({status:"ok", image});
+  const made = await draw.execute(input, {output:()=>{}}, {});
+  assert.deepEqual(made.output, [{type:"image", mimeType:"image/png", data:image}]);
+  assert.deepEqual(calls.pop(), {host:"nabu", action:"image", ...input, format:"square"});
+  for (const reply of [{status:"busy"}, {status:"offline"}, {status:"ok", image:"invalid"}]) {
+    replies.push(reply);
+    assert((await draw.execute(input, {output:()=>{}}, {})).isError);
+    assert.equal(calls.splice(0).length, 1);
+  }
   const tool = diagnosticTool(path, 5);
   const ticket = "a".repeat(32);
   const pending = {status:"pending", ticket, seconds:300};

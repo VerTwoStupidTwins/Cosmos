@@ -11,11 +11,16 @@
 #   reach the helper's socket, so no command can climb back to root.
 #
 # sudo is for wheel only on every host (security.nix), hence a socket rather than sudo rules.
-{ agentTools, config, ... }:
+{
+  agentTools,
+  config,
+  lib,
+  ...
+}:
 let
   # The hosts tool's key. Its private half is in secrets/lugh.yaml, still as pi-hosts-ssh-key: it was made for the Pi
   # agent.
-  hostsKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINqbkqCi5puEgCK6Oq8Hw2sg0UIoGCsB8Fw8IGYLcURt hermes-hosts@lugh";
+  hostsKey = lib.removeSuffix "\n" (builtins.readFile ./hermes-hosts.pub);
   # It connects over NetBird (CosmosAgentSSH: CosmosInfra to CosmosWatched, TCP 22), so it arrives from lugh's
   # NetBird address.
   lughAddress = config.cosmos.netbird.peers.lugh.ip;

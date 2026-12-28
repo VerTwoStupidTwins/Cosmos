@@ -20,7 +20,7 @@ and rebuild Lugh. This setting applies to every worker in the service. It has no
 Context mode still runs model-written code in Pi's code-mode runtime. Use chat mode if that
 is inappropriate. Both modes leave model inference, profile sharing, automatic memory hooks
 and human UI actions intact. Blocked tools can still appear in the model's catalog. Pi's
-Agent tools settings control what is advertised. The diagnostics broker adds one direct tool in audit mode.
+Agent tools settings control what is advertised. Host checks, service controls and image generation are available in audit mode.
 
 The worker emits `cosmos.tool` decisions and results to stderr. To check delivery on Lugh,
 ask Hermes to list Pi docs, then inspect `journalctl -u pi-roam -g cosmos.tool --since '10 min ago'`.
@@ -49,6 +49,25 @@ A worker hook is only active while its plugin is installed. It cannot sandbox an
 mediate arbitrary network calls or survive plugin removal. Keep privileged operations behind
 an independently enforcing broker. The service already runs as `pi-roam`, with write access to
 its own state and network access to loopback and Nabu. Worker audit events are best effort.
+
+## Local image generation
+
+Rebuild Nabu and then Lugh. Use the [Klein startup instructions](../modules/hosts/nabu/README.md#image-generation)
+on Nabu if the server is stopped. Leave an existing container serving port 7860 alone.
+In a fresh private Hermes chat, ask “Generate a landscape watercolor of a blue observatory at dusk.”
+Expand the `cosmos_image` tool result to see the PNG. This direct tool is available to the main
+conversation in audit mode. It does not register a second chat provider.
+
+Each call sends a visual prompt of up to 4096 UTF-8 bytes and a format. The default square is
+1024×1024, landscape is 1152×768 and portrait is 768×1152. Klein uses four Euler steps and
+CFG 1. The broker accepts one image request at a time without a Telegram prompt. A busy or
+offline response ends the call. Cancelling a chat can leave a submitted generation running.
+
+Lugh uses the existing broker key and pinned SSH route to a dedicated forced command on Nabu.
+The account can submit one text-to-image request to loopback and cannot use the diagnostics
+socket. No new mesh rule is needed. The broker logs status only. Treat the conversation and
+Klein's own logs as private. Pi stores image results with the chat and can include them in
+later model context. No separate gallery is created.
 
 ## Host diagnostics
 

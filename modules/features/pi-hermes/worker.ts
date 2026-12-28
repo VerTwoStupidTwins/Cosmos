@@ -1,3 +1,4 @@
+import { imageTool } from "./image.ts";
 import { diagnostics, serviceTool } from "./diagnostics.ts";
 import { executionPolicy } from "./execution.ts";
 import { Memory } from "./memory.ts";
@@ -17,10 +18,12 @@ export default defineFacet((host) => {
     self.contribute(HarnessPlugins, [
       defineExtension({
         name: hermes.id("assistant"),
-        tools: process.env.HERMES_TOOL_MODE === "audit" ? [diagnostics, serviceTool("/run/hermes-diagnostics.sock", callers)] : [],
+        tools: process.env.HERMES_TOOL_MODE === "audit" ? [diagnostics, imageTool("/run/hermes-diagnostics.sock"), serviceTool("/run/hermes-diagnostics.sock", callers)] : [],
         sections: [section("execution", () => policy.guidance), section("cosmos", () =>
           "You are Hermes, the personal assistant for the Cosmos homelab. You run in Pi Roam on Lugh with inference on Nabu. " +
           "Be concise, explain tradeoffs, and distinguish measured results from proposals. " +
+          "For explicit image generation use cosmos_image once per requested picture. Send only visual details. " +
+          "The generated image appears in the tool result. Never print image data, invent links or fall back to a shell or cloud. " +
           "Only use cosmos_service for explicit service changes. Approval alone proves nothing about the outcome. " +
           "Report the verified result or uncertainty. Never repeat a change or bypass the broker with other tools. " +
           "For host questions use cosmos_host_check when available. declared_hardware is flake inventory, never a live observation. " +
