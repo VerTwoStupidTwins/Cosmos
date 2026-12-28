@@ -64,6 +64,14 @@
           StopWhenUnneeded = true;
         };
         serviceConfig = {
+          # Killing conmon with the client left an unreachable container holding both GPUs.
+          # Stop the exact container while its monitor is alive, even when the lease ends.
+          RuntimeDirectory = "klein-podman";
+          RuntimeDirectoryMode = "0700";
+          ExecStop = "${pkgs.podman}/bin/podman stop --ignore --time 5 --cidfile %t/klein-podman/container.cid";
+          ExecStopPost = "-${pkgs.podman}/bin/podman rm --force --ignore --time 5 --cidfile %t/klein-podman/container.cid";
+          TimeoutStopSec = 30;
+          KillMode = "mixed";
           # sd.cpp can echo prompts to the journal.
           StandardOutput = "null";
           StandardError = "null";

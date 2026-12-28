@@ -10,6 +10,7 @@ driver=$(realpath -e /run/opengl-driver/lib/libcuda.so.1)
 export PATH="/run/wrappers/bin:$PATH"
 
 exec podman run --rm --log-driver=none --pull=never --name klein \
+  --cidfile "$RUNTIME_DIRECTORY/container.cid" --stop-timeout 5 \
   --publish 127.0.0.1:7860:7860 --shm-size 1g --group-add keep-groups \
   --device /dev/nvidia0 --device /dev/nvidia1 --device /dev/nvidiactl --device /dev/nvidia-uvm \
   -v "${driver%/*}:/driver:ro" -e LD_LIBRARY_PATH=/driver:/usr/local/cuda/lib64 \
