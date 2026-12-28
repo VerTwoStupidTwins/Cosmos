@@ -8,7 +8,7 @@ The LLM server, named for the Mesopotamian god of scribes and wisdom.
 
 | GPU | Memory | Backend |
 | --- | --- | --- |
-| 2× Tesla P100 | 16 GB HBM2 each | Klein 9B (4claps sd.cpp, CUDA) |
+| 2× Tesla P100 | 16 GB HBM2 each | Image models (4claps sd.cpp, CUDA) |
 | Radeon RX 7900 XT | 20 GB | Radiance (ROCm) |
 
 ## What it runs
@@ -17,7 +17,7 @@ The LLM server, named for the Mesopotamian god of scribes and wisdom.
   ([`radiance.nix`](../../llm/radiance.nix))
 - **CPU inference:** decision, embedding and reranking through llama.cpp, and English voice messages through
   Whisper Medium.en ([`llm.nix`](llm.nix)).
-- **Images:** [Klein 9B](klein.nix) runs on demand across both P100s with a quantized Qwen3 8B encoder on the second card.
+- **Images:** [Image models](klein.nix) share one on-demand llama-swap group on the P100s.
 - **Subtitles:** Qwen4 translates lines from Nisaba over the existing CosmosSubtitles policy ([`subtitles.nix`](subtitles.nix)).
 - **Speech:** Kokoro 82M with British Emma on CPU ([`speech.py`](speech.py))
 
@@ -30,19 +30,28 @@ Config: [`system.nix`](system.nix) · disks: [`disko.nix`](disko.nix)
 
 ## Image generation
 
-The llama-swap model `klein` runs in `card-p100`. This group swaps its own members
-independently of the CPU models and Radiance peer. Both P100s load on the first
-request and unload after ten idle minutes. Assign other models that need these cards
-to `card = "p100"` and disable their startup preload.
+The `card-p100` group keeps one generator resident for ten idle minutes. A different
+model request swaps just this group. Klein and Z-Image Turbo use both P100s, so the
+single-card checkpoints share the group to avoid competing for the same memory.
 
-For the first migration, finish any generation and stop the previous manual container
-on Nabu with `podman stop klein` (or `systemctl --user stop klein` for the old unit).
-Rebuild Nabu, then Lugh. Check `systemctl --user is-active klein-lease.socket` on Nabu
-as the rootless image owner. If the existing login has not picked up the new socket,
-run `systemctl --user daemon-reload` and `systemctl --user start klein-ready.path`.
-Lingering keeps this user manager available after logout. The socket starts the
-container when the adapter connects and releases it when llama-swap unloads the model.
-Leave port 7860 free for that container.
+| Request ID | Checkpoint | P100s | Steps |
+| --- | --- | --- | --- |
+| `klein` | FLUX.2 Klein 9B | Both | 4 |
+| `zimage` | Z-Image Turbo | Both | 8 |
+| `animagine` | Animagine XL 4.0 Opt | First | 28 |
+| `realistic-vision` | Realistic Vision v6 B1 with MSE VAE | First | 25 |
+| `realvis` | RealVisXL v5 | First | 30 |
+| `pony` | Realism Pony v3 VAE | First | 30 |
+| `bigasp` | BigASP v2 | First | 30 |
+| `lustify` | Lustify v2 | First | 30 |
+
+Rebuild Nabu and then Lugh. Lingering keeps the rootless image owner's manager
+available after logout. For Klein the user unit is `klein`, for others it is
+`p100-<id>`. Each has a ready path, lease socket and service. If an existing
+login missed the new units, run `systemctl --user daemon-reload` and start the
+corresponding path, for example `systemctl --user start p100-animagine-ready.path`.
+Leave loopback ports 7860 through 7867 free for these containers. The adapter
+uses a distinct port per model to avoid returning the previous generator's output.
 
 From Nabu, use the OpenAI images endpoint. The first call includes model loading.
 
@@ -52,11 +61,14 @@ curl -fsS http://127.0.0.1:8080/v1/images/generations -H 'Content-Type: applicat
   | jq -er '.data[0].b64_json' | base64 -d > fox.png
 ```
 
-Check `/running` on port 8080 for model residency. For other GPU tests, stop
-`klein-ready.path`, `klein-lease.socket` and `klein.service` with `systemctl --user stop` after
-generation finishes, then start just the path unit when the cards are free again.
-The unit uses the existing local image and
-read-only weights in `~/p100-test/models`, excluded from restic. It downloads nothing at startup.
+Check `/running` on port 8080 for residency. Wait for the active generator to
+unload before separate GPU tests. The units reuse local weights in
+`~/p100-test/models`, excluded from restic. They download nothing at startup.
+The [checkpoint manifest](klein/checkpoints.sha256) lists revisions and SHA-256
+digests for the SDXL and SD 1.5 files. Review each model's terms before use.
+Z-Image Turbo uses the existing `z_image_turbo_bf16.safetensors`,
+`qwen_3_4b.safetensors` and `ae.safetensors` files.
+
 The [launcher](klein/serve.sh) records the exact filenames and local image ID. To restore the setup:
 
 - Build the [4claps sdcpp directory](https://github.com/4claps/tesla-p100-comfyui-imagegen/tree/47b651df67e63310dd8973fd6b5d5191203a94dc/sdcpp)

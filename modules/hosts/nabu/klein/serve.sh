@@ -9,13 +9,35 @@ driver=$(realpath -e /run/opengl-driver/lib/libcuda.so.1)
 # A cold rootless start needs the setuid newuidmap and newgidmap wrappers.
 export PATH="/run/wrappers/bin:$PATH"
 
-exec podman run --rm --log-driver=none --pull=never --name klein \
+model=$1
+port=$2
+devices=(--device /dev/nvidia0)
+backend=all=cuda0
+case "$model" in
+  klein|zimage)
+    devices+=(--device /dev/nvidia1 -e "SD_TP_DEVICES=CUDA0,CUDA1")
+    backend=all=cuda0,diffusion=tp,te=cuda1
+    if [[ $model == klein ]]; then
+      weights=(--diffusion-model /m/flux-2-klein-9b-F16.gguf --llm "/m/$encoder" --vae /m/flux2-vae.safetensors)
+    else
+      devices+=(-e SD_ZIMAGE_OUT_PREC_F32=1)
+      weights=(--diffusion-model /m/z_image_turbo_bf16.safetensors --llm /m/qwen_3_4b.safetensors --vae /m/ae.safetensors --type f16)
+    fi ;;
+  animagine) weights=(-m /m/animagine-xl-4.0-opt.safetensors) ;;
+  bigasp) weights=(-m /m/cuwm1gxo-complete-20241024a.safetensors) ;;
+  realistic-vision) weights=(-m /m/Realistic_Vision_V6.0_NV_B1_fp16.safetensors --vae /m/vae-ft-mse-840000-ema-pruned.safetensors) ;;
+  realvis) weights=(-m /m/RealVisXL_V5.0_fp16.safetensors) ;;
+  pony) weights=(-m /m/realismByStableYogi_ponyV3VAE.safetensors) ;;
+  lustify) weights=(-m /m/lustifySDXLNSFWSFW_v20.safetensors) ;;
+  *) exit 2 ;;
+esac
+
+# The previous adapter can exit several seconds before Podman has freed its VRAM.
+exec flock -F -w 45 "$XDG_RUNTIME_DIR/p100-images.lock" \
+  podman run --rm --log-driver=none --pull=never --name "$model" \
   --cidfile "$RUNTIME_DIRECTORY/container.cid" --stop-timeout 5 \
-  --publish 127.0.0.1:7860:7860 --shm-size 1g --group-add keep-groups \
-  --device /dev/nvidia0 --device /dev/nvidia1 --device /dev/nvidiactl --device /dev/nvidia-uvm \
+  --publish "127.0.0.1:$port:7860" --shm-size 1g --group-add keep-groups \
+  "${devices[@]}" --device /dev/nvidiactl --device /dev/nvidia-uvm \
   -v "${driver%/*}:/driver:ro" -e LD_LIBRARY_PATH=/driver:/usr/local/cuda/lib64 \
-  -v "$models:/m:ro" -e SD_TP_DEVICES=CUDA0,CUDA1 \
-  "$image" --listen-ip 0.0.0.0 --listen-port 7860 \
-  --diffusion-model /m/flux-2-klein-9b-F16.gguf --llm "/m/$encoder" --vae /m/flux2-vae.safetensors \
-  --auto-fit off --backend all=cuda0,diffusion=tp,te=cuda1 \
-  --width 1024 --height 1024 --steps 4 --cfg-scale 1 --sampling-method euler
+  -v "$models:/m:ro" "$image" --listen-ip 0.0.0.0 --listen-port 7860 \
+  "${weights[@]}" --auto-fit off --backend "$backend"

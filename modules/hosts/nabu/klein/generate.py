@@ -1,4 +1,4 @@
-"""Serve a bounded OpenAI image endpoint while llama-swap holds the rootless Klein service."""
+"""Serve a bounded OpenAI image endpoint while llama-swap holds the rootless image service."""
 
 import base64
 import http.client
@@ -12,24 +12,38 @@ import threading
 import time
 
 SIZES = {"1024x1024": (1024, 1024), "1152x768": (1152, 768), "768x1152": (768, 1152)}
+SMALL = {"512x512": (512, 512), "768x512": (768, 512), "512x768": (512, 768)}
+SDXL = (30, 5.5, "dpm++2m", "karras")
+PRESETS = {
+    "klein": (4, 1, "euler", None),
+    "zimage": (8, 1, "euler", None),
+    "animagine": (28, 5, "euler_a", None),
+    "realistic-vision": (25, 6, "dpm++2m", "karras"),
+    "bigasp": SDXL, "realvis": SDXL, "pony": SDXL, "lustify": SDXL,
+}
 LIMIT = 6 * 1024 * 1024
 BUSY = threading.Lock()
 
 
 def parameters(request):
-    if not isinstance(request, dict) or request.get("model") != "klein":
+    if not isinstance(request, dict) or request.get("model") != MODEL:
         raise ValueError()
     prompt = request.get("prompt")
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt.encode()) > 4096:
         raise ValueError()
     if request.get("n", 1) != 1 or request.get("response_format", "b64_json") != "b64_json":
         raise ValueError()
-    width, height = SIZES[request.get("size", "1024x1024")]
-    return dict(prompt=prompt, width=width, height=height, steps=4, cfg_scale=1, sampler_name="euler")
+    sizes = SMALL if MODEL == "realistic-vision" else SIZES
+    width, height = sizes[request.get("size", next(iter(sizes)))]
+    steps, cfg, sampler, scheduler = PRESETS[MODEL]
+    payload = dict(prompt=prompt, width=width, height=height, steps=steps, cfg_scale=cfg, sampler_name=sampler)
+    if scheduler:
+        payload["scheduler"] = scheduler
+    return payload
 
 
 def backend(method, path, timeout, payload=None):
-    conn = http.client.HTTPConnection("127.0.0.1", 7860, timeout=timeout)
+    conn = http.client.HTTPConnection("127.0.0.1", BACKEND_PORT, timeout=timeout)
     try:
         body = None if payload is None else json.dumps(payload)
         conn.request(method, path, body, {"Content-Type": "application/json"})
@@ -87,13 +101,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 raise ValueError()
             payload = parameters(json.loads(self.rfile.read(length)))
         except (ValueError, KeyError, TypeError, RecursionError):
-            return self.reply(400, {"error": {"message": "Invalid Klein image request"}})
+            return self.reply(400, {"error": {"message": "Invalid Image backend image request"}})
         if not BUSY.acquire(blocking=False):
-            return self.reply(429, {"error": {"message": "Klein is busy"}})
+            return self.reply(429, {"error": {"message": "Image backend is busy"}})
         try:
             result = generate(payload)
         except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
-            return self.reply(502, {"error": {"message": "Klein did not return an image"}})
+            return self.reply(502, {"error": {"message": "Image backend did not return an image"}})
         finally:
             BUSY.release()
         self.reply(200, result)
@@ -104,7 +118,7 @@ def serve(port, path):
         lease.settimeout(30)
         lease.connect(path)
         if lease.makefile("rb").readline(7) != b"ready\n":
-            raise RuntimeError("Klein did not start")
+            raise RuntimeError("Image backend did not start")
         with http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
             # Losing the container also removes this model from llama-swap's running list.
             while True:
@@ -115,4 +129,5 @@ def serve(port, path):
 
 
 if __name__ == "__main__":
+    MODEL, BACKEND_PORT = sys.argv[3], int(sys.argv[4])
     serve(int(sys.argv[1]), sys.argv[2])

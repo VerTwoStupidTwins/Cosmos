@@ -52,16 +52,18 @@ its own state and network access to loopback and Nabu. Worker audit events are b
 
 ## Local image generation
 
-Follow [Nabu's Klein migration steps](../modules/hosts/nabu/README.md#image-generation)
-and rebuild Lugh. Pi sends model `klein` to the same llama-swap base URL as chat.
+Rebuild Nabu and then Lugh. Pi uses the same llama-swap base URL as chat.
+The optional `model` argument defaults to `klein`. Ask for a model by its
+[image model ID](../modules/hosts/nabu/README.md#image-generation) to switch within the P100 group.
+For example, ask “Use animagine for a portrait of a lighthouse keeper in a raincoat.”
 In a fresh private Hermes chat, ask “Generate a landscape watercolor of a blue observatory at dusk.”
 The PNG appears below the `cosmos_image` activity in chat and remains available in Steps.
 Select it to open the viewer or download it. This direct tool is available to the main
 conversation in audit mode. It does not register a second chat provider.
 
 Each call sends a visual prompt of up to 4096 UTF-8 bytes and a format. The default square is
-1024×1024, landscape is 1152×768 and portrait is 768×1152. Klein uses four Euler steps and
-CFG 1. The adapter runs one generation at a time without a Telegram prompt. A busy response
+1024×1024, landscape is 1152×768 and portrait is 768×1152. The SD 1.5 model
+`realistic-vision` uses 512×512, 768×512 and 512×768 respectively. The adapter runs one generation at a time without a Telegram prompt. A busy response
 ends the call. Cancelling a chat can leave a submitted generation running.
 
 Clients with access to Nabu's inference endpoint can also request images. No additional

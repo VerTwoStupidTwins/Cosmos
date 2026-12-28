@@ -1,0 +1,15 @@
+# Run sha256sum -c from the local model directory after restoring these single-file checkpoints.
+# https://huggingface.co/SG161222/RealVisXL_V5.0/tree/ac93e0dda1f6d448cae19bbfab8c5e720a5e48bc
+6a35a7855770ae9820a3c931d4964c3817b6d9e3c6f9c4dabb5b3a94e5643b80  RealVisXL_V5.0_fp16.safetensors
+# https://huggingface.co/Stableyogi/Realism-Pony-Checkpoints/tree/341283cae75c6b02317b6d811a8b502ee61ff31d
+4796b66fd03fd9c8330df6cd44f6bf0cfbeccef6a010a80e61cb8a70d8edf56f  realismByStableYogi_ponyV3VAE.safetensors
+# https://huggingface.co/asertvc/LUSTIFY-v2.0/tree/50b7486d60aa236e4d478a7045033782e593580e
+34caf7f4fccf4456545d9628248a6f833b7c4f5ac4778edf3f4b912fb25da329  lustifySDXLNSFWSFW_v20.safetensors
+# https://huggingface.co/cagliostrolab/animagine-xl-4.0/tree/2b7c1b397761bf5bd3cc42e5b39ec99314a75a96
+6327eca98bfb6538dd7a4edce22484a1bbc57a8cff6b11d075d40da1afb847ac  animagine-xl-4.0-opt.safetensors
+# https://huggingface.co/SG161222/Realistic_Vision_V6.0_B1_noVAE/tree/9a857a696b9aabbf509073e0aa55ec8200b6ef7d
+c48bfd159cd7a6507b128685e963c398fa72399cefafaf603781df50ce836cc7  Realistic_Vision_V6.0_NV_B1_fp16.safetensors
+# https://huggingface.co/stabilityai/sd-vae-ft-mse-original/tree/629b3ad3030ce36e15e70c5db7d91df0d60c627f
+735e4c3a447a3255760d7f86845f09f937809baa529c17370d83e4c3758f3c75  vae-ft-mse-840000-ema-pruned.safetensors
+# https://huggingface.co/fancyfeast/big-asp-v2/tree/0c28e01684c6a210673dcbd70feb581df6e5b7ea
+6c77be501b95da35528431c224ccfb51b0ae948857431b3556db64e213cc1edf  cuwm1gxo-complete-20241024a.safetensors

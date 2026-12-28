@@ -134,6 +134,18 @@ try {
   const made = await draw.execute(input, {output:()=>{}}, {});
   assert.deepEqual(made.output, [{type:"image", mimeType:"image/png", data:image}]);
   assert.deepEqual(calls.pop(), {model:"klein", ...input, size:"1024x1024", response_format:"b64_json"});
+  for (const model of ["klein", "animagine", "zimage", "realvis", "pony", "lustify", "bigasp", "realistic-vision"]) {
+    const width = model === "realistic-vision" ? 512 : 768;
+    const height = model === "realistic-vision" ? 768 : 1152;
+    png.writeUInt32BE(width, 16);
+    png.writeUInt32BE(height, 20);
+    replies.push(Response.json({data:[{b64_json:png.toString("base64")}]}));
+    const portrait = await draw.execute({...input, format:"portrait", model}, {output:()=>{}}, {});
+    assert.equal(portrait.output[0].type, "image");
+    assert.deepEqual(calls.pop(), {model, ...input, size:width+"x"+height, response_format:"b64_json"});
+  }
+  assert((await draw.execute({...input, model:"main"}, {}, {})).isError);
+  assert.equal(calls.length, 0);
   for (const reply of [429, 503, 200]) {
     replies.push(Response.json({data:[{b64_json:"invalid"}]}, {status:reply}));
     assert((await draw.execute(input, {output:()=>{}}, {})).isError);
