@@ -13,3 +13,7 @@ c48bfd159cd7a6507b128685e963c398fa72399cefafaf603781df50ce836cc7  Realistic_Visi
 735e4c3a447a3255760d7f86845f09f937809baa529c17370d83e4c3758f3c75  vae-ft-mse-840000-ema-pruned.safetensors
 # https://huggingface.co/fancyfeast/big-asp-v2/tree/0c28e01684c6a210673dcbd70feb581df6e5b7ea
 6c77be501b95da35528431c224ccfb51b0ae948857431b3556db64e213cc1edf  cuwm1gxo-complete-20241024a.safetensors
+# https://huggingface.co/cagliostrolab/animagine-xl-3.1/tree/483f0c322568ed13697ed01dd0be07204746d12b
+e3c47aedb06418c6c331443cd89f2b3b3b34b7ed2102a3d4c4408a8d35aad6b0  animagine-xl-3.1.safetensors
+# https://huggingface.co/Laxhar/noobai-XL-1.1/tree/814a274af2b8097c0828819d561ec74c7d0c6cea
+6681e8e4b134c81f16533acedb0d406d7e5e366e1624b4105178c64d00b05d51  NoobAI-XL-v1.1.safetensors

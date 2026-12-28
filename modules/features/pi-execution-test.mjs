@@ -134,7 +134,7 @@ try {
   const made = await draw.execute(input, {output:()=>{}}, {});
   assert.deepEqual(made.output, [{type:"image", mimeType:"image/png", data:image}]);
   assert.deepEqual(calls.pop(), {model:"klein", ...input, size:"1024x1024", response_format:"b64_json"});
-  for (const model of ["klein", "animagine", "zimage", "realvis", "pony", "lustify", "bigasp", "realistic-vision"]) {
+  for (const model of ["klein", "animagine", "animagine31", "noobai", "zimage", "realvis", "pony", "lustify", "bigasp", "realistic-vision"]) {
     const width = model === "realistic-vision" ? 512 : 768;
     const height = model === "realistic-vision" ? 768 : 1152;
     png.writeUInt32BE(width, 16);

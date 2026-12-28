@@ -18,6 +18,8 @@ PRESETS = {
     "klein": (4, 1, "euler", None),
     "zimage": (8, 1, "euler", None),
     "animagine": (28, 5, "euler_a", None),
+    "animagine31": (28, 7, "euler_a", None),
+    "noobai": (28, 5, "euler_a", None),
     "realistic-vision": (25, 6, "dpm++2m", "karras"),
     "bigasp": SDXL, "realvis": SDXL, "pony": SDXL, "lustify": SDXL,
 }

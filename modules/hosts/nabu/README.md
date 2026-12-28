@@ -39,6 +39,8 @@ single-card checkpoints share the group to avoid competing for the same memory.
 | `klein` | FLUX.2 Klein 9B | Both | 4 |
 | `zimage` | Z-Image Turbo | Both | 8 |
 | `animagine` | Animagine XL 4.0 Opt | First | 28 |
+| `animagine31` | Animagine XL 3.1 | First | 28 |
+| `noobai` | NoobAI XL 1.1 | First | 28 |
 | `realistic-vision` | Realistic Vision v6 B1 with MSE VAE | First | 25 |
 | `realvis` | RealVisXL v5 | First | 30 |
 | `pony` | Realism Pony v3 VAE | First | 30 |
@@ -50,7 +52,7 @@ available after logout. For Klein the user unit is `klein`, for others it is
 `p100-<id>`. Each has a ready path, lease socket and service. If an existing
 login missed the new units, run `systemctl --user daemon-reload` and start the
 corresponding path, for example `systemctl --user start p100-animagine-ready.path`.
-Leave loopback ports 7860 through 7867 free for these containers. The adapter
+Leave loopback ports 7860 through 7869 free for these containers. The adapter
 uses a distinct port per model to avoid returning the previous generator's output.
 
 From Nabu, use the OpenAI images endpoint. The first call includes model loading.

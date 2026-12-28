@@ -20,6 +20,8 @@
         bigasp = 7865;
         realistic-vision = 7866;
         zimage = 7867;
+        animagine31 = 7868;
+        noobai = 7869;
       };
       launcher = pkgs.writeShellApplication {
         name = "p100-image";

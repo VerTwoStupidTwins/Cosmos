@@ -24,6 +24,8 @@ case "$model" in
       weights=(--diffusion-model /m/z_image_turbo_bf16.safetensors --llm /m/qwen_3_4b.safetensors --vae /m/ae.safetensors --type f16)
     fi ;;
   animagine) weights=(-m /m/animagine-xl-4.0-opt.safetensors) ;;
+  animagine31) weights=(-m /m/animagine-xl-3.1.safetensors) ;;
+  noobai) weights=(-m /m/NoobAI-XL-v1.1.safetensors) ;;
   bigasp) weights=(-m /m/cuwm1gxo-complete-20241024a.safetensors) ;;
   realistic-vision) weights=(-m /m/Realistic_Vision_V6.0_NV_B1_fp16.safetensors --vae /m/vae-ft-mse-840000-ema-pruned.safetensors) ;;
   realvis) weights=(-m /m/RealVisXL_V5.0_fp16.safetensors) ;;
