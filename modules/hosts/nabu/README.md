@@ -39,7 +39,7 @@ For the first migration, finish any generation and stop the previous manual cont
 on Nabu with `podman stop klein` (or `systemctl --user stop klein` for the old unit).
 Rebuild Nabu, then Lugh. Check `systemctl --user is-active klein-lease.socket` on Nabu
 as the rootless image owner. If the existing login has not picked up the new socket,
-run `systemctl --user daemon-reload` and `systemctl --user start klein-lease.socket`.
+run `systemctl --user daemon-reload` and `systemctl --user start klein-ready.path`.
 Lingering keeps this user manager available after logout. The socket starts the
 container when the adapter connects and releases it when llama-swap unloads the model.
 Leave port 7860 free for that container.
@@ -53,8 +53,8 @@ curl -fsS http://127.0.0.1:8080/v1/images/generations -H 'Content-Type: applicat
 ```
 
 Check `/running` on port 8080 for model residency. For other GPU tests, stop
-`klein-lease.socket` and `klein.service` with `systemctl --user stop` after
-generation finishes, then start just the socket when the cards are free again.
+`klein-ready.path`, `klein-lease.socket` and `klein.service` with `systemctl --user stop` after
+generation finishes, then start just the path unit when the cards are free again.
 The unit uses the existing local image and
 read-only weights in `~/p100-test/models`, excluded from restic. It downloads nothing at startup.
 The [launcher](klein/serve.sh) records the exact filenames and local image ID. To restore the setup:

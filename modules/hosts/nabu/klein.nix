@@ -25,10 +25,18 @@
       users.groups.klein-clients = { };
       systemd.services.llama-swap.serviceConfig.SupplementaryGroups = [ "klein-clients" ];
       systemd.tmpfiles.rules = [ "d /run/klein 0710 ${owner} klein-clients -" ];
+      # During a switch the lingering user manager can run before tmpfiles creates /run/klein.
+      systemd.user.paths.klein-ready = {
+        unitConfig.ConditionUser = owner;
+        wantedBy = [ "default.target" ];
+        pathConfig = {
+          PathExists = "/run/klein";
+          Unit = "klein-lease.socket";
+        };
+      };
       systemd.user.sockets.klein-lease = {
         description = "Hold Klein while llama-swap has the P100 group loaded";
         unitConfig.ConditionUser = owner;
-        wantedBy = [ "sockets.target" ];
         listenStreams = [ socket ];
         socketConfig = {
           Accept = true;

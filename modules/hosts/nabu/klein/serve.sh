@@ -6,7 +6,10 @@ encoder="${KLEIN_ENCODER:-flux2-klein-9b-uncensored-q4_k_m.gguf}"
 # The symlinks under opengl-driver point outside the container after a driver update.
 driver=$(realpath -e /run/opengl-driver/lib/libcuda.so.1)
 
-exec podman run --rm --pull=never --name klein \
+# A cold rootless start needs the setuid newuidmap and newgidmap wrappers.
+export PATH="/run/wrappers/bin:$PATH"
+
+exec podman run --rm --log-driver=none --pull=never --name klein \
   --publish 127.0.0.1:7860:7860 --shm-size 1g --group-add keep-groups \
   --device /dev/nvidia0 --device /dev/nvidia1 --device /dev/nvidiactl --device /dev/nvidia-uvm \
   -v "${driver%/*}:/driver:ro" -e LD_LIBRARY_PATH=/driver:/usr/local/cuda/lib64 \
