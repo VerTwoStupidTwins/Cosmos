@@ -62,6 +62,7 @@ in
       nixos.gazette
       nixos.languagetool
       nixos.homebox
+      nixos.ignition
       nixos.garage
       nixos.minecraft
       nixos.observability

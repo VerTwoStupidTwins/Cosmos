@@ -21,3 +21,13 @@ The homelab's infrastructure server, named for the Irish god of many skills.
 again are left out.
 
 Config: [`system.nix`](system.nix) · disks: [`disko.nix`](disko.nix)
+
+## Ignition trial
+
+Run `ssh -N -L 8088:127.0.0.1:8088 lugh` on your workstation and keep it open.
+Visit <http://127.0.0.1:8088> and select **Ignition** (Standard) during commissioning.
+Review the license agreement, create the administrator and finish setup without a license key.
+Use the same URL in Designer Launcher. Reset the two-hour trial manually in the Gateway.
+
+The nightly backup includes `/var/lib/ignition`. Export a Gateway backup before upgrades.
+Check startup with `journalctl -u podman-ignition -f`.
