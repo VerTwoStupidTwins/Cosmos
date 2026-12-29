@@ -255,7 +255,11 @@ in
         };
       };
       systemd.services.nfs-server = needsExports;
-      systemd.services.nfs-mountd = needsExports;
+      systemd.services.nfs-mountd = needsExports // {
+        # On a new server mountd forks, then exits if /var/lib/nfs/etab is
+        # missing. The upstream nfs-server unit runs exportfs only after mountd.
+        serviceConfig.ExecStartPre = [ "${pkgs.nfs-utils}/bin/exportfs -r" ];
+      };
       networking.firewall.interfaces."nb-wt0".allowedTCPPorts = [ 2049 ];
       backup.paths = [ "/tank/knowledge" ];
       # Initial pairing is manual. An ordinary timer run must never choose a winner
