@@ -19,6 +19,7 @@ in
         nixos.laptop
         nixos.desktop
         nixos.niri
+        nixos.ignition-designer
         nixos.build-client
         # Deployed from tenjin and brigid too (rebuild-odin, deploy.nix): takes the builds and small unsigned paths they
         # copy over.
