@@ -1,6 +1,6 @@
 # modules/features/ignition.nix — Ignition Gateway for local trial projects.
 {
-  flake.modules.nixos.ignition = { pkgs, ... }: {
+  flake.modules.nixos.ignition = { config, pkgs, ... }: {
     virtualisation.oci-containers.containers.ignition = {
       # Pin Inductive Automation's stable Docker Hub release so a reboot cannot upgrade the Gateway.
       image = "docker.io/inductiveautomation/ignition:8.3.11@sha256:f781028da8ca53ae010204b62371a9185450f5e5476a9f4c38f6e40c7b52a1e2";
@@ -38,6 +38,19 @@
     # A replacement database container creates a new network namespace.
     systemd.services.podman-ignition.partOf = [ "podman-ignition-db.service" ];
     systemd.services.podman-ignition-db.upholds = [ "podman-ignition.service" ];
+    # Bind mounts hide the image defaults. Seed through a second mount so an interrupted
+    # first boot can resume without overwriting settings or projects.
+    systemd.services.podman-ignition.preStart = ''
+      if [ ! -f /var/lib/ignition/.seeded ]; then
+        ${pkgs.podman}/bin/podman run --rm --network=none --image-volume=ignore \
+          --volume /var/lib/ignition:/seed:U --entrypoint /bin/sh \
+          ${config.virtualisation.oci-containers.containers.ignition.image} -ec '
+            cp -R --update=none /usr/local/bin/ignition/data/. /seed/
+            test -s /seed/gateway.xml_clean
+            touch /seed/.seeded
+          '
+      fi
+    '';
 
     systemd.tmpfiles.rules = [
       "d /var/lib/ignition 0700 - - -"
