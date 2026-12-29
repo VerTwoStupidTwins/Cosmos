@@ -90,6 +90,7 @@ let
   modelFile = pkgs: pkgs.writeText "models.json" (builtins.toJSON models);
 in
 {
+  _module.args.piRoamPackage = package;
   perSystem = { pkgs, ... }: {
     packages.pi-roam = package pkgs;
     checks.pi-execution = executionCheck pkgs;

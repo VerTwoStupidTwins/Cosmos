@@ -32,6 +32,7 @@ POLICY = {
             "podman-wolf": ["/games"],
             "romm": ["/games"],
             "knowledge-index": ["/srv/knowledge/wikis"],
+            "knowledge-reader": ["/srv/knowledge/inbox"],
         },
     },
     "nabu": {"mounts": {"podman-radiance": ["/models"]}},

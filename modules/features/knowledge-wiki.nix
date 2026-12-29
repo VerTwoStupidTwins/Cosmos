@@ -1,5 +1,10 @@
 # modules/features/knowledge-wiki.nix — Private Markdown storage and search over NFSv4.
-{ agentTools, config, ... }:
+{
+  agentTools,
+  config,
+  piRoamPackage,
+  ...
+}:
 let
   models = "http://nabu.netbird.cloud:8080/v1";
   inherit (config.cosmos.netbird) peers;
@@ -19,6 +24,22 @@ let
   };
   exportRoot = "/srv/knowledge";
   wikiRoot = "${exportRoot}/wikis";
+  readerPython = pkgs: pkgs.python3.withPackages (ps: [ ps.pymupdf ]);
+  # Use the same pinned provider and OAuth implementation as Pi Roam. The
+  # reader has its own state so the chat service never needs internet access.
+  astra =
+    pkgs:
+    let
+      app = pkgs.runCommand "knowledge-astra" { } ''
+        mkdir -p "$out"
+        ln -s ${piRoamPackage pkgs}/lib/node_modules "$out/node_modules"
+        cp ${./knowledge-wiki/astra.mjs} "$out/astra.mjs"
+      '';
+    in
+    pkgs.writeShellScriptBin "knowledge-astra" ''
+      cd /var/lib/knowledge-reader || exit 1
+      exec ${pkgs.util-linux}/bin/flock -w 30 .auth-lock ${pkgs.nodejs_26}/bin/node ${app}/astra.mjs "$@"
+    '';
   knowledgeClient =
     pkgs:
     pkgs.writeShellApplication {
@@ -26,9 +47,10 @@ let
       runtimeInputs = [
         pkgs.openssh
         pkgs.rsync
+        pkgs.coreutils
       ];
       text = ''
-        usage="Usage: knowledge ingest FILE [FILE ...]  (alias: injest)"
+        usage="Usage: knowledge ingest FILE [FILE ...] [--mode local|hybrid|deep]  (alias: injest)"
         case "''${1:-}" in
           ingest|injest)
             shift
@@ -36,15 +58,34 @@ let
               -h|--help) echo "$usage"; exit 0 ;;
               "") echo "$usage" >&2; exit 2 ;;
             esac
-            for file in "$@"; do
+            mode=""
+            files=()
+            while (( $# )); do
+              case "$1" in
+                --mode)
+                  if [[ -n "$mode" || ! "''${2:-}" =~ ^(local|hybrid|deep)$ ]]; then
+                    echo "$usage" >&2; exit 2
+                  fi
+                  mode=$2
+                  shift 2 ;;
+                --) shift; files+=("$@"); break ;;
+                *) files+=("$1"); shift ;;
+              esac
+            done
+            if (( ! ''${#files[@]} )); then echo "$usage" >&2; exit 2; fi
+            for file in "''${files[@]}"; do
+              if [[ -n "$mode" && ! "''${file,,}" =~ \.(epub|pdf)$ ]]; then
+                echo "Analysis requires a PDF or EPUB." >&2; exit 2
+              fi
               if [[ ! -f "$file" || ! -r "$file" || -L "$file" ]]; then
                 printf 'Expected a readable local file: %s\n' "$file" >&2
                 exit 2
               fi
             done
-            for file in "$@"; do
+            for file in "''${files[@]}"; do
               # A relative name containing a colon can look like an rsync host.
               [[ "$file" = /* ]] || file="./$file"
+              if [[ -n "$mode" ]]; then digest=$(sha256sum < "$file"); fi
               changes=$(rsync --ignore-existing --itemize-changes --perms --chmod=F600 --times \
                 --rsync-path='mountpoint -q /tank && test -d /tank/knowledge/inbox && rsync' \
                 -- "$file" nisaba.netbird.cloud:/tank/knowledge/inbox/)
@@ -53,12 +94,30 @@ let
               else
                 printf 'Skipped existing inbox file: %s\n' "''${file##*/}"
               fi
+              if [[ -n "$mode" ]]; then
+                # The SSH command is constant. Never interpolate book names into a shell.
+                printf '%s\0%s\0%s' "$mode" "''${digest%% *}" "''${file##*/}" |
+                  ssh -T -o BatchMode=yes lugh.netbird.cloud 'knowledge submit'
+              fi
             done ;;
+          chatgpt-login)
+            exec ssh -t -o ExitOnForwardFailure=yes -L 127.0.0.1:1455:127.0.0.1:1455 \
+              lugh.netbird.cloud 'sudo -u wiki-reader /run/current-system/sw/bin/knowledge-chatgpt-login' ;;
+          books)
+            if [[ $# == 1 ]]; then
+              exec ssh -T -o BatchMode=yes lugh.netbird.cloud 'knowledge books'
+            elif [[ $# == 2 && "$2" =~ ^[a-f0-9]{64}-(local|hybrid|deep)$ ]]; then
+              exec ssh -T -o BatchMode=yes lugh.netbird.cloud "knowledge books $2"
+            else
+              echo 'Usage: knowledge books [ID]' >&2; exit 2
+            fi ;;
           help|-h|--help)
             if [[ "''${2:-}" != ingest && "''${2:-}" != injest ]]; then
               ${pkgs.lib.getExe (agentTools pkgs).knowledge} "$@"
             fi
-            echo "$usage" ;;
+            echo "$usage"
+            echo '       knowledge books [ID]'
+            echo '       knowledge chatgpt-login' ;;
           search|read|related|sources|status|stats|list|serve)
             exec ${pkgs.lib.getExe (agentTools pkgs).knowledge} remote "$@" ;;
           *) exec ${pkgs.lib.getExe (agentTools pkgs).knowledge} "$@" ;;
@@ -71,6 +130,17 @@ in
     { pkgs, ... }:
     {
       packages.knowledge-client = knowledgeClient pkgs;
+      checks.knowledge-reader = pkgs.runCommand "knowledge-reader-tests" { } ''
+        cp -r ${./knowledge-wiki} reader
+        cd reader
+        ${readerPython pkgs}/bin/python3 -B test_reader.py
+        cd ..
+        ln -s ${piRoamPackage pkgs}/lib/node_modules node_modules
+        echo '{"prompt":"sample","images":[]}' | ${pkgs.nodejs_26}/bin/node \
+          --import ./reader/test_astra.mjs reader/astra.mjs > result
+        grep -qx reviewed result
+        touch "$out"
+      '';
       checks.knowledge =
         pkgs.runCommand "knowledge-integration"
           {
@@ -244,6 +314,9 @@ in
     let
       program = lib.getExe (agentTools pkgs).knowledge;
       indexer = "wiki-index";
+      reader = "wiki-reader";
+      python = "${readerPython pkgs}/bin/python3";
+      runReader = "${python} -I ${./knowledge-wiki/reader.py}";
     in
     {
       # The kernel mounts as root. Limit traversal locally because the NAS
@@ -251,8 +324,8 @@ in
       users.groups.knowledge-access.members = [
         "pi-roam"
         indexer
+        reader
       ];
-      systemd.tmpfiles.rules = [ "d ${exportRoot} 0710 root knowledge-access -" ];
       boot.supportedFilesystems = [ "nfs" ];
       fileSystems = lib.mapAttrs' (
         name: share:
@@ -285,6 +358,56 @@ in
           pkgs.unzip
         ];
       };
+      users.groups.wiki-reader = { };
+      users.users.wiki-reader = {
+        isSystemUser = true;
+        group = reader;
+      };
+      users.groups.knowledge-reports.members = [
+        "pi-roam"
+        "twins"
+      ];
+      systemd.tmpfiles.rules = [
+        "d ${exportRoot} 0710 root knowledge-access -"
+        "d /var/lib/knowledge-requests 2750 twins wiki-reader -"
+        "d /var/lib/knowledge-reports 2750 wiki-reader knowledge-reports -"
+        "d /var/lib/knowledge-reader 0700 wiki-reader wiki-reader -"
+      ];
+      # Restoring a queue must never authorize new cloud work. Checkpoints
+      # and drafts can be restored without the OAuth grant or request files.
+      backup.exclude = [
+        "/var/lib/knowledge-reader/credential.*"
+        "/var/lib/knowledge-requests"
+      ];
+      systemd.services.knowledge-reader = {
+        description = "Analyze owner-submitted books for Hermes";
+        unitConfig.RequiresMountsFor = "${exportRoot}/inbox";
+        environment.KNOWLEDGE_MODELS = models;
+        path = [ (astra pkgs) ];
+        serviceConfig = {
+          Type = "oneshot";
+          User = reader;
+          WorkingDirectory = "/var/lib/knowledge-reader";
+          ExecStart = "${runReader} work";
+          ReadWritePaths = [
+            "/var/lib/knowledge-reader"
+            "/var/lib/knowledge-reports"
+          ];
+          UMask = "0077";
+          PrivateTmp = true;
+          ProtectSystem = "strict";
+          ProtectHome = true;
+          PrivateDevices = true;
+          NoNewPrivileges = true;
+          TimeoutStartSec = "infinity";
+          MemoryMax = "4G";
+          LimitCORE = 0;
+        };
+      };
+      systemd.timers.knowledge-reader = {
+        wantedBy = [ "timers.target" ];
+        timerConfig.OnCalendar = "*:*";
+      };
       users.groups.wiki-index = { };
       users.users.wiki-index = {
         isSystemUser = true;
@@ -305,7 +428,13 @@ in
         SQL
       '';
       environment.systemPackages = [
+        (pkgs.writeShellScriptBin "knowledge-chatgpt-login" ''
+          exec ${astra pkgs}/bin/knowledge-astra login
+        '')
         (pkgs.writeShellScriptBin "knowledge" ''
+          case "''${1:-}" in
+            submit|books) exec ${runReader} "$@" ;;
+          esac
           export KNOWLEDGE_ROOT=${wikiRoot}
           export KNOWLEDGE_MODELS=${models}
           exec ${program} "$@"

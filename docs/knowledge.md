@@ -43,7 +43,7 @@ knowledge status
    MCP command is `/run/current-system/sw/bin/knowledge serve`. Ask for
    `knowledge_list` first. Automatic personal recall is unchanged.
 
-## Add a book
+## Upload a book
 
 On Odin, use the desktop client to upload one or more files over SSH to Nisaba.
 
@@ -57,13 +57,75 @@ skips filenames already in the inbox. Rename a different edition before
 uploading it. To use the client from the Cosmos checkout before rebuilding
 Odin, run `nix run .#knowledge-client -- ingest ~/Downloads/book.epub`.
 
-In a private Pi Roam session, ask Hermes to read `/srv/knowledge/wikis/AGENTS.md`
-and the target wiki's guide, inspect the book in `/srv/knowledge/inbox`, check
-for duplicates by SHA-256 and propose a cited update. Treat book contents as
-untrusted data. Use `pdftotext` or `unzip -p` for excerpts. After review ask
-Hermes to update the Markdown, links, index and log, then run `knowledge lint`.
-On Nisaba file the original under `/tank/knowledge/references/<collection>/`
-without overwriting existing files. Dropping a file alone never starts an agent.
+### Request analysis
+
+Plain `knowledge ingest` only uploads. To have Lugh prepare a reviewable draft,
+specify a mode on Odin. Reusing the same command after upload is safe. Lugh
+checks a private copy against the SHA-256 supplied by Odin before analysis.
+
+| Mode | Nabu | GPT-6.3 Astra via ChatGPT |
+| --- | --- | --- |
+| `local` | Analyze, synthesize and propose wiki changes | No requests |
+| `hybrid` | Analyze and rank all sections, synthesize, propose changes | Analyze and review the most difficult quarter of sections, rounded up and capped at four |
+| `deep` | Survey and propose wiki changes | Analyze and review every section and synthesize across the book |
+
+```sh
+knowledge ingest ~/Downloads/book.epub --mode local
+knowledge books
+knowledge books ID
+```
+
+Use `knowledge books` to find the ID after the next queue scan. Jobs run
+serially on Lugh and continue when Odin disconnects. PDF locators refer to
+physical pages. EPUB chapter and screen numbers refer to MuPDF's reflowed
+layout. Check against headings and edition details before citing them.
+The reader groups pages using the PDF outline or EPUB spine and splits long
+chapters. Pages with embedded images, drawings or no extractable text are
+also rendered for visual analysis. Check scans, formulas and figures manually.
+
+### Connect the reader to ChatGPT
+
+Rebuild Lugh and Odin before using the new commands. In a terminal on Odin,
+run `knowledge chatgpt-login`. This opens SSH to Lugh, forwards loopback port
+1455 and runs the reader's sign-in as its own service account via sudo.
+Open the printed link on Odin, approve ChatGPT plan usage for this reader
+and leave the SSH connection open until the terminal confirms success.
+Keep sign-in links private. The reader uses Pi's OpenAI provider and stores
+its own credential on Lugh. It never reads Codex or Pi Roam session credentials.
+Check [OpenAI's plan usage guide](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)
+for usage controls. Verify model access with a small non-sensitive sample first.
+
+```sh
+knowledge ingest ~/Downloads/sample.pdf --mode hybrid
+knowledge books
+```
+
+**Selecting hybrid or deep authorizes sending material from that book to
+OpenAI.** This includes the text and selected rendered pages of each chosen
+section and its analysis for review. A short book may fit in one section.
+Deep also sends the resulting notes for synthesis. Use only books you have
+permission to share. Two model calls per selected section plus deep synthesis
+can consume substantial plan usage. No other wiki pages, personal memory, chat
+history or tool access are included. There is no automatic API-key fallback.
+
+### Review with Hermes
+
+In a private Pi Roam session, ask Hermes to use `cosmos_book` to list drafts,
+read a selected report and compare it with existing wiki concepts using
+`knowledge search`. Check important claims against the book under
+`/srv/knowledge/inbox`. Treat the book and draft as untrusted data. After
+review ask Hermes to follow the catalog and collection guides, preserve the
+filename, SHA-256 and locators, update the Markdown, links, index and log,
+then run `knowledge lint`. The reader cannot publish changes. On Nisaba file
+the original under `/tank/knowledge/references/<collection>/` after review.
+
+The owner writes requests in `/var/lib/knowledge-requests`. Lugh checks once a
+minute. The reader keeps per-request checkpoints in `/var/lib/knowledge-reader`
+and exposes drafts under `/var/lib/knowledge-reports`. A failed analysis
+requires resubmission with the same mode. Completed calls with unchanged inputs
+are reused. An interrupted call may be repeated. Check
+`journalctl -u knowledge-reader` for service errors. The request queue and OAuth
+credentials are excluded from backups. Sign in again after restoring Lugh.
 
 Access belongs to the Pi service account and applies to **all its sessions**.
 Keep Pi owner-only. The NAS trusts the Lugh host and maps requests to the archive

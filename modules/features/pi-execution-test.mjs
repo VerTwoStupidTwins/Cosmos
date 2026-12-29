@@ -199,3 +199,11 @@ try {
   await new Promise(resolve => listener.close(resolve));
   await rmdir(directory);
 }
+
+const {bookTool} = await import("./pi-hermes/book.ts");
+const bookId = "a".repeat(64) + "-hybrid";
+assert(extensions.flatMap(e => e.tools ?? []).some(t => t.name === "cosmos_book"));
+const book = bookTool(async id => id ? "x".repeat(8000) + "evidence" : bookId);
+assert.match((await book.execute({})).output[0].text, /hybrid/);
+assert.match((await book.execute({id: bookId, page: 2})).output[0].text, /evidence/);
+assert((await book.execute({id: "../credential.json"})).isError);
