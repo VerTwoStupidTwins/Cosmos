@@ -31,3 +31,15 @@ Use the same URL in Designer Launcher. Reset the two-hour trial manually in the 
 
 The nightly backup includes `/var/lib/ignition`. Export a Gateway backup before upgrades.
 Check startup with `journalctl -u podman-ignition -f`.
+
+### Dedicated PostgreSQL
+
+In the Gateway, add a PostgreSQL connection with URL `jdbc:postgresql://127.0.0.1:5432/ignition`
+and username `ignition`. Read the generated password privately as root on lugh from
+`/var/lib/ignition-db/ignition-password`. Save and verify that the connection is valid.
+This loopback address belongs to the two containers. No database port is published on lugh.
+
+The nightly backup includes the password and `/var/lib/ignition-db/ignition.dump`.
+To recover into a freshly initialized empty database, stop the Gateway, restore the dump with
+`sudo podman exec -i -u postgres ignition-db pg_restore -e -d ignition < ignition.dump`,
+then update the Gateway connection with the newly generated password.
