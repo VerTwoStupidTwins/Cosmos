@@ -314,6 +314,14 @@ in
         ports = [ "80" ];
         why = "lugh's nginx serves Frigate on kuebiko as frigate.gatica.one (frigate.nix)";
       };
+      CosmosKnowledgeNFS = {
+        managed = true;
+        from = [ "CosmosInfra" ];
+        to = [ "CosmosNas" ];
+        protocol = "tcp";
+        ports = [ "2049" ];
+        why = "Lugh mounts the wiki, references and book inbox from Nisaba over NFSv4";
+      };
       CosmosMediaProxy = {
         managed = true;
         from = [ "CosmosInfra" ];

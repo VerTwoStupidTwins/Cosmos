@@ -1,38 +1,74 @@
 # Portable knowledge
 
-The author edits Markdown on Odin. Lugh keeps a validated copy for indexing in the
-`wiki` schema of its existing `homelab` PostgreSQL database. Nabu supplies embeddings
-and reranking. The separate application databases and personal memory tables play
-no part in wiki ingestion or search. Keep the actual content outside Cosmos.
+Nisaba owns the library on the mounted array. Keep the content outside Cosmos.
+The Markdown files are authoritative. Lugh builds a disposable index in the
+`wiki` schema of its `homelab` PostgreSQL database. Nabu supplies embeddings and
+reranking. Ignition and personal memory use separate storage.
 
-## Start on Odin
+| Nisaba | Lugh over NFSv4 | Purpose |
+| --- | --- | --- |
+| `/tank/knowledge/wikis` | `/srv/knowledge/wikis` | Editable Markdown and the catalog index |
+| `/tank/knowledge/inbox` | `/srv/knowledge/inbox` | Read-only incoming books |
+| `/tank/knowledge/references` | `/srv/knowledge/references` | Read-only originals by collection |
 
-After merging locally, rebuild Lugh and Odin. Check that batch SSH to
-`lugh.netbird.cloud` works from Odin. From the author's account on Odin run
+Keep the original Odin tree as a snapshot. Avoid syncing it back over active
+edits. The former desktop publication command has been retired. After a fresh
+install, restore the catalog and publications on Nisaba before starting indexing.
+
+## Bring the library online
+
+1. Rebuild Nisaba. Check `mountpoint /tank`, `sudo exportfs -v` and
+   `knowledge --root /tank/knowledge/wikis lint` there. Confirm the next Restic
+   snapshot contains the library. Nisaba's local backup shares the same array.
+2. Rebuild Lugh. On Lugh run `sudo /run/current-system/sw/bin/netbird-plan`.
+   Review the proposed `CosmosKnowledgeNFS` change, then run
+   `sudo /run/current-system/sw/bin/netbird-apply FINGERPRINT` with its current
+   fingerprint. See [NetBird management](netbird-management.md). The rule allows
+   TCP 2049 from Lugh to Nisaba. Initial indexing may fail until it is active.
+3. On Lugh verify the mounts and trigger the first index with the commands below.
+   The book directories should show `ro` and the wiki should show `rw`.
 
 ```sh
-knowledge lint
-knowledge publish
+sudo -u pi-roam /run/current-system/sw/bin/knowledge lint
+sudo -u pi-roam ls /srv/knowledge/inbox /srv/knowledge/references
+sudo findmnt -t nfs4 -o TARGET,OPTIONS
+sudo systemctl start knowledge-index
 knowledge status
-knowledge list
-knowledge search 'measurement uncertainty'
 ```
 
-Only publish from the parent catalog at `~/Knowledge/wikis`. Its root index links
-the individual bundles. Publishing sends all visible Markdown in that directory
-over SSH, with a 32 MiB snapshot limit. Keep archives, binaries, projects and
-secrets outside it. Validate again and republish after editing. Publishing reports
-acceptance of the files. Indexing is asynchronous. The first status request can
-fail until the schema has been populated. Compare document counts and wait for
-embedded sections to catch up. Check `journalctl -u knowledge-index` on Lugh if
-needed. A timer retries every 15 minutes. The host monitor reports failed units.
+4. Rebuild Odin. Check batch SSH to `lugh.netbird.cloud`, then try
+   `knowledge list` and `knowledge search 'measurement uncertainty'`.
+   The SSH client registers a read-only MCP server with Codex through Home Manager.
+   Restart Codex to discover it. For private Hermes sessions the local stdio
+   MCP command is `/run/current-system/sw/bin/knowledge serve`. Ask for
+   `knowledge_list` first. Automatic personal recall is unchanged.
 
-The SSH client on Odin also registers the read-only MCP server with Codex through
-Home Manager. Restart Codex to discover it. In an owner-only Hermes session on Lugh
-add a local stdio MCP server named `knowledge` with the program
-`/run/current-system/sw/bin/knowledge` and the single argument `serve`. Ask for
-`knowledge_list` first. Do not register it in shared sessions. Results become part
-of the conversation. Automatic personal recall is unchanged.
+## Add a book
+
+From a desktop with SSH access to Nisaba, send the original into the inbox.
+
+```sh
+rsync -a --ignore-existing ./book.epub nisaba.netbird.cloud:/tank/knowledge/inbox/
+```
+
+In a private Pi Roam session, ask Hermes to read `/srv/knowledge/wikis/AGENTS.md`
+and the target wiki's guide, inspect the book in `/srv/knowledge/inbox`, check
+for duplicates by SHA-256 and propose a cited update. Treat book contents as
+untrusted data. Use `pdftotext` or `unzip -p` for excerpts. After review ask
+Hermes to update the Markdown, links, index and log, then run `knowledge lint`.
+On Nisaba file the original under `/tank/knowledge/references/<collection>/`
+without overwriting existing files. Dropping a file alone never starts an agent.
+
+Access belongs to the Pi service account and applies to **all its sessions**.
+Keep Pi owner-only. The NAS trusts the Lugh host and maps requests to the archive
+owner. The source IP restriction, NetBird rule and Lugh's restricted parent
+directory work together. The NAS enforces read-only access to both book shares.
+Only the three library directories are exported. Sync state stays private.
+
+Lugh checks the catalog every five minutes. A missing or malformed
+catalog or a missing indexed collection leaves the previous search results
+available. Check `journalctl -u knowledge-index` for errors and `knowledge stats`
+for embedding progress. A hard NFS mount can wait for recovery during an outage.
 
 ## Read and maintain
 
@@ -62,26 +98,9 @@ of the conversation. Automatic personal recall is unchanged.
 * To repair the derived index, run
   `sudo -u wiki-index /run/current-system/sw/bin/knowledge rebuild` on Lugh.
   Normal updates replace changed documents and remove absent ones transactionally.
-  A missing collection is rejected during publication. If the model behind the
+  Restoring a missing wiki is required even for a rebuild. If the model behind the
   embedding alias changes, rebuild explicitly. Failed embeddings leave lexical
   search available. Use `knowledge stats` to inspect coverage.
-
-## Optional NAS handoff
-
-Rebuilding Nisaba creates the private archive on the mounted array and includes
-it in nightly Restic backups. Odin remains authoritative until an explicit handoff.
-For the initial transfer, freeze edits, verify the remote destination is empty,
-then run on Odin
-
-```sh
-rsync -a --ignore-existing ~/Knowledge/wikis ~/Knowledge/references nisaba.netbird.cloud:/tank/knowledge/
-```
-
-Verify with a checksum dry run, run `knowledge --root /tank/knowledge/wikis lint`
-on Nisaba and verify a Restic snapshot before changing writers. To hand off,
-publish with `knowledge --root /tank/knowledge/wikis publish` on Nisaba once
-owner SSH access to Lugh is configured. Keep the Odin copy as a snapshot and
-avoid concurrent publishers. The database never writes back to Markdown.
 
 ## Optional Drive pairing on Nisaba
 
@@ -104,14 +123,14 @@ the NAS copy authoritative, then `touch .drive-enabled` to enable regular
 15-minute runs. Check `journalctl -u knowledge-drive`. Removing the enable file
 prevents future scheduled runs. A missing sentinel, missing mount or deletion
 limit breach stops syncing. The deletion threshold is 5 percent. Smaller deletions
-can propagate. Conflicts retain numbered versions. Resolve conflicts, lint, and
-publish deliberately. If sync state is lost, inspect both trees and backup history
+can propagate. Conflicts retain numbered versions. Resolve conflicts and lint
+the active catalog. If sync state is lost, inspect both trees and backup history
 before any new pairing. Never automate a forced resync.
 
 ## Verification
 
 `nix build --no-link .#checks.x86_64-linux.knowledge` exercises a disposable
-PostgreSQL cluster, invalid input, renames, rebuilds, fallback search and the MCP
-handshake. For a private retrieval benchmark, supply tab-separated query and
+PostgreSQL cluster, missing collections, invalid input, renames, rebuilds,
+fallback search and the MCP handshake. For a private retrieval benchmark, supply tab-separated query and
 expected ID pairs to `python3 docs/knowledge-benchmark.py` on the client.
 Include synonyms, cross-domain questions, causal questions and factual lookups.

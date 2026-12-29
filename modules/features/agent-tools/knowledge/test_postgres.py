@@ -2,12 +2,12 @@
 import json
 import os
 import subprocess
+from pathlib import Path
 
 
-def run(*args, data=None, fails=False, **env):
+def run(*args, fails=False, **env):
     p = subprocess.run(
         ["knowledge", *args],
-        input=json.dumps(data) if data is not None else "",
         capture_output=True,
         text=True,
         env={**os.environ, **env},
@@ -59,7 +59,12 @@ sources:
 
 Hold back a test period.""",
 }
-run("receive", data=files)
+root = Path(os.environ["KNOWLEDGE_ROOT"])
+run("index", fails=True)
+(root / "demo").mkdir(parents=True)
+for path, content in files.items():
+    (root / path).write_text(content)
+assert run("lint")["documents"] == 2
 assert run("index")["changed"] == 2
 assert run("index")["changed"] == 0
 assert run("read", "demo.note")["results"][0]["status"] == "draft"
@@ -69,11 +74,23 @@ result = run("search", "backtesting", KNOWLEDGE_MODELS="http://127.0.0.1:1/v1")
 assert result["results"][0]["id"] == "demo.note" and result["warnings"]
 assert not run("search", "Forecasts", "--wiki", "other")["results"]
 assert not run("search", "private_marker")["results"]
-run("receive", data={"index.md": "missing"}, fails=True)
+(root / "index.md").unlink()
+run("index", fails=True)
+assert run("status")["results"][0]["documents"] == 2
+(root / "index.md").write_text(files["index.md"])
+sql("INSERT INTO wiki.collections VALUES ('offline','Offline')")
+for op in ("index", "rebuild"):
+    run(op, fails=True)
+    assert len(run("list")["results"]) == 2
+sql("DELETE FROM wiki.collections WHERE name='offline'")
 assert run("index")["changed"] == 0
 files["demo/new.md"] = files.pop("demo/note.md") + "\nNew detail"
 files["demo/index.md"] = files["demo/index.md"].replace("note.md", "new.md")
-run("receive", data=files)
+(root / "demo/note.md").unlink()
+run("index", fails=True)
+assert run("read", "demo.note")["results"][0]["path"] == "demo/note.md"
+for path, content in files.items():
+    (root / path).write_text(content)
 assert run("index")["changed"] == 1
 assert run("read", "demo.note")["results"][0]["path"] == "demo/new.md"
 assert run("rebuild")["changed"] == 2

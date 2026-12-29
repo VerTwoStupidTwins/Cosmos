@@ -24,7 +24,15 @@ class NetworkTests(unittest.TestCase):
 
     def test_broad_grant_cannot_mask_drift(self):
         self.media["ports"] = []
-        self.expect_error("proxy grant differs")
+        self.expect_error("dedicated grant differs")
+
+    def test_nfs_is_one_way_and_v4_only(self):
+        rule = self.data["policies"]["CosmosKnowledgeNFS"]
+        rule["bidirectional"] = True
+        self.expect_error("CosmosKnowledgeNFS: dedicated grant differs")
+        rule["bidirectional"] = False
+        rule["ports"].append("111")
+        self.expect_error("CosmosKnowledgeNFS: dedicated grant differs")
 
     def test_protocol_and_direction(self):
         groups = {"a": ["one"], "b": ["two"]}

@@ -24,8 +24,8 @@ Treat the preview as private. It can include live device names. Keep it out of G
 
 ## Scope
 
-The initial managed groups are CosmosNas and CosmosNvr. The initial managed policies are
-CosmosMediaProxy and CosmosNvrProxy. Management is opt-in with `managed = true;` per entry.
+The managed groups are CosmosNas and CosmosNvr. The managed policies are
+CosmosMediaProxy, CosmosNvrProxy and CosmosKnowledgeNFS. Management is opt-in with `managed = true;` per entry.
 Only owner-controlled Cosmos groups with explicit, nonempty membership and simple one-way TCP or UDP
 allow rules with explicit ports qualify. No delete operation exists. Removing an entry or turning off
 management leaves the live object alone. A membership replacement can remove peers or change access

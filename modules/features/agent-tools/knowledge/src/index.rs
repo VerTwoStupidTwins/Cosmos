@@ -12,17 +12,22 @@ pub async fn sync(db: &mut Client, c: &Config, b: Book, reset: bool) -> Result<V
     let revision = hash(&serde_json::to_string(&(&b.titles, &b.docs))?);
     let names: Vec<_> = b.titles.keys().cloned().collect();
     let ids: Vec<_> = b.docs.keys().cloned().collect();
+    // A partial NAS tree must never silently retire an entire wiki, even on rebuild.
+    if let Some(row) = tx
+        .query_opt(
+            "SELECT name FROM wiki.collections WHERE NOT(name=ANY($1)) LIMIT 1",
+            &[&names],
+        )
+        .await?
+    {
+        anyhow::bail!("missing indexed wiki {}", row.get::<_, String>(0));
+    }
     if reset {
         tx.execute("DELETE FROM wiki.collections", &[]).await?;
     }
     let removed = tx
         .execute("DELETE FROM wiki.documents WHERE NOT(id=ANY($1))", &[&ids])
         .await?;
-    tx.execute(
-        "DELETE FROM wiki.collections WHERE NOT(name=ANY($1))",
-        &[&names],
-    )
-    .await?;
     for (key, title) in b.titles {
         tx.execute("INSERT INTO wiki.collections VALUES ($1,$2) ON CONFLICT(name) DO UPDATE SET title=excluded.title",&[&key,&title]).await?;
     }

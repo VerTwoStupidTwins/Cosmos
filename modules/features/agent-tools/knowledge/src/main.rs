@@ -1,4 +1,4 @@
-//! Only validated Markdown crosses the publication boundary. Read tools never access the filesystem.
+//! Index only validated Markdown. Read tools never access the filesystem.
 mod index;
 mod library;
 mod mcp;
@@ -7,7 +7,6 @@ use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use serde_json::{Value, json};
 use std::{
-    fs,
     io::{Read, Write},
     path::PathBuf,
     process::{Command, Stdio},
@@ -18,12 +17,6 @@ use tokio_postgres::{Client, NoTls};
 struct Args {
     #[arg(long, env = "KNOWLEDGE_ROOT")]
     root: Option<PathBuf>,
-    #[arg(
-        long,
-        env = "KNOWLEDGE_SNAPSHOT",
-        default_value = "/var/lib/knowledge/incoming/catalog.json"
-    )]
-    snapshot: PathBuf,
     #[command(flatten)]
     config: Config,
     #[command(subcommand)]
@@ -50,8 +43,6 @@ enum Op {
     },
     Request,
     Lint,
-    Publish,
-    Receive,
     Index,
     Rebuild,
     List,
@@ -127,67 +118,18 @@ async fn query(c: &Config, op: Op) -> Result<Value> {
         .collect();
     Ok(json!({"results":results}))
 }
-fn receive(snapshot: &std::path::Path) -> Result<()> {
-    let mut buf = Vec::new();
-    std::io::stdin()
-        .take(32 * 1024 * 1024 + 1)
-        .read_to_end(&mut buf)?;
-    ensure!(buf.len() <= 32 * 1024 * 1024, "oversize snapshot");
-    let files: library::Files = serde_json::from_slice(&buf)?;
-    let next = library::parse(&files)?;
-    // An offline mount or a single exported bundle must not drop other collections.
-    if snapshot.try_exists()? {
-        let previous: library::Files = serde_json::from_slice(&fs::read(snapshot)?)?;
-        for key in previous
-            .keys()
-            .filter(|k| k.ends_with("/index.md") && k.matches('/').count() == 1)
-        {
-            ensure!(
-                next.titles.contains_key(key.split('/').next().unwrap()),
-                "missing previously published root {key}"
-            );
-        }
-    }
-    let path = snapshot.with_extension(format!("{}.tmp", std::process::id()));
-    let mut f = fs::File::create_new(&path)?;
-    use std::os::unix::fs::PermissionsExt;
-    f.set_permissions(fs::Permissions::from_mode(0o640))?;
-    f.write_all(&buf)?;
-    f.sync_all()?;
-    fs::rename(path, snapshot)?;
-    Ok(())
-}
 #[tokio::main]
 async fn main() -> Result<()> {
-    let Args {
-        root,
-        snapshot,
-        config,
-        op,
-    } = Args::parse();
+    let Args { root, config, op } = Args::parse();
     let result = match op {
-        Op::Lint | Op::Publish => {
+        Op::Lint => {
             let root = match root {
                 Some(p) => p,
                 None => PathBuf::from(std::env::var("HOME")?).join("Knowledge/wikis"),
             };
             let files = library::load(&root)?;
             let b = library::parse(&files)?;
-            if matches!(op, Op::Publish) {
-                let mut proc = Command::new("ssh")
-                    .args([
-                        "-T",
-                        "-o",
-                        "BatchMode=yes",
-                        "lugh.netbird.cloud",
-                        "knowledge receive",
-                    ])
-                    .stdin(Stdio::piped())
-                    .spawn()?;
-                serde_json::to_writer(proc.stdin.take().context("SSH input")?, &files)?;
-                ensure!(proc.wait()?.success(), "snapshot upload failed");
-            }
-            json!({"documents":b.docs.len(),"wikis":b.titles,"published":matches!(op,Op::Publish)})
+            json!({"documents":b.docs.len(),"wikis":b.titles})
         }
         Op::Remote { args } => {
             // A constant remote command keeps user-supplied queries out of shell syntax.
@@ -211,14 +153,8 @@ async fn main() -> Result<()> {
             let parsed = Args::try_parse_from(std::iter::once("knowledge".into()).chain(args))?;
             query(&config, parsed.op).await?
         }
-        Op::Receive => {
-            receive(&snapshot)?;
-            return Ok(());
-        }
         Op::Serve => return mcp::serve(config).await,
         Op::Index | Op::Rebuild => {
-            let files = serde_json::from_slice(&fs::read(snapshot)?)?;
-            let b = library::parse(&files)?;
             let mut db = connect(&config).await?;
             ensure!(
                 db.query_one("SELECT pg_try_advisory_lock(93231108)", &[])
@@ -226,6 +162,8 @@ async fn main() -> Result<()> {
                     .get::<_, bool>(0),
                 "index already running"
             );
+            let root = root.context("indexing requires --root or KNOWLEDGE_ROOT")?;
+            let b = library::parse(&library::load(&root)?)?;
             index::sync(&mut db, &config, b, matches!(op, Op::Rebuild)).await?
         }
         other => query(&config, other).await?,

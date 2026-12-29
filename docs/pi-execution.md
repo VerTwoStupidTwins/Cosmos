@@ -48,7 +48,9 @@ separate. Missing result events after a restart do not prove the operation faile
 A worker hook is only active while its plugin is installed. It cannot sandbox an allowed shell,
 mediate arbitrary network calls or survive plugin removal. Keep privileged operations behind
 an independently enforcing broker. The service already runs as `pi-roam`, with write access to
-its own state and network access to loopback and Nabu. Worker audit events are best effort.
+its own state and the [wiki Markdown](knowledge.md) on Nisaba. It can read the book inbox and
+references. These permissions apply to every session running under the service account.
+Direct network access stays limited to loopback and Nabu. Worker audit events are best effort.
 
 ## Local image generation
 

@@ -1,8 +1,24 @@
-# modules/features/knowledge-wiki.nix — Markdown publication and private knowledge retrieval.
-{ agentTools, ... }:
+# modules/features/knowledge-wiki.nix — Private Markdown storage and search over NFSv4.
+{ agentTools, config, ... }:
 let
   models = "http://nabu.netbird.cloud:8080/v1";
-  snapshot = "/var/lib/knowledge/incoming/catalog.json";
+  inherit (config.cosmos.netbird) peers;
+  shares = {
+    wikis = {
+      mode = "rw";
+      id = 1;
+    };
+    references = {
+      mode = "ro";
+      id = 2;
+    };
+    inbox = {
+      mode = "ro";
+      id = 3;
+    };
+  };
+  exportRoot = "/srv/knowledge";
+  wikiRoot = "${exportRoot}/wikis";
 in
 {
   perSystem =
@@ -20,7 +36,7 @@ in
           ''
             export PGHOST="$TMPDIR" PGDATABASE=postgres
             export KNOWLEDGE_DATABASE="host=$PGHOST dbname=postgres"
-            export KNOWLEDGE_SNAPSHOT="$TMPDIR/snapshot.json"
+            export KNOWLEDGE_ROOT="$TMPDIR/wikis"
             initdb -D db --auth-local=peer --auth-host=reject
             pg_ctl -D db -l postgres.log -o "-k $PGHOST -h \"\"" start
             trap 'pg_ctl -D db stop' EXIT
@@ -31,6 +47,27 @@ in
   flake.modules.nixos.knowledge-archive =
     { pkgs, lib, ... }:
     let
+      # Export bind mounts so the NFSv4 pseudo-filesystem can traverse the path
+      # without making the private archive or its sync state visible.
+      exports = lib.mapAttrs' (
+        name: share:
+        lib.nameValuePair "${exportRoot}/${name}" {
+          ${peers.lugh.ip} = [
+            share.mode
+            "fsid=${toString share.id}"
+            "mountpoint"
+            "sync"
+            "subtree_check"
+            "all_squash"
+            "anonuid=1000"
+            "anongid=100"
+          ];
+        }
+      ) shares;
+      needsExports = {
+        unitConfig.RequiresMountsFor = builtins.attrNames exports;
+        unitConfig.ConditionPathIsMountPoint = "/tank";
+      };
       drive = pkgs.writeShellApplication {
         name = "knowledge-drive";
         runtimeInputs = [
@@ -68,9 +105,41 @@ in
         serviceConfig = {
           Type = "oneshot";
           RemainAfterExit = true;
-          ExecStart = "${pkgs.coreutils}/bin/install -d -m 0700 -o twins -g users /tank/knowledge";
+          # Fail closed if the NAS owner's numeric IDs ever change.
+          ExecStartPre = pkgs.writeShellScript "check-knowledge-owner" ''
+            test "$(${pkgs.coreutils}/bin/id -u twins):$(${pkgs.coreutils}/bin/id -g twins)" = 1000:100
+          '';
+          ExecStart =
+            "${pkgs.coreutils}/bin/install -d -m 0700 -o twins -g users /tank/knowledge "
+            + lib.concatMapStringsSep " " (name: "/tank/knowledge/${name}") (builtins.attrNames shares);
         };
       };
+      fileSystems = lib.mapAttrs' (
+        name: _:
+        lib.nameValuePair "${exportRoot}/${name}" {
+          device = "/tank/knowledge/${name}";
+          fsType = "none";
+          options = [
+            "bind"
+            "nofail"
+            "x-systemd.requires=knowledge-archive.service"
+          ];
+        }
+      ) shares;
+      services.nfs = {
+        server = {
+          enable = true;
+          inherit exports;
+        };
+        settings.nfsd = {
+          vers3 = false;
+          vers4 = true;
+          udp = false;
+        };
+      };
+      systemd.services.nfs-server = needsExports;
+      systemd.services.nfs-mountd = needsExports;
+      networking.firewall.interfaces."nb-wt0".allowedTCPPorts = [ 2049 ];
       backup.paths = [ "/tank/knowledge" ];
       # Initial pairing is manual. An ordinary timer run must never choose a winner
       # after a conflict, an absent array or lost synchronization state.
@@ -140,6 +209,45 @@ in
       indexer = "wiki-index";
     in
     {
+      # The kernel mounts as root. Limit traversal locally because the NAS
+      # maps requests from this trusted client to a single file owner.
+      users.groups.knowledge-access.members = [
+        "pi-roam"
+        indexer
+      ];
+      systemd.tmpfiles.rules = [ "d ${exportRoot} 0710 root knowledge-access -" ];
+      boot.supportedFilesystems = [ "nfs" ];
+      fileSystems = lib.mapAttrs' (
+        name: share:
+        lib.nameValuePair "${exportRoot}/${name}" {
+          device = "${peers.nisaba.ip}:${exportRoot}/${name}";
+          fsType = "nfs";
+          options = [
+            share.mode
+            "vers=4.2"
+            "proto=tcp"
+            "hard"
+            "nosuid"
+            "nodev"
+            "noexec"
+            "_netdev"
+            "nofail"
+            "x-systemd.automount"
+            "x-systemd.mount-timeout=30s"
+          ];
+        }
+      ) shares;
+      systemd.services.pi-roam = {
+        # Keep server startup independent of NAS availability. The parent is
+        # root-owned and the NAS enforces read-only access to both book shares.
+        serviceConfig.ReadWritePaths = [ exportRoot ];
+        environment.KNOWLEDGE_ROOT = wikiRoot;
+        path = [
+          (agentTools pkgs).knowledge
+          pkgs.poppler-utils
+          pkgs.unzip
+        ];
+      };
       users.groups.wiki-index = { };
       users.users.wiki-index = {
         isSystemUser = true;
@@ -161,20 +269,21 @@ in
       '';
       environment.systemPackages = [
         (pkgs.writeShellScriptBin "knowledge" ''
+          export KNOWLEDGE_ROOT=${wikiRoot}
           export KNOWLEDGE_MODELS=${models}
           exec ${program} "$@"
         '')
       ];
-      systemd.tmpfiles.rules = [ "d /var/lib/knowledge/incoming 2750 twins wiki-index -" ];
       systemd.services.knowledge-index = {
-        description = "Refresh published wiki sections and retry missing embeddings";
+        description = "Refresh NAS wiki sections and retry missing embeddings";
         after = [
           "postgresql-setup.service"
           "network-online.target"
         ];
         wants = [ "network-online.target" ];
         requires = [ "postgresql-setup.service" ];
-        unitConfig.ConditionPathExists = snapshot;
+        unitConfig.RequiresMountsFor = wikiRoot;
+        environment.KNOWLEDGE_ROOT = wikiRoot;
         environment.KNOWLEDGE_MODELS = models;
         serviceConfig = {
           Type = "oneshot";
@@ -187,15 +296,11 @@ in
           TimeoutStartSec = "30min";
         };
       };
-      systemd.paths.knowledge-index = {
-        wantedBy = [ "multi-user.target" ];
-        pathConfig.PathChanged = snapshot;
-      };
       systemd.timers.knowledge-index = {
         wantedBy = [ "timers.target" ];
         timerConfig = {
-          OnBootSec = "2min";
-          OnUnitInactiveSec = "15min";
+          # Retry even when a failed mount prevented the service from starting.
+          OnCalendar = "*:0/5";
         };
       };
     };

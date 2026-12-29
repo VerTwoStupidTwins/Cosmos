@@ -1,4 +1,4 @@
-//! The wire snapshot contains only authored Markdown. Parse it again on the receiving side.
+//! Load and validate the Markdown catalog before replacing indexed documents.
 use anyhow::{Context, Result, bail, ensure};
 use regex::Regex;
 use serde_json::{Value, json};
@@ -209,7 +209,7 @@ pub fn parse(files: &Files) -> Result<Book> {
             "unindexed {path}"
         )
     }
-    ensure!(!titles.is_empty(), "empty snapshot");
+    ensure!(!titles.is_empty(), "empty catalog");
     let ids: BTreeSet<_> = docs.keys().cloned().collect();
     for (id, d) in &mut docs {
         ensure!(

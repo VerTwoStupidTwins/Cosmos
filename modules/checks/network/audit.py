@@ -92,6 +92,7 @@ def audit(data):
         if not allowed:
             errors.add(f"{route}: destination firewall blocks traffic")
 
+    check("lugh", "nisaba", "tcp", 2049, "knowledge NFSv4")
     observed = set()
     sites = {}
     for source, host in hosts.items():
@@ -171,14 +172,16 @@ def audit(data):
     for name, group, ports in (
         ("CosmosMediaProxy", "CosmosNas", set(data["media"].values())),
         ("CosmosNvrProxy", "CosmosNvr", {80}),
+        ("CosmosKnowledgeNFS", "CosmosNas", {2049}),
     ):
         rule = policies.get(name)
         if rule and (rule["from"] != ["CosmosInfra"] or rule["to"] != [group]
                      or rule["bidirectional"] or rule["protocol"] != "tcp"
                      or set(rule["ports"]) != set(map(str, ports))):
-            errors.add(f"{name}: proxy grant differs from expected scope or ports")
+            errors.add(f"{name}: dedicated grant differs from expected scope or ports")
 
-    for name in ("CosmosMediaProxy", "CosmosNvrProxy", "CosmosMetrics", "CosmosLogs", "CosmosDNS"):
+    for name in ("CosmosMediaProxy", "CosmosNvrProxy", "CosmosKnowledgeNFS",
+                 "CosmosMetrics", "CosmosLogs", "CosmosDNS"):
         if name not in policies:
             errors.add(f"Missing policy {name}")
             continue

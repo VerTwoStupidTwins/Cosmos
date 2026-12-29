@@ -105,7 +105,7 @@ Backup selection, firewall rules and NetBird grants remain explicit.
 
 ## Knowledge library
 
-[Publish and search portable Markdown wikis](docs/knowledge.md) with PostgreSQL on Lugh and models on Nabu.
+[Edit portable Markdown wikis on Nisaba and search them from Odin](docs/knowledge.md). Lugh indexes them in PostgreSQL using models on Nabu.
 
 ## Secrets coverage
 

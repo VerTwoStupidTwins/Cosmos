@@ -7,7 +7,10 @@ MEDIA = (
 
 POLICY = {
     "nisaba": {
-        "mounts": {name: ["/tank"] for name in (*MEDIA, "media-subvolume", "backup-subvolume")},
+        "mounts": {
+            name: ["/tank"]
+            for name in (*MEDIA, "media-subvolume", "backup-subvolume", "knowledge-archive")
+        },
         "requires": {
             **{name: ["media-subvolume"] for name in MEDIA},
             "backup-snapshot": ["backup-subvolume"],
@@ -25,7 +28,11 @@ POLICY = {
             "miniflux": ["miniflux-dbsetup"],
         },
         "postgres": ["romm", "miniflux", "miniflux-dbsetup", "postgresqlBackup"],
-        "mounts": {"podman-wolf": ["/games"], "romm": ["/games"]},
+        "mounts": {
+            "podman-wolf": ["/games"],
+            "romm": ["/games"],
+            "knowledge-index": ["/srv/knowledge/wikis"],
+        },
     },
     "nabu": {"mounts": {"podman-radiance": ["/models"]}},
 }
