@@ -13,7 +13,7 @@
     virtualisation.oci-containers.containers.ignition-db = {
       # Docker Hub's official PostgreSQL 17 image. Major upgrades require a dump and restore.
       image = "docker.io/library/postgres:17-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8";
-      # Only the Gateway joins this network namespace. Publish its UI for SSH forwarding.
+      # Only the Gateway joins this network namespace. Only nginx needs the UI on lugh’s loopback.
       ports = [ "127.0.0.1:8088:8088" ];
       # Peer authentication handles maintenance. Discard the random bootstrap password.
       entrypoint = "/bin/bash";
@@ -43,11 +43,14 @@
       "d /var/lib/ignition 0700 - - -"
       "d /var/lib/ignition-db 0700 999 999 -"
     ];
-    monitor.units = [
-      "podman-ignition"
-      "podman-ignition-db"
-    ];
-    monitor.ports.ignition = 8088;
+    web.sites.ignition = {
+      port = 8088;
+      listener = "ignition";
+      monitoredUnits = [ "podman-ignition" ];
+      # Perspective sessions use WebSockets through the same private HTTPS endpoint.
+      websockets = true;
+    };
+    monitor.units = [ "podman-ignition-db" ];
 
     # A copy of live PostgreSQL files would be inconsistent.
     backup.exclude = [ "/var/lib/ignition-db/cluster" ];

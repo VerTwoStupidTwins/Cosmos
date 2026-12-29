@@ -24,10 +24,14 @@ Config: [`system.nix`](system.nix) · disks: [`disko.nix`](disko.nix)
 
 ## Ignition trial
 
-Run `ssh -N -L 8088:127.0.0.1:8088 lugh` on your workstation and keep it open.
-Visit <http://127.0.0.1:8088> and select **Ignition** (Standard) during commissioning.
-Review the license agreement, create the administrator and finish setup without a license key.
-Use the same URL in Designer Launcher. Reset the two-hour trial manually in the Gateway.
+On a private NetBird client, open <https://ignition.gatica.one> and use the same URL
+in Designer Launcher. Select **Ignition** (Standard) during commissioning, review the
+license agreement, create the administrator and finish setup without a license key.
+Reset the two-hour trial manually in the Gateway.
+
+Under Network → Network Settings → Web Server, enable **Use Proxy Forwarded Headers** so the Gateway
+recognizes HTTPS behind nginx. Keep the internal HTTP port at 8088. For local troubleshooting,
+run `ssh -N -L 8088:127.0.0.1:8088 lugh` and visit <http://127.0.0.1:8088>.
 
 The nightly backup includes `/var/lib/ignition`. Export a Gateway backup before upgrades.
 Check startup with `journalctl -u podman-ignition -f`.
