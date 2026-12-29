@@ -19,11 +19,58 @@ let
   };
   exportRoot = "/srv/knowledge";
   wikiRoot = "${exportRoot}/wikis";
+  knowledgeClient =
+    pkgs:
+    pkgs.writeShellApplication {
+      name = "knowledge";
+      runtimeInputs = [
+        pkgs.openssh
+        pkgs.rsync
+      ];
+      text = ''
+        usage="Usage: knowledge ingest FILE [FILE ...]  (alias: injest)"
+        case "''${1:-}" in
+          ingest|injest)
+            shift
+            case "''${1:-}" in
+              -h|--help) echo "$usage"; exit 0 ;;
+              "") echo "$usage" >&2; exit 2 ;;
+            esac
+            for file in "$@"; do
+              if [[ ! -f "$file" || ! -r "$file" || -L "$file" ]]; then
+                printf 'Expected a readable local file: %s\n' "$file" >&2
+                exit 2
+              fi
+            done
+            for file in "$@"; do
+              # A relative name containing a colon can look like an rsync host.
+              [[ "$file" = /* ]] || file="./$file"
+              changes=$(rsync --ignore-existing --itemize-changes --perms --chmod=F600 --times \
+                --rsync-path='mountpoint -q /tank && test -d /tank/knowledge/inbox && rsync' \
+                -- "$file" nisaba.netbird.cloud:/tank/knowledge/inbox/)
+              if [[ -n "$changes" ]]; then
+                printf 'Uploaded to the Nisaba inbox: %s\n' "''${file##*/}"
+              else
+                printf 'Skipped existing inbox file: %s\n' "''${file##*/}"
+              fi
+            done ;;
+          help|-h|--help)
+            if [[ "''${2:-}" != ingest && "''${2:-}" != injest ]]; then
+              ${pkgs.lib.getExe (agentTools pkgs).knowledge} "$@"
+            fi
+            echo "$usage" ;;
+          search|read|related|sources|status|stats|list|serve)
+            exec ${pkgs.lib.getExe (agentTools pkgs).knowledge} remote "$@" ;;
+          *) exec ${pkgs.lib.getExe (agentTools pkgs).knowledge} "$@" ;;
+        esac
+      '';
+    };
 in
 {
   perSystem =
     { pkgs, ... }:
     {
+      packages.knowledge-client = knowledgeClient pkgs;
       checks.knowledge =
         pkgs.runCommand "knowledge-integration"
           {
@@ -179,17 +226,7 @@ in
   flake.modules.nixos.knowledge-client =
     { pkgs, lib, ... }:
     let
-      client = pkgs.writeShellApplication {
-        name = "knowledge";
-        runtimeInputs = [ pkgs.openssh ];
-        text = ''
-          case "''${1:-}" in
-            search|read|related|sources|status|stats|list|serve)
-              exec ${lib.getExe (agentTools pkgs).knowledge} remote "$@" ;;
-            *) exec ${lib.getExe (agentTools pkgs).knowledge} "$@" ;;
-          esac
-        '';
-      };
+      client = knowledgeClient pkgs;
     in
     {
       environment.systemPackages = [ client ];

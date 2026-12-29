@@ -45,11 +45,17 @@ knowledge status
 
 ## Add a book
 
-From a desktop with SSH access to Nisaba, send the original into the inbox.
+On Odin, use the desktop client to upload one or more files over SSH to Nisaba.
 
 ```sh
-rsync -a --ignore-existing ./book.epub nisaba.netbird.cloud:/tank/knowledge/inbox/
+knowledge ingest ~/Downloads/book.epub
+knowledge ingest ~/Downloads/"Another book.pdf" ~/Downloads/notes.epub
 ```
+
+`knowledge injest` is an alias. The command keeps the local originals and
+skips filenames already in the inbox. Rename a different edition before
+uploading it. To use the client from the Cosmos checkout before rebuilding
+Odin, run `nix run .#knowledge-client -- ingest ~/Downloads/book.epub`.
 
 In a private Pi Roam session, ask Hermes to read `/srv/knowledge/wikis/AGENTS.md`
 and the target wiki's guide, inspect the book in `/srv/knowledge/inbox`, check
