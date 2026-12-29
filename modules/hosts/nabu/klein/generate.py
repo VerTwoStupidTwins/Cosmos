@@ -17,6 +17,9 @@ SDXL = (30, 5.5, "dpm++2m", "karras")
 PRESETS = {
     "klein": (4, 1, "euler", None),
     "zimage": (8, 1, "euler", None),
+    "anima": (30, 4.5, "er_sde", None),
+    "moss": (8, 1, "euler", None),
+    "chroma": (30, 3, "euler", None),
     "animagine": (28, 5, "euler_a", None),
     "animagine31": (28, 7, "euler_a", None),
     "noobai": (28, 5, "euler_a", None),
@@ -33,6 +36,13 @@ def parameters(request):
     prompt = request.get("prompt")
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt.encode()) > 4096:
         raise ValueError()
+    # Only the adapter may set backend arguments or choose LoRA files.
+    if any(tag in prompt.lower() for tag in ("sd_cpp_extra_args", "<lora:", "<lyco:")):
+        raise ValueError()
+    if MODEL == "moss":
+        # Merging the eight-step adapter into quantized weights loses its deltas.
+        extra = {"lora": [{"path": "/m/moss/lora.safetensors", "multiplier": 1.0}]}
+        prompt += f" <sd_cpp_extra_args>{json.dumps(extra)}</sd_cpp_extra_args>"
     if request.get("n", 1) != 1 or request.get("response_format", "b64_json") != "b64_json":
         raise ValueError()
     sizes = SMALL if MODEL == "realistic-vision" else SIZES
@@ -61,7 +71,8 @@ def backend(method, path, timeout, payload=None):
 
 
 def generate(payload):
-    raw = backend("POST", "/sdapi/v1/txt2img", 180, payload)
+    timeout = 420 if MODEL in {"chroma", "anima", "moss"} else 180
+    raw = backend("POST", "/sdapi/v1/txt2img", timeout, payload)
     images = json.loads(raw)["images"]
     if not isinstance(images, list) or len(images) != 1:
         raise ValueError()

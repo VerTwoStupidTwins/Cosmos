@@ -22,6 +22,9 @@
         zimage = 7867;
         animagine31 = 7868;
         noobai = 7869;
+        anima = 7870;
+        moss = 7871;
+        chroma = 7872;
       };
       launcher = pkgs.writeShellApplication {
         name = "p100-image";

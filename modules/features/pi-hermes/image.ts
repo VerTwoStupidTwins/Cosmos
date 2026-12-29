@@ -4,6 +4,7 @@ import { defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
 const generators = {
   klein: "Klein 9B", animagine: "Animagine XL 4.0 Opt", zimage: "Z-Image Turbo",
   animagine31: "Animagine XL 3.1", noobai: "NoobAI XL 1.1",
+  anima: "Anima Aesthetic v1.1", moss: "MOSS-Image SFT Q8", chroma: "Chroma1-HD Q6_K",
   realvis: "RealVisXL v5", pony: "Realism Pony v3", lustify: "Lustify v2",
   bigasp: "BigASP v2", "realistic-vision": "Realistic Vision v6 B1",
 };
@@ -14,9 +15,9 @@ const failure = (text: string) => ({isError: true, output: [{type: "text" as con
 export function imageTool(baseUrl: string | undefined, send = fetch) {
   return defineTool({
     name: "cosmos_image", direct: true, scope: "main", callers: ["model"],
-    description: "Generate one local image on Nabu. Use the requested model first. For anime use animagine (4.0), animagine31 (3.1) or noobai (NoobAI XL 1.1). Choose animagine by default for anime, realvis for photo portraits, zimage for Z-Image Turbo. Default klein. Use only for explicit image creation requests. Supply a visual description and optional format. The image is returned in this chat.",
+    description: "Generate one local image on Nabu. Honor explicit model requests. Use anima for Anima Aesthetic, moss for MOSS-Image and chroma for Chroma1-HD. For anime use animagine (4.0), animagine31 (3.1) or noobai (NoobAI XL 1.1). Choose animagine by default for anime, realvis for photo portraits, zimage for Z-Image Turbo. Default klein. Use only for explicit image creation requests. Supply a visual description and optional format. The image is returned in this chat.",
     parameters: obj({
-      model: opt(oneOf("klein", "animagine", "animagine31", "noobai", "zimage", "realvis", "pony", "lustify", "bigasp", "realistic-vision")),
+      model: opt(oneOf("klein", "animagine", "animagine31", "noobai", "anima", "moss", "chroma", "zimage", "realvis", "pony", "lustify", "bigasp", "realistic-vision")),
       prompt: str({max: 4096}), format: opt(oneOf("square", "portrait", "landscape"))}),
     execute: async ({prompt, model = "klein", format = "square"}, api, context) => {
       if (!Object.hasOwn(generators, model)) return failure("Unknown image model.");

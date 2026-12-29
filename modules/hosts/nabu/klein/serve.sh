@@ -14,6 +14,22 @@ port=$2
 devices=(--device /dev/nvidia0)
 backend=all=cuda0
 case "$model" in
+  anima)
+    weights=(--eager-load --diffusion-model /m/anima-aesthetic-v1.1.safetensors
+      --llm /m/qwen_3_06b_base.safetensors --vae /m/qwen_image_vae.safetensors) ;;
+  chroma|moss)
+    devices+=(--device /dev/nvidia1)
+    backend=all=cuda0,te=cuda1
+    if [[ $model == chroma ]]; then
+      weights=(--eager-load --diffusion-model /m/Chroma1-HD-Q6_K.gguf
+        --t5xxl /m/t5-v1_1-xxl-encoder-Q8_0.gguf --vae /m/ae.safetensors)
+    else
+      # The encoder's embedded tokenizer differs from the one MOSS trained with.
+      test -s "$models/moss/lora.safetensors"
+      weights=(--eager-load --diffusion-model /m/moss/MOSS-Image-SFT-Q8_0.gguf
+        --llm /m/moss/Qwen3.5-9B-Q8_0.gguf --vae /m/moss/diffusion_pytorch_model.safetensors
+        --tokenizer /m/moss/tokenizer.json --lora-model-dir /m/moss --lora-apply-mode at_runtime)
+    fi ;;
   klein|zimage)
     devices+=(--device /dev/nvidia1 -e "SD_TP_DEVICES=CUDA0,CUDA1")
     backend=all=cuda0,diffusion=tp,te=cuda1

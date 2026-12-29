@@ -57,6 +57,7 @@ The optional `model` argument defaults to `klein`. Ask for a model by its
 [image model ID](../modules/hosts/nabu/README.md#image-generation) to switch within the P100 group.
 For example, ask “Use animagine for a portrait of a lighthouse keeper in a raincoat.”
 Use `animagine31` for Animagine XL 3.1 or `noobai` for NoobAI XL 1.1. The original `animagine` selects 4.0 Opt.
+For Anima Aesthetic use `anima`, for MOSS-Image SFT use `moss`, and for Chroma1-HD use `chroma`.
 In a fresh private Hermes chat, ask “Generate a landscape watercolor of a blue observatory at dusk.”
 The PNG appears below the `cosmos_image` activity in chat and remains available in Steps.
 Select it to open the viewer or download it. This direct tool is available to the main

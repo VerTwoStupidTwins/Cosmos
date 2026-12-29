@@ -31,7 +31,8 @@ Config: [`system.nix`](system.nix) · disks: [`disko.nix`](disko.nix)
 ## Image generation
 
 The `card-p100` group keeps one generator resident for ten idle minutes. A different
-model request swaps just this group. Klein and Z-Image Turbo use both P100s, so the
+model request swaps just this group. MOSS and Chroma put the text encoder on the second P100.
+Klein and Z-Image Turbo also use both P100s, so the
 single-card checkpoints share the group to avoid competing for the same memory.
 
 | Request ID | Checkpoint | P100s | Steps |
@@ -41,6 +42,9 @@ single-card checkpoints share the group to avoid competing for the same memory.
 | `animagine` | Animagine XL 4.0 Opt | First | 28 |
 | `animagine31` | Animagine XL 3.1 | First | 28 |
 | `noobai` | NoobAI XL 1.1 | First | 28 |
+| `anima` | Anima Aesthetic v1.1 | First | 30 |
+| `moss` | MOSS-Image SFT Q8 with DMD | Both | 8 |
+| `chroma` | Chroma1-HD Q6_K | Both | 30 |
 | `realistic-vision` | Realistic Vision v6 B1 with MSE VAE | First | 25 |
 | `realvis` | RealVisXL v5 | First | 30 |
 | `pony` | Realism Pony v3 VAE | First | 30 |
@@ -52,7 +56,7 @@ available after logout. For Klein the user unit is `klein`, for others it is
 `p100-<id>`. Each has a ready path, lease socket and service. If an existing
 login missed the new units, run `systemctl --user daemon-reload` and start the
 corresponding path, for example `systemctl --user start p100-animagine-ready.path`.
-Leave loopback ports 7860 through 7869 free for these containers. The adapter
+Leave loopback ports 7860 through 7872 free for these containers. The adapter
 uses a distinct port per model to avoid returning the previous generator's output.
 
 From Nabu, use the OpenAI images endpoint. The first call includes model loading.

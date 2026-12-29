@@ -17,3 +17,22 @@ c48bfd159cd7a6507b128685e963c398fa72399cefafaf603781df50ce836cc7  Realistic_Visi
 e3c47aedb06418c6c331443cd89f2b3b3b34b7ed2102a3d4c4408a8d35aad6b0  animagine-xl-3.1.safetensors
 # https://huggingface.co/Laxhar/noobai-XL-1.1/tree/814a274af2b8097c0828819d561ec74c7d0c6cea
 6681e8e4b134c81f16533acedb0d406d7e5e366e1624b4105178c64d00b05d51  NoobAI-XL-v1.1.safetensors
+# https://huggingface.co/circlestone-labs/Anima/tree/1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101/split_files
+3c1868387a3a1ff504bbb87c33678321965ead381fcf87afbd0264daa600c082  anima-aesthetic-v1.1.safetensors
+cd2a512003e2f9f3cd3c32a9c3573f820bb28c940f73c57b1ddaa983d9223eba  qwen_3_06b_base.safetensors
+a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f  qwen_image_vae.safetensors
+# https://huggingface.co/silveroxides/Chroma1-HD-GGUF/tree/d3b77bf4eb5b84c0b50e9a1e83f6e8074ed85f82
+53d3619d77acfa8ee78c700cca1eb45a6c856e6d9563301140a3a04957657379  Chroma1-HD-Q6_K.gguf
+# https://huggingface.co/city96/t5-v1_1-xxl-encoder-gguf/tree/005a6ea51a7d0b84d677b3e633bb52a8c85a83d9
+9ec60f6028534b7fe5af439fcb535d75a68592a9ca3fcdeb175ef89e3ee99825  t5-v1_1-xxl-encoder-Q8_0.gguf
+# Chroma reuses the local Z-Image autoencoder.
+afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38  ae.safetensors
+# https://huggingface.co/leejet/MOSS-Image-SFT-GGUF/tree/2df0cb525ccf55467c6f8a9ee52fa8310db23b34
+740040af6492ae5f951d5b7a8cb56927c1a02e64696f4bd4bd124bb798ce5635  moss/MOSS-Image-SFT-Q8_0.gguf
+# https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/tree/3885219b6810b007914f3a7950a8d1b469d598a5
+809626574d0cb43d4becfa56169980da2bb448f2299270f7be443cb89d0a6ae4  moss/Qwen3.5-9B-Q8_0.gguf
+# https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT/tree/f972bd4b4b9e3852133cc5da954d87bc32cd8fb9
+06b9509352d2af50381ab2247e083b80d32d5c0aba91c272ca9ff729b6a0e523  moss/tokenizer.json
+c3bdf94dc67ec69b30ea9fe1fa8340085679cae64d019f7c7e4a9921f1a7f17a  moss/diffusion_pytorch_model.safetensors
+# https://huggingface.co/lodestones/MOSS-Image-SFT-8-steps-dmd/tree/f95df83b5e90ae91ea412434b3f9b7f1c8c6314f
+4abb14e39c1a59018907581e609f43616ec6810126144ec2b1d2e6f8969628fe  moss/lora.safetensors
