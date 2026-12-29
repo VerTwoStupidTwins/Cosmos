@@ -16,7 +16,7 @@ class BookTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         base = Path(tmp.name)
-        for key in ("QUEUE", "REPORTS", "INBOX"):
+        for key in ("QUEUE", "REPORTS", "INBOX", "WIKIS"):
             path = base / key
             path.mkdir()
             self.enterContext(patch.object(reader, key, path))
@@ -31,8 +31,14 @@ class BookTest(unittest.TestCase):
             doc.set_toc([[1, str(n), n + 1] for n in range(4)])
             doc.save(self.file)
         self.cloud = self.enterContext(patch.object(reader, "astra", return_value="Astra analysis"))
-        self.local = self.enterContext(patch.object(reader, "nabu", side_effect=lambda prompt, images:
-            "Difficulty: 9" if "Chapter-2" in prompt else "Difficulty: 2"))
+        def model(prompt, images, schema=None):
+            if schema:
+                return reader.json.dumps(dict(wiki="example", category="Testing", concepts=[
+                    dict(title="Example", description="Example concept", evidence="A test claim.",
+                         section=1, related=["made.up"]), dict(title="Invalid", section=999)]))
+            return "Difficulty: 9" if "Chapter-2" in prompt else "Difficulty: 2"
+
+        self.local = self.enterContext(patch.object(reader, "nabu", side_effect=model))
         self.enterContext(patch("sys.stdout", new=io.StringIO()))
 
     def submit(self, mode):
@@ -47,6 +53,23 @@ class BookTest(unittest.TestCase):
     def test_local(self):
         result = self.run_job(self.submit("local"))
         self.assertIn("PDF page 4", result)
+        self.cloud.assert_not_called()
+
+    def test_discovery(self):
+        digest = hashlib.sha256(self.file.read_bytes()).hexdigest()
+        header = f"local\0{digest}\0{self.file.name}\0"
+        hints = dict(folder="03 - Process mining", url="https://example.org/book.pdf")
+        reader.submit((header + reader.json.dumps(hints)).encode())
+        request = reader.json.loads((reader.QUEUE / f"{digest}-local.json").read_text())
+        self.assertIn("manufacturing / Process mining", self.run_job(request))
+        proposal = reader.json.loads((reader.REPORTS / f"{digest}-local.json").read_text())
+        self.assertEqual(proposal["url"], hints["url"])
+        self.assertEqual(len(proposal["concepts"]), 1)
+        self.assertEqual(proposal["concepts"][0]["locator"], "PDF page 1")
+        self.assertEqual(proposal["concepts"][0]["related"], [])
+        for bad in [dict(folder="../bad"), dict(url="file:///dev/null"), dict(mode="deep")]:
+            with self.assertRaises(reader.Problem):
+                reader.submit((header + reader.json.dumps(bad)).encode())
         self.cloud.assert_not_called()
 
     def test_hybrid(self):

@@ -24,7 +24,12 @@ let
   };
   exportRoot = "/srv/knowledge";
   wikiRoot = "${exportRoot}/wikis";
-  readerPython = pkgs: pkgs.python3.withPackages (ps: [ ps.pymupdf ]);
+  readerPython =
+    pkgs:
+    pkgs.python3.withPackages (ps: [
+      ps.pymupdf
+      ps.pyyaml
+    ]);
   # Use the same pinned provider and OAuth implementation as Pi Roam. The
   # reader has its own state so the chat service never needs internet access.
   astra =
@@ -50,56 +55,21 @@ let
         pkgs.coreutils
       ];
       text = ''
-        usage="Usage: knowledge ingest FILE [FILE ...] [--mode local|hybrid|deep]  (alias: injest)"
+        usage="Usage: knowledge ingest PATH [PATH ...] [--recursive] [--plan] [--mode local|hybrid|deep]  (alias: injest)"
         case "''${1:-}" in
           ingest|injest)
             shift
-            case "''${1:-}" in
-              -h|--help) echo "$usage"; exit 0 ;;
-              "") echo "$usage" >&2; exit 2 ;;
-            esac
-            mode=""
-            files=()
-            while (( $# )); do
-              case "$1" in
-                --mode)
-                  if [[ -n "$mode" || ! "''${2:-}" =~ ^(local|hybrid|deep)$ ]]; then
-                    echo "$usage" >&2; exit 2
-                  fi
-                  mode=$2
-                  shift 2 ;;
-                --) shift; files+=("$@"); break ;;
-                *) files+=("$1"); shift ;;
-              esac
+            exec ${readerPython pkgs}/bin/python3 -EsB ${./knowledge-wiki}/ingest.py "$@" ;;
+          integrate)
+            shift
+            if [[ ! "''${1:-}" =~ ^[a-f0-9]{64}-(local|hybrid|deep)$ ]]; then
+              echo 'Usage: knowledge integrate ID [--apply] [--approve-wiki NAME]' >&2; exit 2
+            fi
+            # SSH parses the command using a remote shell. Restrict every word.
+            for arg in "$@"; do
+              [[ "$arg" =~ ^[a-z0-9-]+$ ]] || exit 2
             done
-            if (( ! ''${#files[@]} )); then echo "$usage" >&2; exit 2; fi
-            for file in "''${files[@]}"; do
-              if [[ -n "$mode" && ! "''${file,,}" =~ \.(epub|pdf)$ ]]; then
-                echo "Analysis requires a PDF or EPUB." >&2; exit 2
-              fi
-              if [[ ! -f "$file" || ! -r "$file" || -L "$file" ]]; then
-                printf 'Expected a readable local file: %s\n' "$file" >&2
-                exit 2
-              fi
-            done
-            for file in "''${files[@]}"; do
-              # A relative name containing a colon can look like an rsync host.
-              [[ "$file" = /* ]] || file="./$file"
-              if [[ -n "$mode" ]]; then digest=$(sha256sum < "$file"); fi
-              changes=$(rsync --ignore-existing --itemize-changes --perms --chmod=F600 --times \
-                --rsync-path='mountpoint -q /tank && test -d /tank/knowledge/inbox && rsync' \
-                -- "$file" nisaba.netbird.cloud:/tank/knowledge/inbox/)
-              if [[ -n "$changes" ]]; then
-                printf 'Uploaded to the Nisaba inbox: %s\n' "''${file##*/}"
-              else
-                printf 'Skipped existing inbox file: %s\n' "''${file##*/}"
-              fi
-              if [[ -n "$mode" ]]; then
-                # The SSH command is constant. Never interpolate book names into a shell.
-                printf '%s\0%s\0%s' "$mode" "''${digest%% *}" "''${file##*/}" |
-                  ssh -T -o BatchMode=yes lugh.netbird.cloud 'knowledge submit'
-              fi
-            done ;;
+            exec ssh -t lugh.netbird.cloud "sudo -u pi-roam /run/current-system/sw/bin/knowledge integrate $*" ;;
           chatgpt-login)
             exec ssh -t -o ExitOnForwardFailure=yes -L 127.0.0.1:1455:127.0.0.1:1455 \
               lugh.netbird.cloud 'sudo -u wiki-reader /run/current-system/sw/bin/knowledge-chatgpt-login' ;;
@@ -117,6 +87,7 @@ let
             fi
             echo "$usage"
             echo '       knowledge books [ID]'
+            echo '       knowledge integrate ID [--apply] [--approve-wiki NAME]'
             echo '       knowledge chatgpt-login' ;;
           search|read|related|sources|status|stats|list|serve)
             exec ${pkgs.lib.getExe (agentTools pkgs).knowledge} remote "$@" ;;
@@ -130,17 +101,19 @@ in
     { pkgs, ... }:
     {
       packages.knowledge-client = knowledgeClient pkgs;
-      checks.knowledge-reader = pkgs.runCommand "knowledge-reader-tests" { } ''
-        cp -r ${./knowledge-wiki} reader
-        cd reader
-        ${readerPython pkgs}/bin/python3 -B test_reader.py
-        cd ..
-        ln -s ${piRoamPackage pkgs}/lib/node_modules node_modules
-        echo '{"prompt":"sample","images":[]}' | ${pkgs.nodejs_26}/bin/node \
-          --import ./reader/test_astra.mjs reader/astra.mjs > result
-        grep -qx reviewed result
-        touch "$out"
-      '';
+      checks.knowledge-reader =
+        pkgs.runCommand "knowledge-reader-tests" { nativeBuildInputs = [ (agentTools pkgs).knowledge ]; }
+          ''
+            cp -r ${./knowledge-wiki} reader
+            cd reader
+            ${readerPython pkgs}/bin/python3 -B -m unittest discover
+            cd ..
+            ln -s ${piRoamPackage pkgs}/lib/node_modules node_modules
+            echo '{"prompt":"sample","images":[]}' | ${pkgs.nodejs_26}/bin/node \
+              --import ./reader/test_astra.mjs reader/astra.mjs > result
+            grep -qx reviewed result
+            touch "$out"
+          '';
       checks.knowledge =
         pkgs.runCommand "knowledge-integration"
           {
@@ -320,7 +293,7 @@ in
       indexer = "wiki-index";
       reader = "wiki-reader";
       python = "${readerPython pkgs}/bin/python3";
-      runReader = "${python} -I ${./knowledge-wiki/reader.py}";
+      runReader = "${python} -EsB ${./knowledge-wiki}/reader.py";
     in
     {
       # The kernel mounts as root. Limit traversal locally because the NAS
@@ -385,7 +358,11 @@ in
       ];
       systemd.services.knowledge-reader = {
         description = "Analyze owner-submitted books for Hermes";
-        unitConfig.RequiresMountsFor = "${exportRoot}/inbox";
+        unitConfig.RequiresMountsFor = [
+          "${exportRoot}/inbox"
+          wikiRoot
+        ];
+        environment.KNOWLEDGE_ROOT = wikiRoot;
         environment.KNOWLEDGE_MODELS = models;
         path = [ (astra pkgs) ];
         serviceConfig = {
@@ -437,7 +414,9 @@ in
         '')
         (pkgs.writeShellScriptBin "knowledge" ''
           case "''${1:-}" in
-            submit|books) exec ${runReader} "$@" ;;
+            submit|books|integrate)
+              export KNOWLEDGE_LINT=${program}
+              exec ${runReader} "$@" ;;
           esac
           export KNOWLEDGE_ROOT=${wikiRoot}
           export KNOWLEDGE_MODELS=${models}

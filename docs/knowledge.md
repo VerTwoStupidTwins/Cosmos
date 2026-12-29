@@ -57,6 +57,32 @@ skips filenames already in the inbox. Rename a different edition before
 uploading it. To use the client from the Cosmos checkout before rebuilding
 Odin, run `nix run .#knowledge-client -- ingest ~/Downloads/book.epub`.
 
+### Preview a folder
+
+```sh
+knowledge ingest ~/Downloads/ingest --recursive --plan --mode hybrid
+```
+
+The preview runs locally with no SSH, uploads or model calls. It checks PDF and
+EPUB files, counts pages, samples the first two pages and compares SHA-256
+digests with the Markdown snapshot in `~/Knowledge/wikis`. Set `KNOWLEDGE_ROOT`
+to a fresher local catalog if available. A matching Markdown list entry such
+as `- [Book title](https://example.org/book.pdf)` supplies an optional citation
+URL. The client never follows these links.
+
+Subject folders can have numeric prefixes. A recognized folder takes priority
+over keywords and approximate matches. Review the proposed destinations,
+especially loose files and books that span multiple disciplines. The reader
+uses the current NAS catalog and the book synthesis, so its proposals may
+differ from the preview. The preview cannot detect an existing inbox filename
+on the server or guarantee that later pages will render correctly.
+
+Recursive intake skips hidden entries, symlinks and unsupported files, and
+keeps one copy of each distinct book in the batch. Rename conflicting basenames
+before uploading. A known source is flagged for review and may be resubmitted.
+Remove `--plan` to run the command. Specifying a mode requests analysis of
+**every selected book**. Try one small folder first.
+
 ### Request analysis
 
 Plain `knowledge ingest` only uploads. To have Lugh prepare a reviewable draft,
@@ -107,6 +133,36 @@ Deep also sends the resulting notes for synthesis. Use only books you have
 permission to share. Two model calls per selected section plus deep synthesis
 can consume substantial plan usage. No other wiki pages, personal memory, chat
 history or tool access are included. There is no automatic API-key fallback.
+
+### Review proposed topics
+
+Nabu suggests up to five concepts per book using the synthesis, selected
+section notes and existing concept titles. Lugh attaches physical page or
+chapter ranges from the extraction and drops unknown related IDs. For long
+books this is a starting point. Check the underlying passage for each claim.
+
+```sh
+knowledge books
+knowledge books ID
+knowledge integrate ID
+knowledge integrate ID --apply
+```
+
+Use the ID from the listing. Integration uses sudo on Lugh as `pi-roam`.
+Without `--apply` it prepares and lints a disposable Markdown copy and shows
+the diff. To create a new top-level wiki, use its proposed name explicitly,
+for example `knowledge integrate ID --apply --approve-wiki metrology`.
+A new subject within an existing wiki only needs `--apply`. If the destination
+or draft is wrong, leave it unapplied and ask Hermes for a revised edit.
+Resubmit older books to generate a structured proposal.
+
+Apply recomputes the diff against the current library and checks the original
+inbox file and report. Avoid simultaneous manual edits. It adds a source record,
+citations and return links, creates missing subject indexes, records the change
+in the log and marks affected concepts as drafts. An exact normalized title
+or alias in the target wiki extends the existing page. Check synonyms for
+duplicates. The search timer picks up validated changes. File the original
+under `/tank/knowledge/references/<collection>/` on Nisaba after review.
 
 ### Review with Hermes
 

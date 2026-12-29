@@ -1,4 +1,5 @@
 """Owner-submitted book analysis. The only shared output is a draft for Hermes."""
+import argparse
 import base64
 import hashlib
 import json
@@ -12,6 +13,10 @@ import tempfile
 import urllib.request
 import uuid
 
+import editor
+from topics import Catalog, slug, valid_hints
+
+WIKIS = Path(os.environ.get("KNOWLEDGE_ROOT", "/srv/knowledge/wikis"))
 QUEUE = Path("/var/lib/knowledge-requests")
 REPORTS = Path("/var/lib/knowledge-reports")
 INBOX = Path("/srv/knowledge/inbox")
@@ -46,22 +51,29 @@ def job_id(name, digest, mode):
 
 def submit(data):
     fields = data.decode().split("\0")
-    if len(fields) != 3:
+    if len(fields) not in (3, 4) or len(data) > 8192:
         raise Problem("Malformed request.")
-    mode, digest, name = fields
+    mode, digest, name = fields[:3]
+    hints = json.loads(fields[3]) if len(fields) == 4 else {}
+    if (not isinstance(hints, dict) or set(hints) - {"folder", "url"}
+            or not valid_hints(hints.get("folder", ""), hints.get("url", ""))):
+        raise Problem("Invalid routing hints.")
     key = job_id(name, digest, mode)
-    request = dict(name=name, digest=digest, mode=mode, request=uuid.uuid4().hex)
+    request = dict(name=name, digest=digest, mode=mode, request=uuid.uuid4().hex, **hints)
     atomic(QUEUE / (key + ".json"), json.dumps(request))
     print(f"Requested {key}. Check knowledge books for progress.")
 
 
-def nabu(prompt, images):
+def nabu(prompt, images, schema=None):
     content = [{"type": "text", "text": prompt}]
     for image in images:
         content.extend([{"type": "text", "text": image["label"]},
                         {"type": "image_url", "image_url": {"url": "data:image/png;base64," + image["data"]}}])
     body = {"model": "main", "messages": [{"role": "user", "content": content}],
             "max_tokens": 3000, "chat_template_kwargs": {"enable_thinking": False}}
+    if schema:
+        body["response_format"] = {"type": "json_schema", "json_schema": {
+            "name": "topics", "strict": True, "schema": schema}}
     request = urllib.request.Request(os.environ["KNOWLEDGE_MODELS"] + "/chat/completions",
                                      json.dumps(body).encode(), {"Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=600) as response:
@@ -119,7 +131,60 @@ def render(doc, section):
     return images
 
 
-def analyze(doc, name, digest, mode, cache, progress):
+def record(**properties):
+    return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
+
+
+def discover(request, parts, notes, summary, chosen):
+    catalog = Catalog(WIKIS)
+    name = request["name"]
+    route = catalog.route(request.get("folder", ""), Path(name).stem, summary)
+    candidates = {ident: data["title"] for ident, (_, data) in catalog.pages.items()
+                  if data["type"] == "Concept"}
+    # Bound the context for reference manuals. Include high difficulty sections
+    # and spread the remaining excerpts across the whole book.
+    indices = {i * (len(notes) - 1) // 23 for i in range(24)} | set(chosen[:4])
+    excerpts = {str(i + 1): notes[i][:900] for i in sorted(indices)}
+    titles = sorted(candidates, key=lambda i: (i not in route["matches"], not i.startswith(route["wiki"] + ".")))[:100]
+    prompt = INSTRUCTION + (
+        "Propose up to five reusable concepts grounded in the numbered excerpts. "
+        "Use an existing title exactly when it means the same thing. Give a one-sentence description, "
+        "short evidence including limitations, one supporting excerpt number as section, and only "
+        "directly related known IDs. Omit unsupported concepts. Suggest a short subject and a broad "
+        "wiki slug for unclassified work. Use a fitting existing wiki when possible. Never use unclassified or General as a name. \nEVIDENCE\n"
+        + json.dumps(dict(filename=name, suggested=route, wikis=sorted(catalog.wikis), known={i: candidates[i] for i in titles},
+                          summary=summary, excerpts=excerpts), ensure_ascii=False))
+    string = {"type": "string"}
+    concept = record(title=string, description=string, evidence=string,
+                     section={"type": "integer"}, related={"type": "array", "items": string})
+    schema = record(wiki=string, category=string, concepts={"type": "array", "maxItems": 5, "items": concept})
+    suggestion = json.loads(nabu(prompt, [], schema))
+    if route["wiki"] == "unclassified" or route["category"] == "General":
+        route["wiki"] = slug(suggestion["wiki"]) or route["wiki"]
+    if route["category"] == "General":
+        route["category"] = editor.clean(suggestion["category"])
+    concepts = []
+    seen = set()
+    for item in suggestion["concepts"][:5]:
+        number = item["section"]
+        key = slug(item["title"])
+        if str(number) not in excerpts or not key or key in seen:
+            continue
+        seen.add(key)
+        section = parts[number - 1]
+        locator = section[0][1]
+        if len(section) > 1:
+            locator += " – " + section[-1][1]
+        concepts.append(dict(title=editor.clean(item["title"]), description=editor.clean(item["description"], 320),
+                             evidence=editor.clean(item["evidence"], 1800), locator=locator,
+                             related=[i for i in item["related"] if i in candidates][:5]))
+    if not concepts:
+        raise Problem("No grounded topics returned.")
+    return dict(name=name, digest=request["digest"], url=request.get("url", ""), concepts=concepts, **route)
+
+
+def analyze(doc, request, cache, progress):
+    name, digest, mode = (request[k] for k in ("name", "digest", "mode"))
     def ask(cloud, task, evidence, images=()):
         if cloud and mode == "local":
             raise Problem("Cloud analysis disabled.")
@@ -173,18 +238,28 @@ def analyze(doc, name, digest, mode, cache, progress):
                      "\n\n".join(level[i:i+6])) for i in range(0, len(level), 6)]
         if len(level) == 1:
             break
-    proposal = ask(False, "Propose Markdown concept pages and connections for Hermes to check against "
-                   "the wiki. The evidence below is generated synthesis, never a publication title. "
-                   "Use only the provided filename for attribution. Include concise evidence, limitations "
-                   "and locators. Mark everything draft. Keep the proposal under 600 words.",
-                   f"Filename: {name}\nGenerated synthesis:\n{level[0]}")
+    progress("Topic discovery")
     report = [f"# Draft · {name} · {mode}", f"Source file: {name}\n\nSHA-256: {digest}",
               "Verify claims, locators and bibliographic details against the original before editing.",
-              "## Proposed wiki changes", proposal, "## Synthesis", level[0]]
+              "## Proposed wiki changes"]
+    try:
+        proposal = discover(request, parts, notes, level[0], chosen)
+        report.append(f"{proposal['wiki']} / {proposal['category']}")
+        if proposal["secondary"]:
+            report.append("Other domains · " + ", ".join(proposal["secondary"]))
+        for item in proposal["concepts"]:
+            report.append(f"### {item['title']} · {item['locator']}\n\n{item['evidence']}")
+            if item["related"]:
+                report.append("Related · " + ", ".join(item["related"]))
+    except (OSError, Problem, ValueError, KeyError, TypeError, AttributeError) as exc:
+        # A malformed suggestion should never hide a completed book analysis.
+        proposal = None
+        report.append(f"Topic discovery unavailable ({type(exc).__name__}). Resubmit for a new proposal.")
+    report.extend(["## Synthesis", level[0]])
     for i, (section, note) in enumerate(zip(parts, notes)):
         model = ASTRA if i in chosen else "Nabu"
         report.extend([f"## {section[0][1]} – {section[-1][1]} · {model}", note])
-    return "\n\n".join(report) + "\n"
+    return "\n\n".join(report) + "\n", proposal
 
 
 def process(request, state):
@@ -217,7 +292,10 @@ def process(request, state):
             with pymupdf.open(copy) as doc:
                 if doc.needs_pass:
                     raise Problem("Password-protected book.")
-                result = analyze(doc, name, digest, mode, cache, progress)
+                result, proposal = analyze(doc, request, cache, progress)
+        if proposal:
+            proposal["report"] = hashlib.sha256(result.encode()).hexdigest()
+            atomic(REPORTS / (key + ".json"), json.dumps(proposal))
         atomic(report, result)
     except Exception as exc:
         # Repeating a failed cloud job requires an explicit submission.
@@ -229,7 +307,14 @@ def process(request, state):
 def main():
     cmd = sys.argv[1]
     if cmd == "submit":
-        submit(sys.stdin.buffer.read(2048))
+        submit(sys.stdin.buffer.read(8193))
+    elif cmd == "integrate":
+        parser = argparse.ArgumentParser(prog="knowledge integrate", allow_abbrev=False)
+        parser.add_argument("id")
+        parser.add_argument("--apply", action="store_true")
+        parser.add_argument("--approve-wiki")
+        args = parser.parse_args(sys.argv[2:])
+        editor.review(WIKIS, REPORTS, INBOX, args.id, args.apply, args.approve_wiki)
     elif cmd == "books":
         if len(sys.argv) == 2:
             for report in sorted(REPORTS.glob("*.md"), key=lambda p: p.stat().st_mtime, reverse=True):
@@ -247,5 +332,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except Problem as exc:
+    except (Problem, OSError, ValueError, subprocess.CalledProcessError) as exc:
         sys.exit(str(exc))
