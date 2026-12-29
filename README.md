@@ -103,6 +103,10 @@ The flake reads `cosmos.serviceRegistry.<host>` for documentation, network, depe
 The JSON field `backupScheduled` describes the host job. Consult backup coverage for individual state paths.
 Backup selection, firewall rules and NetBird grants remain explicit.
 
+## Knowledge library
+
+[Publish and search portable Markdown wikis](docs/knowledge.md) with PostgreSQL on Lugh and models on Nabu.
+
 ## Secrets coverage
 
 Run `nix build .#secrets-coverage --out-link result-secrets` and read `result-secrets` for host counts

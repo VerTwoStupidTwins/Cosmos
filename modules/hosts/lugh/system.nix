@@ -55,6 +55,7 @@ in
       nixos.pi-history
       nixos.netbird-writer
       nixos.memory-store
+      nixos.knowledge-server
       nixos.media-sites
       nixos.frigate-site
       nixos.budget

@@ -27,6 +27,7 @@ in
         nixos.deploy
         nixos.cache-pull
         nixos.coding-agents
+        nixos.knowledge-client
         nixos.monitor-station
         nixos.netbird-api
         nixos.observed

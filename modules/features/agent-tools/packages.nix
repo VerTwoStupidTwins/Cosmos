@@ -28,6 +28,7 @@ let
       hermes-remote = { };
       hosts = { };
       incidents = { };
+      knowledge = { };
       # The legacy importer links against the system SQLite under Nix.
       memory.buildInputs = [ pkgs.sqlite ];
       netbird = { };

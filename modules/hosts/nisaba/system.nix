@@ -30,6 +30,7 @@ in
       nixos.media-av1
       # The homelab's backups land here (backup-target), and nisaba backs up its own state to them like any host.
       nixos.backup-target
+      nixos.knowledge-archive
       nixos.backup
     ];
 
