@@ -5,10 +5,9 @@
 # a prefix cache and speculative drafting. A host lists the models under radiance.settings.models in Radiance's own
 # YAML terms (docs/GUIDE.md in its repo); llama-swap passes the clients' requests for them on as a peer (llm.peers),
 # so clients keep asking for roles such as main.
-#
-# It runs from the published image, pinned by digest, because that image is the build that was measured on nabu
-# (2026-12-15, /models/benchmarks/RESULTS.md). The image has kernels for gfx11 and gfx12 cards only: an MI50 (gfx906)
-# needs Radiance built from source, which is the step to take when one arrives.
+# Pin the published image so a restart cannot change the engine behind main.
+# The December 15 benchmarks on nabu used 2.9.0.
+# The published gfx11/gfx12 builds require a separate source build for an MI50 (gfx906).
 { config, ... }:
 let
   nixos = config.flake.modules.nixos;
@@ -40,8 +39,8 @@ in
 
         image = lib.mkOption {
           type = lib.types.str;
-          # 2.9.0 (`latest` on 2026-12-15, built 2026-12-10). A new release is taken by changing the digest.
-          default = "docker.io/stilldeadcode/radiance@sha256:cd312e7a25a0b4f2d1e7a56c3a456d9eab5ba96baf088077af081227213c58ca";
+          # Docker Hub stilldeadcode/radiance:2.14.0 supports the Mistral 5 Nano container format.
+          default = "docker.io/stilldeadcode/radiance@sha256:4ffffc0fc6415aedb17a276ee1eb28c2e49bb73b7756714040c02ae59ef571b2";
           description = "The Radiance image, by digest.";
         };
 
