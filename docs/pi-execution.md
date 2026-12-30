@@ -20,7 +20,7 @@ and rebuild Lugh. This setting applies to every worker in the service. It has no
 Context mode still runs model-written code in Pi's code-mode runtime. Use chat mode if that
 is inappropriate. Both modes leave model inference, profile sharing, automatic memory hooks
 and human UI actions intact. Blocked tools can still appear in the model's catalog. Pi's
-Agent tools settings control what is advertised. Host checks, service controls and image generation are available in audit mode.
+Agent tools settings control what is advertised. Host checks and service controls are available in audit mode.
 
 The worker emits `cosmos.tool` decisions and results to stderr. To check delivery on Lugh,
 ask Hermes to list Pi docs, then inspect `journalctl -u pi-roam -g cosmos.tool --since '10 min ago'`.
@@ -51,28 +51,6 @@ an independently enforcing broker. The service already runs as `pi-roam`, with w
 its own state and the [wiki Markdown](knowledge.md) on Nisaba. It can read the book inbox and
 references. These permissions apply to every session running under the service account.
 Direct network access stays limited to loopback and Nabu. Worker audit events are best effort.
-
-## Local image generation
-
-Rebuild Nabu and then Lugh. Pi uses the same llama-swap base URL as chat.
-The optional `model` argument defaults to `klein`. Ask for a model by its
-[image model ID](../modules/hosts/nabu/README.md#image-generation) to switch within the P100 group.
-For example, ask “Use animagine for a portrait of a lighthouse keeper in a raincoat.”
-Use `animagine31` for Animagine XL 3.1 or `noobai` for NoobAI XL 1.1. The original `animagine` selects 4.0 Opt.
-For Anima Aesthetic use `anima`, for MOSS-Image SFT use `moss`, and for Chroma1-HD use `chroma`.
-In a fresh private Hermes chat, ask “Generate a landscape watercolor of a blue observatory at dusk.”
-The PNG appears below the `cosmos_image` activity in chat and remains available in Steps.
-Select it to open the viewer or download it. This direct tool is available to the main
-conversation in audit mode. It does not register a second chat provider.
-
-Each call sends a visual prompt of up to 4096 UTF-8 bytes and a format. The default square is
-1024×1024, landscape is 1152×768 and portrait is 768×1152. The SD 1.5 model
-`realistic-vision` uses 512×512, 768×512 and 512×768 respectively. The adapter runs one generation at a time without a Telegram prompt. A busy response
-ends the call. Cancelling a chat can leave a submitted generation running.
-
-Clients with access to Nabu's inference endpoint can also request images. No additional
-mesh port, SSH account or key is needed. Treat the chat and inference logs as private.
-Pi stores image results with the chat and can include them in later model context.
 
 ## Host diagnostics
 

@@ -230,7 +230,6 @@ and permissions. For writes, also test owner denial, changed arguments and repla
 | 3 | Forgejo, Git, NixOS and code tools | Start with isolated checkouts and read-only queries. Preserve local merges, owner deployments and explicit review of writes. |
 | 3 | Web, browser, Context7, RSS and research routing | Review network disclosure, untrusted content, provider choice and provenance. No automatic external fallback. |
 | 3 | Blender and FreeCAD | Review the existing sandbox and command surface. Require a deliberate session and a test document before enabling either adapter. |
-| 4 | Image generation | Keep both P100s available. Benchmark one-card jobs and a split model before adding a job queue. |
 | Later | Speech to text | Prioritize recording to reviewed note drafts, with transcription confidence and source audio retention controls. Keep subtitle transcription independent. |
 | Later | Text to speech | Leave Emma available on Nabu. Revisit after the note workflow. |
 
