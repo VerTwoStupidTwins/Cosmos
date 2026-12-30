@@ -17,7 +17,7 @@ The LLM server, named for the Mesopotamian god of scribes and wisdom.
   ([`radiance.nix`](../../llm/radiance.nix))
 - **CPU inference:** decision, embedding and reranking through llama.cpp, and English voice messages through
   Whisper Medium.en ([`llm.nix`](llm.nix)).
-- [404 Engine](engine404.nix) serves stock Qwen4 for comparison with Radiance.
+- [404 Engine](engine404.nix) serves SC117's abliterated Qwen4 for comparison with Radiance.
 - **Subtitles:** Qwen4 translates lines from Nisaba over the existing CosmosSubtitles policy ([`subtitles.nix`](subtitles.nix)).
 - **Speech:** Kokoro 82M with British Emma on CPU ([`speech.py`](speech.py))
 
@@ -31,13 +31,13 @@ Config: [`system.nix`](system.nix) · disks: [`disko.nix`](disko.nix)
 ## Comparing 404 Engine and Radiance
 
 Use `engine404` for the P100 pair and `main` for the Radeon. Both accept a 262,144-token context.
-404 runs one text conversation at a time. It uses the stock Unsloth UD-Q4_K_XL weights,
-while Radiance uses the uncensored model and still handles images as input.
+404 runs one text conversation at a time. It uses SC117's abliterated UD-Q4_K_XL weights,
+while Radiance uses OpenUncensored's Qwen4 and still handles images as input.
 A comparison measures both the engine and the weights.
 
 The two shards in `/models/404/models` come from
-[Unsloth's pinned revision](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/400b9113d44de8dfb8541a690aebbeaf8f597d3b/UD-Q4_K_XL).
-Verify both against the QWEN4_FILES hashes in
+[SC117's pinned revision](https://huggingface.co/SC117/Qwen4-35B-A3B-abliterated-UD-GGUF/tree/4506910f25535c114bb2139213518677e6c1335e/UD-Q4_K_XL).
+Verify both against the QWEN4_ABL_FILES hashes in
 [404's installer](https://github.com/junkgpulab/404-engine/blob/0f4721a56e7d3a05fc090ef14c176bc1713f2acb/setup.sh).
 Keep them readable by the models group. Nix builds the server and kernels separately.
 

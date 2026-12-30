@@ -110,10 +110,10 @@
         };
         script = ''
           python ${strata}/tools/strata_tokenizer.py \
-            --gguf ${models}/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf --out .
+            --gguf ${models}/Qwen4-35B-A3B-abliterated-UD-Q4_K_XL-00001-of-00002.gguf --out .
           python ${src}/profile/fill_profile.py --models ${models} --mtp nextn \
             --tokenizer "$PWD/tokenizer" --logs "$PWD" --model qwen4_35b --gpu 0,1 \
-            --exe ${engine}/bin/q4e --engine q4e --one-chat --out profile-one.json
+            --exe ${engine}/bin/q4e --engine q4e --quant abliterated --one-chat --out profile-one.json
           python ${src}/profile404.py . --long
           jq '.model_name = "engine404"' profile-404-long.json > server.json
           exec python ${strata}/serve/server.py --engine strata --config "$PWD/server.json" \
