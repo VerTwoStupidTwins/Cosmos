@@ -1,6 +1,7 @@
 """Owner-submitted book analysis. The only shared output is a draft for Hermes."""
 import argparse
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -13,6 +14,7 @@ import tempfile
 import urllib.request
 import uuid
 
+import deep
 import editor
 from topics import Catalog, slug, valid_hints
 
@@ -55,7 +57,8 @@ def submit(data):
         raise Problem("Malformed request.")
     mode, digest, name = fields[:3]
     hints = json.loads(fields[3]) if len(fields) == 4 else {}
-    if (not isinstance(hints, dict) or set(hints) - {"folder", "url"}
+    if (not isinstance(hints, dict) or set(hints) - {"folder", "url", "targeted"}
+            or ("targeted" in hints and (mode != "deep" or hints["targeted"] is not True))
             or not valid_hints(hints.get("folder", ""), hints.get("url", ""))):
         raise Problem("Invalid routing hints.")
     key = job_id(name, digest, mode)
@@ -144,12 +147,23 @@ def discover(request, parts, notes, summary, chosen):
     # Bound the context for reference manuals. Include high difficulty sections
     # and spread the remaining excerpts across the whole book.
     indices = {i * (len(notes) - 1) // 23 for i in range(24)} | set(chosen[:4])
-    excerpts = {str(i + 1): notes[i][:900] for i in sorted(indices)}
+    # Longer deep sections need the later passages too. Keep the prompt bounded
+    # even for a book with thousands of pages.
+    def excerpt(i):
+        if request["mode"] != "deep":
+            return notes[i][:900]
+        text = notes[i]
+        if len(text) > 3600:
+            text = text[:1800] + "\n[…]\n" + text[-1800:]
+        return f"{parts[i][0][1]} – {parts[i][-1][1]}\n{text}"
+
+    excerpts = {str(i + 1): excerpt(i) for i in sorted(indices)}
     titles = sorted(candidates, key=lambda i: (i not in route["matches"], not i.startswith(route["wiki"] + ".")))[:100]
     prompt = INSTRUCTION + (
         "Propose up to five reusable concepts grounded in the numbered excerpts. "
         "Use an existing title exactly when it means the same thing. Give a one-sentence description, "
-        "short evidence including limitations, one supporting excerpt number as section, and only "
+        "short evidence including limitations, precise page locators from the notes when known, "
+        "one supporting excerpt number as section, and only "
         "directly related known IDs. Omit unsupported concepts. Suggest a short subject and a broad "
         "wiki slug for unclassified work. Use a fitting existing wiki when possible. Never use unclassified or General as a name. \nEVIDENCE\n"
         + json.dumps(dict(filename=name, suggested=route, wikis=sorted(catalog.wikis), known={i: candidates[i] for i in titles},
@@ -184,7 +198,9 @@ def discover(request, parts, notes, summary, chosen):
 
 
 def analyze(doc, request, cache, progress):
-    name, digest, mode = (request[k] for k in ("name", "digest", "mode"))
+    name, mode = request["name"], request["mode"]
+    meter = None
+
     def ask(cloud, task, evidence, images=()):
         if cloud and mode == "local":
             raise Problem("Cloud analysis disabled.")
@@ -196,54 +212,81 @@ def analyze(doc, request, cache, progress):
             if not answer:
                 raise Problem("Empty response.")
             atomic(path, answer)
+            if meter:
+                meter.sent += 1
+            return answer
+        if meter:
+            meter.cached += 1
         return path.read_text()
 
-    parts = list(sections(doc, name.lower().endswith(".epub")))
+    split = deep.sections if mode == "deep" else sections
+    parts = list(split(doc, name.lower().endswith(".epub")))
     if not parts:
         raise Problem("No pages found.")
-    notes, ranks = [], []
-    for i, section in enumerate(parts):
-        progress(f"Survey {i+1}/{len(parts)}")
-        evidence = "\n".join(f"[{label}] {text}" for _, label, text, _ in section)
-        images = render(doc, section)
-        survey = ask(False, "Start with Difficulty: N (0-9, higher for complex derivations, uncertainty "
-                     "or competing mechanisms). Explain methods, assumptions, examples, figure evidence "
-                     "and limits in under 400 words.", evidence, images)
-        match = re.search(r"Difficulty:\s*(\d)", survey, re.I)
-        ranks.append(int(match[1]) if match else 0)
-        notes.append(survey)
-
-    chosen = []
     if mode == "deep":
-        chosen = list(range(len(parts)))
-    elif mode == "hybrid":
-        chosen = sorted(range(len(parts)), key=ranks.__getitem__, reverse=True)[:min(4, (len(parts)+3)//4)]
-    for i in chosen:
-        progress(f"Astra section {i+1}/{len(parts)}")
-        section = parts[i]
-        evidence = "\n".join(f"[{label}] {text}" for _, label, text, _ in section)
-        images = render(doc, section)
-        draft = ask(True, "Analyze mechanisms, equations, counterexamples, figure evidence and practical "
-                    "limitations. Explain why the method works in under 600 words.", evidence, images)
-        notes[i] = ask(True, "Verify the proposed analysis against the original. Return corrected notes "
-                       "with locators and explicit uncertainties in under 600 words.",
-                       "Proposed analysis:\n" + draft + "\nOriginal:\n" + evidence, images)
+        # The ranking survey only selects sections for hybrid. Every deep
+        # section already goes to Astra, so none of those surveys were used.
+        targeted = request.get("targeted", False)
+        meter = deep.Progress(progress, len(parts), targeted)
+        notes = deep.read(doc, parts, ask, render, meter, targeted)
+        chosen = range(len(parts))
+    else:
+        notes, ranks = [], []
+        for i, section in enumerate(parts):
+            progress(f"Survey {i+1}/{len(parts)}")
+            evidence = "\n".join(f"[{label}] {text}" for _, label, text, _ in section)
+            images = render(doc, section)
+            survey = ask(False, "Start with Difficulty: N (0-9, higher for complex derivations, uncertainty "
+                         "or competing mechanisms). Explain methods, assumptions, examples, figure evidence "
+                         "and limits in under 400 words.", evidence, images)
+            match = re.search(r"Difficulty:\s*(\d)", survey, re.I)
+            ranks.append(int(match[1]) if match else 0)
+            notes.append(survey)
 
-    progress("Synthesis")
+        chosen = []
+        if mode == "hybrid":
+            chosen = sorted(range(len(parts)), key=ranks.__getitem__, reverse=True)[:min(4, (len(parts)+3)//4)]
+        for i in chosen:
+            progress(f"Astra section {i+1}/{len(parts)}")
+            section = parts[i]
+            evidence = "\n".join(f"[{label}] {text}" for _, label, text, _ in section)
+            images = render(doc, section)
+            draft = ask(True, "Analyze mechanisms, equations, counterexamples, figure evidence and practical "
+                        "limitations. Explain why the method works in under 600 words.", evidence, images)
+            notes[i] = ask(True, "Verify the proposed analysis against the original. Return corrected notes "
+                           "with locators and explicit uncertainties in under 600 words.",
+                           "Proposed analysis:\n" + draft + "\nOriginal:\n" + evidence, images)
+
+    if not meter:
+        progress("Synthesis")
+    fan_in = deep.FAN_IN if meter else 6
     # Hybrid never passes the Nabu notes for unselected pages to Astra.
     level = notes
     while True:
-        level = [ask(mode == "deep", "Synthesize across these sections. Identify common mechanisms, "
-                     "disagreements, boundary conditions and open questions in under 700 words.",
-                     "\n\n".join(level[i:i+6])) for i in range(0, len(level), 6)]
+        summaries = []
+        for i in range(0, len(level), fan_in):
+            if meter:
+                meter.update("Synthesis")
+            summaries.append(ask(mode == "deep", "Synthesize across these sections. Identify common mechanisms, "
+                                 "disagreements, boundary conditions and open questions in under 700 words.",
+                                 "\n\n".join(level[i:i+fan_in])))
+        level = summaries
         if len(level) == 1:
             break
-    progress("Topic discovery")
+    return parts, notes, level[0], chosen, meter
+
+
+def finish(request, progress, parts, notes, summary, chosen, meter):
+    name, digest, mode = (request[k] for k in ("name", "digest", "mode"))
+    if meter:
+        meter.update("Topic discovery")
+    else:
+        progress("Topic discovery")
     report = [f"# Draft · {name} · {mode}", f"Source file: {name}\n\nSHA-256: {digest}",
               "Verify claims, locators and bibliographic details against the original before editing.",
               "## Proposed wiki changes"]
     try:
-        proposal = discover(request, parts, notes, level[0], chosen)
+        proposal = discover(request, parts, notes, summary, chosen)
         report.append(f"{proposal['wiki']} / {proposal['category']}")
         if proposal["secondary"]:
             report.append("Other domains · " + ", ".join(proposal["secondary"]))
@@ -255,14 +298,16 @@ def analyze(doc, request, cache, progress):
         # A malformed suggestion should never hide a completed book analysis.
         proposal = None
         report.append(f"Topic discovery unavailable ({type(exc).__name__}). Resubmit for a new proposal.")
-    report.extend(["## Synthesis", level[0]])
+    if meter:
+        report[0] += " · " + meter.stats()
+    report.extend(["## Synthesis", summary])
     for i, (section, note) in enumerate(zip(parts, notes)):
         model = ASTRA if i in chosen else "Nabu"
         report.extend([f"## {section[0][1]} – {section[-1][1]} · {model}", note])
     return "\n\n".join(report) + "\n", proposal
 
 
-def process(request, state):
+def process(request, state, pipeline=None):
     name, digest, mode = (request[k] for k in ("name", "digest", "mode"))
     key = job_id(name, digest, mode)
     report = REPORTS / (key + ".md")
@@ -276,6 +321,21 @@ def process(request, state):
 
     def progress(stage):
         atomic(report, f"# {stage} · {name} · {mode}\n")
+
+    def failed(exc):
+        reason = str(exc) if isinstance(exc, (Problem, deep.OversizedPage)) else type(exc).__name__
+        progress("Failed: " + reason)
+
+    def publish(analysis):
+        try:
+            result, proposal = finish(request, progress, *analysis)
+            if proposal:
+                proposal["report"] = hashlib.sha256(result.encode()).hexdigest()
+                atomic(REPORTS / (key + ".json"), json.dumps(proposal))
+            atomic(report, result)
+        except Exception as exc:
+            failed(exc)
+        atomic(done, request["request"])
 
     try:
         progress("Verifying")
@@ -292,16 +352,38 @@ def process(request, state):
             with pymupdf.open(copy) as doc:
                 if doc.needs_pass:
                     raise Problem("Password-protected book.")
-                result, proposal = analyze(doc, request, cache, progress)
-        if proposal:
-            proposal["report"] = hashlib.sha256(result.encode()).hexdigest()
-            atomic(REPORTS / (key + ".json"), json.dumps(proposal))
-        atomic(report, result)
+                analysis = analyze(doc, request, cache, progress)
     except Exception as exc:
         # Repeating a failed cloud job requires an explicit submission.
-        reason = str(exc) if isinstance(exc, Problem) else type(exc).__name__
-        progress("Failed: " + reason)
-    atomic(done, request["request"])
+        failed(exc)
+        atomic(done, request["request"])
+        return
+    if mode == "deep" and pipeline:
+        pipeline(publish, analysis)
+    else:
+        publish(analysis)
+
+
+def work(state):
+    # Only the final local proposal can overlap the next cloud read. Keep one
+    # pending book at most. MuPDF and the OAuth helper stay on the main thread.
+    overlap = os.environ.get("KNOWLEDGE_OVERLAP", "1") == "1"
+    pending = None
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        def enqueue(callback, data):
+            nonlocal pending
+            if pending:
+                pending.result()
+            pending = pool.submit(callback, data)
+
+        for path in sorted(QUEUE.glob("*.json"), key=lambda p: p.stat().st_mtime):
+            request = json.loads(path.read_text())
+            if pending and request["mode"] != "deep":
+                pending.result()
+                pending = None
+            process(request, state, enqueue if overlap else None)
+        if pending:
+            pending.result()
 
 
 def main():
@@ -325,8 +407,7 @@ def main():
         else:
             raise Problem("Invalid book ID.")
     elif cmd == "work":
-        for path in sorted(QUEUE.glob("*.json"), key=lambda p: p.stat().st_mtime):
-            process(json.loads(path.read_text()), Path.cwd())
+        work(Path.cwd())
 
 
 if __name__ == "__main__":

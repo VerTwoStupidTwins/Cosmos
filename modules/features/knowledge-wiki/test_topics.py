@@ -56,6 +56,13 @@ class TopicTests(unittest.TestCase):
                 ingest.main()
             upload.assert_not_called()
 
+    def test_offline_deep_plan(self):
+        with patch("sys.argv", ["ingest", str(self.book), "--mode", "deep", "--plan"]), \
+                patch.dict("os.environ", KNOWLEDGE_ROOT=str(self.root)), patch("ingest.subprocess.run") as run:
+            self.assertEqual(ingest.main(), 0)
+            run.assert_not_called()
+        self.assertIn("3 Astra requests before checkpoint reuse", self.output.getvalue())
+
     def test_transfer(self):
         book = dict(path=self.book, digest=self.digest, folder=self.book.parent.name, url="")
         with patch("ingest.subprocess.run") as run:
@@ -68,6 +75,9 @@ class TopicTests(unittest.TestCase):
             mode, digest, name, hints = run.call_args.kwargs["input"].decode().split("\0")
             self.assertEqual((mode, digest, name), ("local", self.digest, self.book.name))
             self.assertEqual(json.loads(hints)["folder"], self.book.parent.name)
+            ingest.upload(book, "deep", targeted=True)
+            metadata = run.call_args.kwargs["input"].decode().split("\0")[-1]
+            self.assertTrue(json.loads(metadata)["targeted"])
 
     def test_approved_review(self):
         key = self.digest + "-local"

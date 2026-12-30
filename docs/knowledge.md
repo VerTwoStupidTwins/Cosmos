@@ -66,7 +66,10 @@ knowledge ingest ~/Downloads/ingest --recursive --plan --mode hybrid
 The preview runs locally with no SSH, uploads or model calls. It checks PDF and
 EPUB files, counts pages, samples the first two pages and compares SHA-256
 digests with the Markdown snapshot in `~/Knowledge/wikis`. Set `KNOWLEDGE_ROOT`
-to a fresher local catalog if available. A matching Markdown list entry such
+to a fresher local catalog if available. With `--mode deep --plan` it also reads every page to count sections, rendered
+pages and planned Astra requests. Allow extra time for large batches. Counts
+exclude checkpoint reuse and interruptions. They do not estimate tokens or
+subscription charges. A matching Markdown list entry such
 as `- [Book title](https://example.org/book.pdf)` supplies an optional citation
 URL. The client never follows these links.
 
@@ -93,7 +96,8 @@ checks a private copy against the SHA-256 supplied by Odin before analysis.
 | --- | --- | --- |
 | `local` | Analyze, synthesize and propose wiki changes | No requests |
 | `hybrid` | Analyze and rank all sections, synthesize, propose changes | Analyze and review the most difficult quarter of sections, rounded up and capped at four |
-| `deep` | Survey and propose wiki changes | Analyze and review every section and synthesize across the book |
+| `deep` | Propose wiki changes | Analyze and verify every section, then synthesize across the book |
+| `deep --targeted` | Propose wiki changes | Skip the second pass only for explicitly routine sections with no page images |
 
 ```sh
 knowledge ingest ~/Downloads/book.epub --mode local
@@ -101,13 +105,44 @@ knowledge books
 knowledge books ID
 ```
 
-Use `knowledge books` to find the ID after the next queue scan. Jobs run
-serially on Lugh and continue when Odin disconnects. PDF locators refer to
-physical pages. EPUB chapter and screen numbers refer to MuPDF's reflowed
-layout. Check against headings and edition details before citing them.
-The reader groups pages using the PDF outline or EPUB spine and splits long
-chapters. Pages with embedded images, drawings or no extractable text are
-also rendered for visual analysis. Check scans, formulas and figures manually.
+Use `knowledge books` to find the ID after the next queue scan. Jobs continue
+on Lugh when Odin disconnects. PDF locators refer to physical pages. EPUB
+chapter and screen numbers refer to MuPDF's reflowed layout. Check headings,
+edition details, scans, formulas and figures manually.
+
+### Deep reading
+
+```sh
+knowledge ingest ~/Downloads/subject --recursive --mode deep --plan
+knowledge ingest ~/Downloads/subject --recursive --mode deep
+watch -n 30 knowledge books
+```
+
+Rebuild Lugh first and then Odin. Existing completed requests stay finished.
+Resubmitting a book explicitly can replace its draft and use the subscription
+again. The request ID is shared by both verification policies. Older deep
+checkpoints have different prompts and section boundaries.
+
+Deep mode groups up to 16 pages or 8 visual pages around a 48,000-character
+target. It favors top-level PDF boundaries and respects EPUB chapters. Each
+page keeps its locator. All extracted text goes to Astra. The reader adds
+images for likely scans, diagrams, equations and tables while filtering out
+decorative rules. This heuristic can miss visuals. Check the original before
+publishing a claim. Local and hybrid retain their smaller survey sections.
+
+Full verification is the default. With `--mode deep --targeted`, Astra still
+reads every section. A visual page, a complex passage flagged by Astra or a
+missing classification keeps the independent verification pass. The offline
+preview gives a range because classification happens during analysis.
+
+Deep jobs show the current stage, approximate percentage and elapsed analysis
+time. After two fresh calls the reader also estimates the remaining cloud
+time from this book's pace. Estimates update at request boundaries. A completed
+draft lists request and cache counts. Compare actual timing, figures, technical
+details and citation accuracy on a representative book before scaling up.
+Lugh runs one Astra request at a time. Nabu can finish the previous book's
+topic proposal in parallel. Set the reader service environment variable
+`KNOWLEDGE_OVERLAP=0` to serialize both steps.
 
 ### Connect the reader to ChatGPT
 
@@ -130,7 +165,7 @@ knowledge books
 OpenAI.** This includes the text and selected rendered pages of each chosen
 section and its analysis for review. A short book may fit in one section.
 Deep also sends the resulting notes for synthesis. Use only books you have
-permission to share. Two model calls per selected section plus deep synthesis
+permission to share. Up to two model calls per selected section plus deep synthesis
 can consume substantial plan usage. No other wiki pages, personal memory, chat
 history or tool access are included. There is no automatic API-key fallback.
 

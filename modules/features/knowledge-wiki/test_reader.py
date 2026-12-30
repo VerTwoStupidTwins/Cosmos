@@ -3,6 +3,7 @@ from pathlib import Path
 import hashlib
 import io
 import tempfile
+import threading
 import unittest
 import zipfile
 from unittest.mock import patch
@@ -90,10 +91,75 @@ class BookTest(unittest.TestCase):
         self.assertEqual(self.cloud.call_count, 2)
         result = self.run_job(self.submit("deep"))
         self.assertIn("Draft", result)
-        # Four reads, four reviews and synthesis, plus the one failed review.
-        self.assertEqual(self.cloud.call_count, 10)
-        self.assertEqual(self.run_job(self.submit("deep")), result)
-        self.assertEqual(self.cloud.call_count, 10)
+        # One packed section, one verification and synthesis, plus the failed review.
+        self.assertEqual(self.cloud.call_count, 4)
+        self.assertIn("2 Astra requests · 1 cached", result)
+        self.assertIn("0 Astra requests · 3 cached", self.run_job(self.submit("deep")))
+        self.assertEqual(self.cloud.call_count, 4)
+
+    def test_deep(self):
+        request = self.submit("deep")
+        result = self.run_job(request)
+        self.assertIn("full verification · verified 1 · 3 Astra requests", result)
+        self.assertEqual(self.local.call_count, 1)
+        self.assertIn("Propose up to five", self.local.call_args.args[0])
+        for call in self.cloud.call_args_list[:2]:
+            prompt, images = call.args
+            for n in range(4):
+                self.assertIn(f"[PDF page {n+1}] Chapter-{n}", prompt)
+            self.assertEqual([i["label"] for i in images], [f"PDF page {n+1}" for n in range(4)])
+        self.assertEqual(self.run_job(request), result)
+        self.assertEqual(self.cloud.call_count, 3)
+
+    def test_targeted(self):
+        self.file = reader.INBOX / "Prose.pdf"
+        with pymupdf.open() as doc:
+            page = doc.new_page()
+            page.insert_textbox((50, 80, 500, 600), "Plain introduction to a concept. " * 20)
+            doc.save(self.file)
+        digest = hashlib.sha256(self.file.read_bytes()).hexdigest()
+        for mode in ("local", "hybrid"):
+            with self.assertRaises(reader.Problem):
+                reader.submit(f'{mode}\0{digest}\0Prose.pdf\0{{"targeted":true}}'.encode())
+        reader.submit(f'deep\0{digest}\0Prose.pdf\0{{"targeted":true}}'.encode())
+        request = reader.json.loads((reader.QUEUE / f"{digest}-deep.json").read_text())
+        self.cloud.side_effect = ["ROUTINE\nSimple prose.", "Synthesis"]
+        result = self.run_job(request)
+        self.assertIn("targeted verification · verified 0 · 2 Astra requests", result)
+        self.assertIn("Simple prose.", result)
+        # A subsequent full request must still perform verification.
+        self.cloud.side_effect = ["Draft", "Corrected", "Synthesis"]
+        self.assertIn("Corrected", self.run_job(self.submit("deep")))
+
+    def test_overlap(self):
+        self.submit("deep")
+        self.file = reader.INBOX / "Second.pdf"
+        with pymupdf.open() as doc:
+            doc.new_page().insert_text((50, 80), "Second book")
+            doc.save(self.file)
+        self.submit("deep")
+        next_started = threading.Event()
+        discovery = threading.Event()
+
+        def discover(*args):
+            discovery.set()
+            if not next_started.wait(5):
+                raise AssertionError("The next book never started")
+            return dict(concepts=[], secondary=[], wiki="demo", category="Testing")
+
+        def cloud(prompt, images):
+            if "Second book" in prompt:
+                if not discovery.wait(5):
+                    raise AssertionError("No background topic discovery")
+                next_started.set()
+            return "Analysis"
+
+        self.cloud.side_effect = cloud
+        with patch.object(reader, "discover", side_effect=discover), patch.dict("os.environ", KNOWLEDGE_OVERLAP="1"):
+            reader.work(self.state)
+        self.assertTrue(next_started.is_set())
+        self.assertEqual(len(list(reader.REPORTS.glob("*.json"))), 2)
+        self.assertTrue(all("# Draft" in p.read_text() for p in reader.REPORTS.glob("*.md")))
 
     def test_mismatch(self):
         request = self.submit("deep")

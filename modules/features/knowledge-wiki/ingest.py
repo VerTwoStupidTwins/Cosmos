@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 
+import deep
 from topics import Catalog, slug, valid_hints
 
 BOOKS = (".pdf", ".epub")
@@ -57,7 +58,7 @@ def raise_error(error):
     raise error
 
 
-def prepare(inputs, recursive, catalog, inspect):
+def prepare(inputs, recursive, catalog, inspect, estimate=False):
     files, resources, ignored = scan(inputs, recursive)
     batch, seen, names, errors = [], {}, {}, []
     for path, folder in files.items():
@@ -76,6 +77,7 @@ def prepare(inputs, recursive, catalog, inspect):
             ignored += 1
             continue
         seen[digest] = name
+        plan = None
         pages, sample, warning = 0, "", False
         if inspect:
             import pymupdf
@@ -87,7 +89,12 @@ def prepare(inputs, recursive, catalog, inspect):
                         raise ValueError()
                     pages = doc.page_count
                     sample = " ".join(doc[i].get_text()[:2000] for i in range(min(pages, 2)))
+                    if estimate:
+                        plan = deep.estimate(doc, not doc.is_pdf)
                 warning = bool(pymupdf.TOOLS.mupdf_warnings())
+            except deep.OversizedPage as error:
+                errors.append(f"{name} — {error}")
+                continue
             except Exception:
                 errors.append(f"Cannot read {name}. Check its format or encryption.")
                 continue
@@ -97,11 +104,11 @@ def prepare(inputs, recursive, catalog, inspect):
             errors.append(f"Invalid folder or catalog URL for {name}.")
             continue
         hints = catalog.route(folder, path.stem, sample)
-        batch.append(dict(path=path, digest=digest, pages=pages, folder=folder, url=link, warning=warning, **hints))
+        batch.append(dict(path=path, digest=digest, pages=pages, folder=folder, url=link, warning=warning, plan=plan, **hints))
     return batch, ignored, errors
 
 
-def preview(batch, ignored, errors, catalog, mode):
+def preview(batch, ignored, errors, catalog, mode, targeted=False):
     print("# Knowledge ingestion plan\n")
     print(f"{len(batch)} distinct books · {sum(b['pages'] for b in batch):,} pages or screens · "
           f"{sum(bool(b['url']) for b in batch)} catalog links · {ignored} skipped · {len(errors)} errors\n")
@@ -110,7 +117,13 @@ def preview(batch, ignored, errors, catalog, mode):
         print(f"Running this batch would allow up to {8 * len(batch):,} Astra requests "
               "for selected sections and their reviews.")
     elif mode == "deep":
-        print("Running this batch would send every section and the synthesis to Astra.")
+        totals = {key: sum(b["plan"][key] for b in batch)
+                  for key in ("sections", "images", "minimum", "maximum")}
+        low = f"{totals['minimum']:,}–" if targeted else ""
+        print(f"Deep analysis · {totals['sections']:,} sections · {totals['images']:,} visual pages · "
+              f"{low}{totals['maximum']:,} Astra requests before checkpoint reuse.")
+        print("All sections go to Astra. " + ("Only flagged sections get a second pass." if targeted
+                                               else "Every section gets a second pass."))
     print("Destinations use folders, titles and the first two pages. Check individual claims "
           "against the originals before applying a draft.")
     if warnings := sum(b["warning"] for b in batch):
@@ -134,6 +147,10 @@ def preview(batch, ignored, errors, catalog, mode):
             name = book["path"].name
             title = f"[{name}](<{book['url']}>)" if book["url"] else name
             print(f"* {title} — {book['pages']:,} pages")
+            if plan := book["plan"]:
+                low = f"{plan['minimum']}–" if targeted else ""
+                print(f"  * {plan['sections']} sections · {plan['images']} visual pages · "
+                      f"{low}{plan['maximum']} Astra requests")
             if book["warning"]:
                 print("  * Check rendering — the document reader reported a warning during preview.")
             existing = [ident for (_, digest), ident in catalog.sources.items() if digest == book["digest"]]
@@ -143,7 +160,7 @@ def preview(batch, ignored, errors, catalog, mode):
                     print(f"  * {label} — {', '.join(values)}")
 
 
-def upload(book, mode):
+def upload(book, mode, targeted=False):
     path = book["path"]
     result = subprocess.run(["rsync", "--ignore-existing", "--itemize-changes", "--perms",
                              "--chmod=F600", "--times",
@@ -152,7 +169,10 @@ def upload(book, mode):
                             check=True, stdout=subprocess.PIPE)
     print(("Uploaded" if result.stdout else "Skipped existing inbox file"), path.name, flush=True)
     if mode:
-        hints = json.dumps({"folder": book["folder"], "url": book["url"]}, ensure_ascii=False)
+        metadata = {"folder": book["folder"], "url": book["url"]}
+        if targeted:
+            metadata["targeted"] = True
+        hints = json.dumps(metadata, ensure_ascii=False)
         request = "\0".join([mode, book["digest"], path.name, hints])
         subprocess.run(["ssh", "-T", "-o", "BatchMode=yes", "lugh.netbird.cloud", "knowledge submit"],
                        input=request.encode(), check=True)
@@ -163,6 +183,8 @@ def main():
     parser.add_argument("--mode", choices=["local", "hybrid", "deep"], action="append",
                         help="Request book analysis on Lugh. The default only uploads.")
     parser.add_argument("--recursive", "-r", action="store_true", help="Scan folders for PDFs and EPUBs.")
+    parser.add_argument("--targeted", action="store_true",
+                        help="Deep only. Allow routine sections to skip separate verification.")
     parser.add_argument("--plan", action="store_true", help="Preview locally without network access.")
     parser.add_argument("files", nargs="+")
     args = parser.parse_intermixed_args()
@@ -170,16 +192,19 @@ def main():
         if len(args.mode) != 1:
             parser.error("Choose only one mode.")
         args.mode = args.mode[0]
+    if args.targeted and args.mode != "deep":
+        parser.error("--targeted requires --mode deep.")
     root = os.environ.get("KNOWLEDGE_ROOT", Path.home() / "Knowledge/wikis")
     catalog = Catalog(root) if args.plan else Catalog()
-    batch, ignored, errors = prepare(args.files, args.recursive, catalog, bool(args.mode or args.plan))
+    batch, ignored, errors = prepare(args.files, args.recursive, catalog, bool(args.mode or args.plan),
+                                     estimate=args.plan and args.mode == "deep")
     if args.plan:
-        preview(batch, ignored, errors, catalog, args.mode)
+        preview(batch, ignored, errors, catalog, args.mode, args.targeted)
         return int(bool(errors))
     if errors:
         raise ValueError("\n".join(errors))
     for book in batch:
-        upload(book, args.mode)
+        upload(book, args.mode, args.targeted)
 
 
 if __name__ == "__main__":
