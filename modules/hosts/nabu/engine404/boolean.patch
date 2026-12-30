@@ -1,0 +1,15 @@
+--- a/serve/frontend.py
++++ b/serve/frontend.py
+@@ -1051,6 +1051,12 @@
+     object read with lenient_json (a note says so in `notes`); else the text itself, as before.  An array or object that
+     arrived as a JSON string of itself is decoded once more."""
+     if declared == "string":
+         return value
++    # SC117 sometimes writes Python's True or False. JSON rejects those and
++    # the fallback would send a string to tools expecting a boolean.
++    if declared == "boolean":
++        literal = value.strip().lower()
++        if literal in ("true", "false", '"true"', '"false"'):
++            return literal in ("true", '"true"')
+     try:
+         v = json.loads(value)

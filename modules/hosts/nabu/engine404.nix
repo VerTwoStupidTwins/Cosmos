@@ -60,6 +60,8 @@
         cp -r ${strataSrc} "$out"
         chmod -R u+w "$out"
         ${python}/bin/python ${src}/engine-q35/serve_qwen4.py "$out"
+        patch -d "$out" -p1 < ${./engine404/boolean.patch}
+        PYTHONPATH="$out/serve" ${python}/bin/python ${./engine404/test_tools.py}
         ${python}/bin/python "$out/serve/server.py" --help >/dev/null
       '';
       models = "/models/404/models";
