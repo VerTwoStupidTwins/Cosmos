@@ -15,7 +15,7 @@ function blocks(entry: Entry, role: string) {
 }
 
 // Only the person's own text. Never copy the sender label, attachments, expanded mentions or tool traces.
-function inputText(entry: Entry) {
+export function inputText(entry: Entry) {
   const content = blocks(entry, "user");
   const data = entry.data as {chat?: unknown; mentions?: unknown} | undefined;
   if (data?.chat || data?.mentions || content.length !== 2 || content[1]?.type !== "text") return;

@@ -174,3 +174,38 @@ const book = bookTool(async id => id ? "x".repeat(8000) + "evidence" : bookId);
 assert.match((await book.execute({})).output[0].text, /hybrid/);
 assert.match((await book.execute({id: bookId, page: 2})).output[0].text, /evidence/);
 assert((await book.execute({id: "../credential.json"})).isError);
+
+// Only the first line of the real user's public request may reach the planner.
+const {codingTool} = await import("./pi-hermes/coding.ts");
+assert(extensions.some(e => e.tools?.some(t => t.name === "cosmos_code")));
+async function coding(text, verdicts) {
+  const calls = [], cloud = [];
+  const turns = new Map([[1, {input:12, text, used:false}]]);
+  const tool = codingTool(turns, async (model, instruction, data) => {
+    calls.push(model);
+    assert.equal(data.source, "PRIVATE source");
+    return model === "nano" ? verdicts.shift() : "PRIVATE implementation";
+  }, async (brief, retry) => {
+    cloud.push([brief, retry]);
+    return "design";
+  });
+  const run = () => tool.execute({context:"PRIVATE source"}, {conversationId:1}, ctx);
+  const result = await run();
+  assert.equal((await run()).isError, true);
+  return {calls, cloud, result};
+}
+const publicTask = await coding("code public: Fix rounding\nPRIVATE local notes", ["REVISE","REVISE","PASS"]);
+assert.deepEqual(publicTask.cloud, [["Fix rounding",false],["Fix rounding",true]]);
+assert.deepEqual(publicTask.calls, ["engine404","nano","engine404","nano","engine404","nano"]);
+assert.equal(publicTask.result.isError, false);
+const privateTask = await coding("code: PRIVATE\ncode public: no", ["ESCALATE","REVISE"]);
+assert.deepEqual(privateTask.cloud, []);
+assert.deepEqual(privateTask.calls, ["engine404","engine404","nano","engine404","nano"]);
+assert.equal(privateTask.result.isError, true);
+assert(!privateTask.result.output[0].text.includes("PRIVATE implementation"));
+for (const input of ["code public:\nPRIVATE", "profile: PRIVATE", "private: code public: test"]) {
+  const blocked = await coding(input, []);
+  assert.equal(blocked.result.isError, true);
+  assert.deepEqual(blocked.cloud, []);
+  assert.deepEqual(blocked.calls, []);
+}

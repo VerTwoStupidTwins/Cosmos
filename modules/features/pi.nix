@@ -85,6 +85,7 @@ let
       cp -r ${./pi-hermes} pi-hermes
       cp ${./pi-execution-test.mjs} test.mjs
       ${pkgs.nodejs_26}/bin/node test.mjs
+      ${pkgs.python3}/bin/python3 -I ${./pi-astra-test.py} ${./pi-astra.py} ${pkgs.coreutils}/bin/cat
       touch "$out"
     '';
   modelFile = pkgs: pkgs.writeText "models.json" (builtins.toJSON models);
@@ -160,8 +161,61 @@ in
     let
       roam = package pkgs;
       home = "/var/lib/pi-roam";
+      # Reuse the subscription client, with a separate login and refresh lock.
+      planner = pkgs.runCommand "hermes-astra-client" { } ''
+        mkdir -p "$out"
+        ln -s ${roam}/lib/node_modules "$out/node_modules"
+        substitute ${./knowledge-wiki/astra.mjs} "$out/astra.mjs" \
+          --replace-fail 'Hermes book reader' 'Hermes coding planner'
+      '';
+      ask = pkgs.writeShellScript "hermes-plan" ''
+        cd /var/lib/hermes-astra || exit 1
+        exec ${pkgs.util-linux}/bin/flock -w 10 .auth-lock ${pkgs.nodejs_26}/bin/node ${planner}/astra.mjs "$@"
+      '';
     in
     {
+      # Roam can reach Nabu and the planner socket. Only the planner needs Internet access.
+      users.groups.hermes-astra = { };
+      users.users.hermes-astra = {
+        isSystemUser = true;
+        group = "hermes-astra";
+        home = "/var/lib/hermes-astra";
+      };
+      systemd.tmpfiles.rules = [ "d /var/lib/hermes-astra 0700 hermes-astra hermes-astra -" ];
+      backup.exclude = [ "/var/lib/hermes-astra" ];
+      systemd.sockets.hermes-astra =
+        lib.mkIf (config.systemd.services.pi-roam.environment.HERMES_TOOL_MODE == "audit")
+          {
+            wantedBy = [ "sockets.target" ];
+            listenStreams = [ "/run/hermes-astra.sock" ];
+            socketConfig = {
+              Accept = true;
+              SocketMode = "0660";
+              SocketGroup = "pi-roam";
+              MaxConnections = 2;
+              RemoveOnStop = true;
+            };
+          };
+      systemd.services."hermes-astra@" = {
+        serviceConfig = {
+          ExecStart = "${pkgs.python3}/bin/python3 -I ${./pi-astra.py} ${ask}";
+          User = "hermes-astra";
+          Group = "hermes-astra";
+          StandardInput = "socket";
+          StandardOutput = "null";
+          StandardError = "null";
+          StateDirectory = "hermes-astra";
+          StateDirectoryMode = "0700";
+          UMask = "0077";
+          RuntimeMaxSec = 635;
+          ProtectSystem = "strict";
+          ProtectHome = true;
+          PrivateTmp = true;
+          PrivateDevices = true;
+          NoNewPrivileges = true;
+          CapabilityBoundingSet = "";
+        };
+      };
       users.groups.pi-roam = { };
       users.users.pi-roam = {
         inherit home;
@@ -170,6 +224,9 @@ in
       };
       environment.systemPackages = [
         roam
+        (pkgs.writeShellScriptBin "hermes-astra-login" ''
+          exec ${ask} login
+        '')
         (pkgs.writeShellScriptBin "pi-memory" ''
           exec ${memoryPython pkgs}/bin/python3 -I ${./pi-memory/recall.py} ${lib.escapeShellArg config.memory.url}
         '')

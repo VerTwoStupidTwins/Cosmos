@@ -5,6 +5,47 @@ person's name. Changing that name does not change the agent's identity.
 
 See [execution controls](pi-execution.md) and the [memory refinement backlog](pi-memory-refinements.md).
 
+## Coding in Hermes
+
+Use the `main` model in a private session in audit mode. Send a plain text message without
+attachments or mentions. The worker asks Hermes to call `cosmos_code` once per coding task.
+Check the tool result for the reviewers and outcome. A normal chat reply alone does not
+establish that a review ran.
+
+```text
+code public: Implement a Python parser for escaped dots and quoted fields.
+Use the existing split_paths signature. Include tests for dangling backslashes.
+```
+
+The first line after `code public:` is the public brief (up to 2,000 characters).
+GPT-6.3 Astra plans from that line. Keep private context on later lines. Qwen4 on
+`engine404` implements the change and Mistral on `nano` reviews it. A revision goes back
+to Qwen. A design escalation or two unsuccessful reviews request an alternative from
+Astra using the same public brief. The tool sends no code, review or chat history to
+Astra unless you include it in that first line. There are at most three implementation
+attempts and one escalation.
+
+Use `code: Fix the parser and suggest regression tests` for local planning and up to two
+implementation attempts. Ordinary coding requests also default to local models.
+The workflow returns a proposal. Ask Hermes to apply it and run checks in a permitted
+workspace if desired. It gains no new access to a desktop checkout. Normal Pi history
+and memory settings still apply. The `private:` and `profile:` commands do not invoke
+this workflow.
+
+After rebuilding Lugh, open a fresh session. Local coding requires no cloud account.
+For public planning, sign in once from a desktop with the ChatGPT account you want to use.
+
+```sh
+ssh -t -o ExitOnForwardFailure=yes -L 127.0.0.1:1455:127.0.0.1:1455 lugh.netbird.cloud 'sudo -u hermes-astra /run/current-system/sw/bin/hermes-astra-login'
+```
+
+Open the printed URL locally and keep SSH open until sign-in finishes. The planner stores
+its own credential under `/var/lib/hermes-astra`, excluded from backups. The book reader
+retains its separate login. The worker determines the public brief from the human input.
+The planner socket accepts one line of text and a retry flag. Like other Pi service
+sockets, it is accessible to processes running as the Pi account. Keep shell permissions
+restricted to trusted sessions.
+
 ## Link Pocket ID once
 
 1. Rebuild Lugh and use the browser already signed in to the existing Pi owner at
