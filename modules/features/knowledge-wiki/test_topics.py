@@ -12,6 +12,7 @@ import pymupdf
 
 import editor
 import ingest
+import proposals
 from topics import Catalog
 
 
@@ -36,6 +37,39 @@ class TopicTests(unittest.TestCase):
                                       evidence="Check the logs.")])
 
         editor.materialize(self.root, dict(self.proposal, wiki="demo", digest="b" * 64))
+
+    def test_batch(self):
+        for number in (1, 2):
+            source = self.base / f"Book{number}.pdf"
+            source.write_text(str(number))
+            digest = hashlib.sha256(source.read_bytes()).hexdigest()
+            doc = dict(self.proposal, name=source.name, digest=digest, concepts=[dict(self.proposal["concepts"][0])])
+            doc["concepts"][0]["related"] = ["demo.replay", "demo.missing"]
+            if number == 1:
+                doc["concepts"].append(dict(doc["concepts"][0], title="Held"))
+            report = self.base / (digest + "-deep.md")
+            report.write_text("# Draft · old · deep")
+            doc["report"] = hashlib.sha256(report.read_bytes()).hexdigest()
+            report.with_suffix(".json").write_text(json.dumps(doc))
+        proposals.summarize(proposals.load(self.base), dict(indexed="now", wikis=["demo"],
+                            pages={"demo.replay": dict(title="Replay", aliases=[])}))
+        self.assertIn("Replay · 2 books", self.output.getvalue())
+        self.assertIn("Absent from index demo.missing", self.output.getvalue())
+        self.assertIn("legacy counters unavailable", self.output.getvalue())
+
+        def run(apply=False, token=None):
+            editor.review_batch(self.root, self.base, self.base, "manufacturing", ["held"],
+                                apply, "manufacturing", token)
+        before = editor.tree(self.root)
+        run()
+        self.assertEqual(before, editor.tree(self.root))
+        token = self.output.getvalue().split("Batch preview fingerprint ")[1].split()[0]
+        with self.assertRaisesRegex(ValueError, "Preview"):
+            run(True, "wrong")
+        run(True, token)
+        catalog = Catalog(self.root)
+        self.assertNotIn("manufacturing.held", catalog.pages)
+        self.assertEqual(len(catalog.pages["manufacturing.replay"][1]["sources"]), 2)
 
     def test_plan(self):
         (self.base / "04").mkdir()

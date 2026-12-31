@@ -16,6 +16,7 @@ import uuid
 
 import deep
 import editor
+import proposals
 from topics import Catalog, slug, valid_hints
 
 WIKIS = Path(os.environ.get("KNOWLEDGE_ROOT", "/srv/knowledge/wikis"))
@@ -51,7 +52,7 @@ def job_id(name, digest, mode):
     return f"{digest}-{mode}"
 
 
-def submit(data):
+def submit(data, *, relative=None, once=False):
     fields = data.decode().split("\0")
     if len(fields) not in (3, 4) or len(data) > 8192:
         raise Problem("Malformed request.")
@@ -63,8 +64,18 @@ def submit(data):
         raise Problem("Invalid routing hints.")
     key = job_id(name, digest, mode)
     request = dict(name=name, digest=digest, mode=mode, request=uuid.uuid4().hex, **hints)
-    atomic(QUEUE / (key + ".json"), json.dumps(request))
+    if relative:
+        request["relative"] = relative
+    target = QUEUE / (key + ".json")
+    if once and target.exists():
+        old = json.loads(target.read_text())
+        if bool(old.get("targeted")) != bool(request.get("targeted")):
+            raise Problem("Different verification policy already requested. Review before resubmitting.")
+        print(f"Already requested {key}.")
+        return False
+    atomic(target, json.dumps(request))
     print(f"Requested {key}. Check knowledge books for progress.")
+    return True
 
 
 def nabu(prompt, images, schema=None):
@@ -158,19 +169,18 @@ def discover(request, parts, notes, summary, chosen):
         return f"{parts[i][0][1]} – {parts[i][-1][1]}\n{text}"
 
     excerpts = {str(i + 1): excerpt(i) for i in sorted(indices)}
-    titles = sorted(candidates, key=lambda i: (i not in route["matches"], not i.startswith(route["wiki"] + ".")))[:100]
     prompt = INSTRUCTION + (
         "Propose up to five reusable concepts grounded in the numbered excerpts. "
-        "Use an existing title exactly when it means the same thing. Give a one-sentence description, "
+        "Name each concept in the source domain. Do not force an analogy with an unrelated field. Give a one-sentence description, "
         "short evidence including limitations, precise page locators from the notes when known, "
-        "one supporting excerpt number as section, and only "
-        "directly related known IDs. Omit unsupported concepts. Suggest a short subject and a broad "
+        "one supporting excerpt number as section. "
+        "Omit unsupported concepts. Suggest a short subject and a broad "
         "wiki slug for unclassified work. Use a fitting existing wiki when possible. Never use unclassified or General as a name. \nEVIDENCE\n"
-        + json.dumps(dict(filename=name, suggested=route, wikis=sorted(catalog.wikis), known={i: candidates[i] for i in titles},
+        + json.dumps(dict(filename=name, suggested={k:route[k] for k in ("wiki", "category")}, wikis=sorted(catalog.wikis),
                           summary=summary, excerpts=excerpts), ensure_ascii=False))
     string = {"type": "string"}
     concept = record(title=string, description=string, evidence=string,
-                     section={"type": "integer"}, related={"type": "array", "items": string})
+                     section={"type": "integer"})
     schema = record(wiki=string, category=string, concepts={"type": "array", "maxItems": 5, "items": concept})
     suggestion = json.loads(nabu(prompt, [], schema))
     if route["wiki"] == "unclassified" or route["category"] == "General":
@@ -191,9 +201,27 @@ def discover(request, parts, notes, summary, chosen):
             locator += " – " + section[-1][1]
         concepts.append(dict(title=editor.clean(item["title"]), description=editor.clean(item["description"], 320),
                              evidence=editor.clean(item["evidence"], 1800), locator=locator,
-                             related=[i for i in item["related"] if i in candidates][:5]))
+                             related=[]))
     if not concepts:
         raise Problem("No grounded topics returned.")
+    # Show existing titles only after extraction. Similar terminology alone caused
+    # method comparison to be classified as inter-rater agreement.
+    if candidates:
+        choices = {ident: candidates[ident] for item in concepts
+                   for ident in catalog.matches(item["title"], item["evidence"]) if ident in candidates}
+        if choices:
+            link = record(number={"type":"integer"}, ids={"type":"array", "items":string})
+            query = INSTRUCTION + ("Return links only for the same underlying method or a direct application. "
+                "Use zero-based concept numbers and exact catalog IDs. Omit weak matches.\nEVIDENCE\n"
+                + json.dumps(dict(concepts=concepts, catalog=choices)))
+            try:
+                answer = json.loads(nabu(query, [], record(links={"type":"array", "items":link})))
+                for match in answer["links"]:
+                    number = match["number"]
+                    if type(number) is int and 0 <= number < len(concepts):
+                        concepts[number]["related"] = [i for i in match["ids"] if i in choices][:5]
+            except (OSError, Problem, KeyError, TypeError, ValueError):
+                pass  # Optional links should never discard a grounded proposal.
     return dict(name=name, digest=request["digest"], url=request.get("url", ""), concepts=concepts, **route)
 
 
@@ -330,6 +358,8 @@ def process(request, state, pipeline=None):
         try:
             result, proposal = finish(request, progress, *analysis)
             if proposal:
+                if request.get("relative"):
+                    proposal["relative"] = request["relative"]
                 proposal["report"] = hashlib.sha256(result.encode()).hexdigest()
                 atomic(REPORTS / (key + ".json"), json.dumps(proposal))
             atomic(report, result)
@@ -343,7 +373,7 @@ def process(request, state, pipeline=None):
         # or if the NAS original is replaced while this job runs.
         with tempfile.TemporaryDirectory() as tmp:
             copy = Path(tmp) / ("book" + Path(name).suffix.lower())
-            with os.fdopen(os.open(INBOX / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as src:
+            with os.fdopen(os.open(editor.original(INBOX, request), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as src:
                 with copy.open("wb") as out:
                     shutil.copyfileobj(src, out)
             with copy.open("rb") as src:
@@ -388,15 +418,34 @@ def work(state):
 
 def main():
     cmd = sys.argv[1]
-    if cmd == "submit":
-        submit(sys.stdin.buffer.read(8193))
+    if cmd in ("submit", "submit-once"):
+        submit(sys.stdin.buffer.read(8193), once=cmd == "submit-once")
+    elif cmd == "review-deep":
+        if len(sys.argv) != 4 or sys.argv[3] != "--astra":
+            raise Problem("Use review-deep WIKI --astra to approve this cloud review.")
+        print(proposals.public_review(proposals.load(REPORTS, sys.argv[2]), astra))
+    elif cmd == "proposals":
+        parser = argparse.ArgumentParser(prog="knowledge proposals")
+        parser.add_argument("wiki", nargs="?")
+        args = parser.parse_args(sys.argv[2:])
+        proposals.summarize(proposals.load(REPORTS, args.wiki), proposals.snapshot())
     elif cmd == "integrate":
         parser = argparse.ArgumentParser(prog="knowledge integrate", allow_abbrev=False)
-        parser.add_argument("id")
+        group = parser.add_mutually_exclusive_group(required=True)
+        group.add_argument("id", nargs="?")
+        group.add_argument("--batch")
+        parser.add_argument("--skip", action="append", default=[])
+        parser.add_argument("--reviewed")
         parser.add_argument("--apply", action="store_true")
         parser.add_argument("--approve-wiki")
         args = parser.parse_args(sys.argv[2:])
-        editor.review(WIKIS, REPORTS, INBOX, args.id, args.apply, args.approve_wiki)
+        if args.batch:
+            editor.review_batch(WIKIS, REPORTS, INBOX, args.batch, args.skip, args.apply,
+                                args.approve_wiki, args.reviewed)
+        elif args.skip or args.reviewed:
+            parser.error("--skip and --reviewed require --batch")
+        else:
+            editor.review(WIKIS, REPORTS, INBOX, args.id, args.apply, args.approve_wiki)
     elif cmd == "books":
         if len(sys.argv) == 2:
             for report in sorted(REPORTS.glob("*.md"), key=lambda p: p.stat().st_mtime, reverse=True):

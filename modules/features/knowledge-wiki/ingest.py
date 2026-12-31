@@ -160,7 +160,7 @@ def preview(batch, ignored, errors, catalog, mode, targeted=False):
                     print(f"  * {label} — {', '.join(values)}")
 
 
-def upload(book, mode, targeted=False):
+def upload(book, mode, targeted=False, once=False):
     path = book["path"]
     result = subprocess.run(["rsync", "--ignore-existing", "--itemize-changes", "--perms",
                              "--chmod=F600", "--times",
@@ -174,8 +174,10 @@ def upload(book, mode, targeted=False):
             metadata["targeted"] = True
         hints = json.dumps(metadata, ensure_ascii=False)
         request = "\0".join([mode, book["digest"], path.name, hints])
-        subprocess.run(["ssh", "-T", "-o", "BatchMode=yes", "lugh.netbird.cloud", "knowledge submit"],
-                       input=request.encode(), check=True)
+        result = subprocess.run(["ssh", "-T", "-o", "BatchMode=yes", "lugh.netbird.cloud", "knowledge submit-once" if once else "knowledge submit"],
+                       input=request.encode(), check=True, stdout=subprocess.PIPE if once else None)
+        if once:
+            return result.stdout.startswith(b"Requested")
 
 
 def main():

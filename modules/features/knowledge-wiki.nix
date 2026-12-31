@@ -57,12 +57,26 @@ let
       text = ''
         usage="Usage: knowledge ingest PATH [PATH ...] [--recursive] [--plan] [--mode local|hybrid|deep]  (alias: injest)"
         case "''${1:-}" in
+          pickup)
+            exec ${readerPython pkgs}/bin/python3 -EsB ${./knowledge-wiki}/intake.py desktop ;;
+          proposals)
+            if [[ $# -gt 2 || ( $# == 2 && ! "''${2}" =~ ^[a-z0-9][a-z0-9-]*$ ) ]]; then
+              echo 'Usage: knowledge proposals [wiki]' >&2; exit 2
+            fi
+            exec ssh -T -o BatchMode=yes lugh.netbird.cloud "knowledge proposals ''${2:-}" ;;
+          intake-status)
+            exec ssh -T -o BatchMode=yes lugh.netbird.cloud 'knowledge intake-status' ;;
           ingest|injest)
             shift
             exec ${readerPython pkgs}/bin/python3 -EsB ${./knowledge-wiki}/ingest.py "$@" ;;
+          review-deep)
+            if [[ $# != 3 || ! "$2" =~ ^[a-z0-9][a-z0-9-]*$ || "$3" != --astra ]]; then
+              echo 'Usage: knowledge review-deep WIKI --astra' >&2; exit 2
+            fi
+            exec ssh -t lugh.netbird.cloud "sudo -u wiki-reader /run/current-system/sw/bin/knowledge review-deep $2 --astra" ;;
           integrate)
             shift
-            if [[ ! "''${1:-}" =~ ^[a-f0-9]{64}-(local|hybrid|deep)$ ]]; then
+            if [[ "''${1:-}" != --batch && ! "''${1:-}" =~ ^[a-f0-9]{64}-(local|hybrid|deep)$ ]]; then
               echo 'Usage: knowledge integrate ID [--apply] [--approve-wiki NAME]' >&2; exit 2
             fi
             # SSH parses the command using a remote shell. Restrict every word.
@@ -87,7 +101,10 @@ let
             fi
             echo "$usage"
             echo '       knowledge books [ID]'
+            echo '       knowledge proposals [wiki] | intake-status | pickup'
             echo '       knowledge integrate ID [--apply] [--approve-wiki NAME]'
+            echo "       knowledge integrate --batch WIKI [--skip SLUG] [--reviewed HASH --apply]"
+            echo "       knowledge review-deep WIKI --astra"
             echo '       knowledge chatgpt-login' ;;
           search|read|related|sources|status|stats|list|serve)
             exec ${pkgs.lib.getExe (agentTools pkgs).knowledge} remote "$@" ;;
@@ -277,6 +294,26 @@ in
     in
     {
       environment.systemPackages = [ client ];
+      # Start explicitly for a desktop session. Reuse the owner's SSH agent without
+      # installing an inbound listener or authorizing access to the rest of home.
+      systemd.user.services.knowledge-pickup = {
+        description = "Collect requested book uploads from Hermes";
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = "${lib.getExe client} pickup";
+          TimeoutStartSec = "1h";
+          UMask = "0077";
+          StandardOutput = "null";
+          Environment = "SSH_AUTH_SOCK=%h/.1password/agent.sock";
+        };
+      };
+      systemd.user.timers.knowledge-pickup = {
+        timerConfig = {
+          OnActiveSec = "1s";
+          OnUnitInactiveSec = "45s";
+          AccuracySec = "5s";
+        };
+      };
       home-manager.sharedModules = [
         {
           programs.mcp.servers.knowledge = {
@@ -287,12 +324,18 @@ in
       ];
     };
   flake.modules.nixos.knowledge-server =
-    { pkgs, lib, ... }:
+    {
+      config,
+      pkgs,
+      lib,
+      ...
+    }:
     let
       program = lib.getExe (agentTools pkgs).knowledge;
       indexer = "wiki-index";
       reader = "wiki-reader";
       python = "${readerPython pkgs}/bin/python3";
+      intake = "${python} -EsB ${./knowledge-wiki}/intake.py";
       runReader = "${python} -EsB ${./knowledge-wiki}/reader.py";
     in
     {
@@ -346,6 +389,7 @@ in
       ];
       systemd.tmpfiles.rules = [
         "d ${exportRoot} 0710 root knowledge-access -"
+        "d /var/lib/knowledge-pickup 2750 twins knowledge-reports -"
         "d /var/lib/knowledge-requests 2750 twins wiki-reader -"
         "d /var/lib/knowledge-reports 2750 wiki-reader knowledge-reports -"
         "d /var/lib/knowledge-reader 0700 wiki-reader wiki-reader -"
@@ -355,7 +399,48 @@ in
       backup.exclude = [
         "/var/lib/knowledge-reader/credential.*"
         "/var/lib/knowledge-requests"
+        "/var/lib/knowledge-pickup"
       ];
+      # Only the queue owner may submit analysis. Accept a transcript reference
+      # from Pi and verify the human's words via the existing history socket.
+      systemd.sockets.hermes-ingest =
+        lib.mkIf (config.systemd.services.pi-roam.environment.HERMES_TOOL_MODE == "audit")
+          {
+            wantedBy = [ "sockets.target" ];
+            listenStreams = [ "/run/hermes-ingest.sock" ];
+            socketConfig = {
+              Accept = true;
+              SocketGroup = "pi-roam";
+              SocketMode = "0660";
+              MaxConnections = 2;
+              RemoveOnStop = true;
+            };
+          };
+      systemd.services."hermes-ingest@" = {
+        serviceConfig = {
+          ExecStart = "${intake} serve";
+          User = "twins";
+          SupplementaryGroups = [ "knowledge-access" ];
+          StandardInput = "socket";
+          StandardOutput = "null";
+          StandardError = "null";
+          ReadWritePaths = [
+            "/var/lib/knowledge-requests"
+            "/var/lib/knowledge-pickup"
+          ];
+          UMask = "0077";
+          RuntimeMaxSec = 900;
+          MemoryMax = "2G";
+          NoNewPrivileges = true;
+          PrivateNetwork = true;
+          RestrictAddressFamilies = [ "AF_UNIX" ];
+          ProtectSystem = "strict";
+          ProtectHome = true;
+          PrivateTmp = true;
+          PrivateDevices = true;
+          CapabilityBoundingSet = "";
+        };
+      };
       systemd.services.knowledge-reader = {
         description = "Analyze owner-submitted books for Hermes";
         unitConfig.RequiresMountsFor = [
@@ -414,7 +499,13 @@ in
         '')
         (pkgs.writeShellScriptBin "knowledge" ''
           case "''${1:-}" in
-            submit|books|integrate)
+            review-deep)
+              export PATH=${astra pkgs}/bin:$PATH
+              exec ${runReader} "$@" ;;
+            pickup|receipt) exec ${intake} "$1" ;;
+            intake-status) exec ${intake} status ;;
+            submit|submit-once|books|integrate|proposals)
+              export KNOWLEDGE_PSQL=${pkgs.postgresql}/bin/psql
               export KNOWLEDGE_LINT=${program}
               exec ${runReader} "$@" ;;
           esac

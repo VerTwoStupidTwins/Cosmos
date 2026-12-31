@@ -209,3 +209,13 @@ for (const input of ["code public:\nPRIVATE", "profile: PRIVATE", "private: code
   assert.deepEqual(blocked.cloud, []);
   assert.deepEqual(blocked.calls, []);
 }
+
+const {intakeTool} = await import("./pi-hermes/book.ts");
+assert(extensions.some(e => e.tools?.some(t => t.name === "cosmos_ingest")));
+for (const text of ["review proposals", "please run ingest --deep", "private: ingest inbox:/x.pdf"]) {
+  const intake = intakeTool("fixture", new Map([[1, {input:1, text}]]));
+  assert((await intake.execute({}, {conversationId:1}, ctx)).isError);
+}
+const grouped = bookTool(async (_, view, wiki) => view + " " + wiki);
+assert.match((await grouped.execute({view:"proposals", wiki:"metrology"})).output[0].text, /proposals metrology/);
+assert((await grouped.execute({view:"proposals", wiki:"../bad"})).isError);

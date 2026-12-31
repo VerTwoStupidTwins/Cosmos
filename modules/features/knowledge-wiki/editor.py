@@ -163,7 +163,11 @@ def tree(root):
             if not any(x.startswith(".") for x in p.relative_to(root).parts)}
 
 
-def integrate(root, proposal, apply=False, approval=None):
+def integrate(root, proposal, apply=False, approval=None, *, batch=None, reviewed=None):
+    plans = batch if batch is not None else [proposal]
+    if not plans or len({p["wiki"] for p in plans}) != 1:
+        raise ValueError("Select proposals from exactly one wiki")
+    wiki = plans[0]["wiki"]
     def lint(path):
         subprocess.run([os.environ.get("KNOWLEDGE_LINT", "knowledge"), "--root", str(path), "lint"],
                        check=True, stdout=subprocess.DEVNULL)
@@ -174,10 +178,21 @@ def integrate(root, proposal, apply=False, approval=None):
         stage = Path(tmp)
         for rel, data in original.items():
             write(stage / rel, data)
-        new_wiki = materialize(stage, proposal)
+        new_wiki = False
+        for plan in plans:
+            new_wiki |= materialize(stage, plan)
         lint(stage)
         changes = {p: b for p, b in tree(stage).items() if original.get(p) != b}
-    wiki = proposal["wiki"]
+    if batch is not None and changes:
+        fingerprint = hashlib.sha256()
+        for path, content in sorted(changes.items()):
+            fingerprint.update(str(path).encode() + b"\0")
+            for value in (original.get(path, b""), content):
+                fingerprint.update(hashlib.sha256(value).digest())
+        token = fingerprint.hexdigest()
+        if apply and reviewed != token:
+            raise ValueError("Preview this exact batch first and supply --reviewed HASH")
+        print("Batch preview fingerprint", token)
     if new_wiki and approval != wiki:
         if apply:
             raise ValueError(f"Creating {wiki} requires --approve-wiki {wiki}")
@@ -209,6 +224,15 @@ def integrate(root, proposal, apply=False, approval=None):
         raise
 
 
+def original(inbox, proposal):
+    name = proposal["name"]
+    path = inbox / proposal.get("relative", name)
+    if (Path(name).name != name or path.name != name or not path.is_relative_to(inbox)
+            or path.resolve() != path or not path.is_file()):
+        raise ValueError("Invalid inbox path")
+    return path
+
+
 def review(root, reports, inbox, ident, apply, approval):
     if not re.fullmatch("[a-f0-9]{64}-(local|hybrid|deep)", ident):
         raise ValueError("Invalid book ID")
@@ -220,14 +244,45 @@ def review(root, reports, inbox, ident, apply, approval):
         if not sidecar.is_file():
             raise ValueError("No proposal. Check knowledge books and resubmit older analyses.")
         proposal = json.loads(sidecar.read_text())
-        name = proposal["name"]
-        if (proposal["digest"] != ident[:64] or Path(name).name != name or not (inbox / name).is_file()
-                or (inbox / name).is_symlink()
+        path = original(inbox, proposal)
+        if (proposal["digest"] != ident[:64]
                 or hashlib.sha256(report.read_bytes()).hexdigest() != proposal["report"]):
             raise ValueError("Stale proposal or source")
-        with (inbox / name).open("rb") as src:
+        with path.open("rb") as src:
             if hashlib.file_digest(src, "sha256").hexdigest() != proposal["digest"]:
                 raise ValueError("Original changed since analysis")
         integrate(root, proposal, apply, approval)
+    finally:
+        os.close(lock)
+
+def review_batch(root, reports, inbox, wiki, skip, apply, approval, reviewed):
+    from proposals import load
+
+    lock = os.open(reports, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        selected = []
+        held = set()
+        seen = set()
+        for _, _, doc in load(reports, wiki):
+            if doc["digest"] in seen:
+                raise ValueError("Multiple analysis modes for one source. Integrate by book ID.")
+            seen.add(doc["digest"])
+            keep = []
+            for item in doc["concepts"]:
+                key = slug(item["title"])
+                if key in skip:
+                    held.add(key)
+                else:
+                    keep.append(item)
+            if not keep:
+                continue
+            with original(inbox, doc).open("rb") as src:
+                if hashlib.file_digest(src, "sha256").hexdigest() != doc["digest"]:
+                    raise ValueError("Original changed since analysis")
+            selected.append(dict(doc, concepts=keep))
+        if set(skip) != held:
+            raise ValueError("Unknown held title. Use the slugs from knowledge proposals.")
+        integrate(root, None, apply, approval, batch=selected, reviewed=reviewed)
     finally:
         os.close(lock)

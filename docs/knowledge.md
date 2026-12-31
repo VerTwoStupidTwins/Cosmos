@@ -57,6 +57,58 @@ skips filenames already in the inbox. Rename a different edition before
 uploading it. To use the client from the Cosmos checkout before rebuilding
 Odin, run `nix run .#knowledge-client -- ingest ~/Downloads/book.epub`.
 
+### Ingest through Hermes
+
+Rebuild Lugh first, then Odin. Start a fresh private Hermes session on the Nabu main
+model in audit mode. Send a single plain text message without attachments or mentions.
+Quote paths containing spaces. Examples for the read-only NAS inbox on Lugh follow.
+
+```text
+ingest "/srv/knowledge/inbox/Example book.pdf" --deep --plan
+ingest "/srv/knowledge/inbox/Example book.pdf" --deep
+ingest files at "/tank/knowledge/inbox/Selected books" --recursive --hybrid
+ingest inbox:/Example.pdf --local
+```
+
+Hermes calls `cosmos_ingest` with no path or mode arguments. The Lugh service checks
+the latest visible human input through the history socket, matching its conversation
+and input ID within ten minutes. Send a new command if the request expired.
+Use one PDF, EPUB or explicitly recursive directory. Hidden and linked paths are
+excluded. The service cannot read arbitrary desktop paths. Use `--plan` to inspect
+the selection before analysis. It validates files and returns a receipt without
+uploading or running models. The preview may be abbreviated for large batches.
+
+In Pi, omitting a mode requests local analysis. Only use `--deep` or `--hybrid`
+when authorized to share every selected book with OpenAI as described below.
+`--targeted` requires `--deep`. A repeated digest and mode skips an existing
+request. To retry a failure or switch verification policy, explicitly resubmit
+from the desktop client. A receipt confirms intake, not successful analysis.
+
+For files on Odin, start the optional pickup timer as your desktop user.
+It uses the existing SSH agent and requires access to Lugh and Nisaba.
+
+```sh
+systemctl --user start knowledge-pickup.timer
+```
+
+Send Hermes a message like this one.
+
+```text
+ingest "~/Downloads/ingest/Knowledge Base - Sources/02 - Material genealogy and traceability" --recursive --deep --plan
+```
+
+Remove `--plan` in a new message to submit. Odin polls roughly every 45 seconds
+while the timer runs. `knowledge pickup` processes pending requests once. Stop polling
+with `systemctl --user stop knowledge-pickup.timer`. Uncollected requests expire
+after one hour. The desktop path is resolved when picked up, so leave the selection
+unchanged. The existing uploader flattens filenames and never overwrites an inbox
+file. Check for collisions and rename different editions before submission.
+
+Ask Hermes for ingestion receipts, then analysis progress. On Odin the equivalent
+commands are `knowledge intake-status` and `knowledge books`. If the desktop stays
+pending, check `systemctl --user status knowledge-pickup.service` and SSH access.
+A partially submitted batch can be retried. Files already requested in that mode are skipped.
+
 ### Preview a folder
 
 ```sh
@@ -168,6 +220,45 @@ Deep also sends the resulting notes for synthesis. Use only books you have
 permission to share. Up to two model calls per selected section plus deep synthesis
 can consume substantial plan usage. No other wiki pages, personal memory, chat
 history or tool access are included. There is no automatic API-key fallback.
+
+### Consolidate drafts before publishing
+
+Ask Hermes to use `cosmos_book` with view `proposals` and optionally a wiki slug.
+On Odin, run the following commands.
+
+```sh
+knowledge proposals
+knowledge proposals manufacturing
+knowledge review-deep manufacturing --astra
+```
+
+The first two commands group proposals by wiki, subject and normalized title.
+Each group shows a slug, distinct source count, draft evidence and locators.
+Compare IDs and aliases against the timestamped PostgreSQL index. A missing
+word match is a review hint, not proof of a bad mapping. Check the full reports
+for synonyms and concepts with different meanings. Legacy drafts without counters
+can be complete. New drafts identify concepts before suggesting catalog links.
+
+The optional third command requests a separate Astra review via the reader's
+login. It sends only the selected wiki's deep draft filenames, proposed titles,
+evidence and locators. Local and hybrid drafts are excluded. This advice cannot
+edit the wiki. The reader stops if the review exceeds its single-request budget.
+
+A batch includes all available proposals for one wiki. Preview the combined
+Markdown diff and use repeated `--skip` flags for whole title groups to hold
+back. The following example excludes a questionable causal mapping.
+
+```sh
+knowledge integrate --batch manufacturing --skip back-door-adjustment
+```
+
+Read the diff before applying. Repeat the same selection with `--apply --reviewed HASH`
+using the preview fingerprint. Include `--approve-wiki manufacturing` to create
+that wiki. A changed diff needs a new preview. The existing linter checks the staged
+library and publication. Review across domains manually. A batch extends matching
+titles within its target wiki and never automatically combines distinct meanings or
+moves evidence between wikis. Multiple modes of the same source require individual
+review. Keep originals in the inbox until review is complete.
 
 ### Review proposed topics
 

@@ -10,6 +10,11 @@ from unittest.mock import patch
 
 import pymupdf
 import reader
+import intake
+import proposals
+import json
+import socket
+from datetime import datetime, timezone
 
 
 class BookTest(unittest.TestCase):
@@ -50,6 +55,72 @@ class BookTest(unittest.TestCase):
     def run_job(self, request):
         reader.process(request, self.state)
         return (reader.REPORTS / (reader.job_id(request["name"], request["digest"], request["mode"]) + ".md")).read_text()
+
+    def test_authenticated_pickup(self):
+        entry = {"id": 4, "time": datetime.now(timezone.utc).isoformat(),
+                 "text": 'ingest "~/Downloads/ingest/example.pdf" --deep'}
+        request = dict(session="fixture", conversation=1, number=4)
+
+        def call(packet):
+            client, server = socket.socketpair()
+            with client, server:
+                client.sendall(json.dumps(packet).encode() + b"\n")
+                intake.serve(server)
+                return json.loads(client.recv(8192))
+
+        with patch.object(intake, "PENDING", self.state), patch("intake.subprocess.check_output",
+                return_value=json.dumps(dict(turns=[dict(input=entry)]))):
+            self.assertIn("refused", call(dict(request, number=3)))
+            self.assertIn("refused", call(dict(request, path="/wrong")))
+            result = call(request)
+            self.assertIn("waiting for Odin", result)
+            self.assertEqual(call(request), result)
+            self.assertEqual(len(list(intake.receipts())), 1)
+            self.assertFalse(list(reader.QUEUE.iterdir()))
+
+    def test_ingestion_command(self):
+        for invalid in ["ingest /etc/passwd", "ingest inbox:/../../a.pdf", "ingest inbox: --hybrid --deep",
+                        "ingest inbox: --targeted", "ingest inbox: --deep extra", "ingest inbox: --deep\nother"]:
+            with self.assertRaises(ValueError):
+                intake.parse(invalid)
+        cmd = intake.parse('ingest files at "~/Downloads/ingest/Example book.pdf" --deep --targeted')
+        self.assertTrue(cmd["targeted"] and cmd["desktop"])
+        with patch("ingest.upload", return_value=True) as upload:
+            intake.process(reader.INBOX, cmd)
+            upload.assert_called_once()
+        self.assertFalse(list(reader.QUEUE.iterdir()))
+
+    def test_inbox_preview_and_queue(self):
+        directory = reader.INBOX / "Books"
+        directory.mkdir()
+        self.file = self.file.rename(directory / self.file.name)
+        cmd = intake.parse("ingest /srv/knowledge/inbox/Books --recursive")
+        self.assertEqual(cmd["mode"], "local")
+        self.assertIn("1 distinct", intake.process(reader.INBOX, dict(cmd, plan=True)))
+        self.assertFalse(list(reader.QUEUE.iterdir()))
+        self.assertIn("1 submitted", intake.process(reader.INBOX, cmd))
+        self.assertIn("1 already requested", intake.process(reader.INBOX, cmd))
+        reader.work(self.state)
+        self.assertEqual(len(list(reader.REPORTS.glob("*.md"))), 1)
+        proposal = list(proposals.load(reader.REPORTS))[0][2]
+        self.assertEqual(reader.editor.original(reader.INBOX, proposal), self.file)
+        self.cloud.assert_not_called()
+        (reader.INBOX / "link").symlink_to(directory)
+        with self.assertRaises(ValueError):
+            intake.process(reader.INBOX, dict(cmd, relative="link"))
+
+    def test_public_review(self):
+        for mode in ("local", "hybrid", "deep"):
+            self.run_job(self.submit(mode))
+        data = list(proposals.load(reader.REPORTS))
+        mock = self.cloud
+        mock.reset_mock()
+        proposals.public_review(data, mock)
+        mock.assert_called_once()
+        self.assertEqual(mock.call_args.args[0].count("Example book.pdf"), 1)
+        with self.assertRaises(ValueError):
+            proposals.public_review([r for r in data if not r[0].endswith("-deep")], mock)
+        mock.assert_called_once()
 
     def test_local(self):
         result = self.run_job(self.submit("local"))
