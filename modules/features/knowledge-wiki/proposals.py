@@ -11,6 +11,7 @@ from topics import slug, words
 
 def snapshot():
     sql = """SELECT json_build_object(
+        'sources', (SELECT json_object_agg(id,doc->>'sha256') FROM wiki.documents WHERE doc->>'kind'='Source'),
         'indexed', (SELECT indexed_at FROM wiki.index_state),
         'wikis', (SELECT json_agg(name) FROM wiki.collections),
         'pages', (SELECT json_object_agg(id,json_build_object('title',doc->'title',
@@ -74,7 +75,7 @@ def summarize(records, catalog):
         for doc, item in rows:
             terms = words(item["title"])
             weak = terms and not terms.intersection(words(item["evidence"]))
-            print("*", doc["digest"][:12], item["locator"], "·", "Check title against evidence ·" if weak else "",
+            print("*", doc["digest"][:12] + "-" + str(doc["concepts"].index(item) + 1), item["locator"], "·", "Check title against evidence ·" if weak else "",
                   item["evidence"][:200])
 
 def public_review(records, ask):

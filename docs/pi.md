@@ -278,3 +278,10 @@ Run `nix run .#pi-smoke` to test the pinned server and provider config.
 The test uses an isolated home and does not contact the live model. Historical integrations can be inspected
 with `git show 64acbe3:docs/hermes.md`, `git show d2229d2:modules/features/pi-agent/src/main.ts`
 and `git show a04b207:modules/features/agent/src/web.ts`.
+
+### Finish existing book batches
+
+Ask Hermes in a private chat to review pending books and show a preview per
+wiki. Request changes or inspect the diff, then reply with each displayed
+approval line separately. Ask for indexing status after publication.
+See [Finish a batch in Pi](knowledge.md#finish-a-batch-in-pi).

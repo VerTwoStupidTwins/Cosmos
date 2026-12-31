@@ -424,6 +424,10 @@ def main():
         if len(sys.argv) != 4 or sys.argv[3] != "--astra":
             raise Problem("Use review-deep WIKI --astra to approve this cloud review.")
         print(proposals.public_review(proposals.load(REPORTS, sys.argv[2]), astra))
+    elif cmd == "publication":
+        import publication
+        publication.run(WIKIS, REPORTS, INBOX, Path.home() / ".local/state/hermes-reviews",
+                        Path("/var/lib/knowledge-pickup/layouts"), json.load(sys.stdin))
     elif cmd == "proposals":
         parser = argparse.ArgumentParser(prog="knowledge proposals")
         parser.add_argument("wiki", nargs="?")

@@ -219,3 +219,19 @@ for (const text of ["review proposals", "please run ingest --deep", "private: in
 const grouped = bookTool(async (_, view, wiki) => view + " " + wiki);
 assert.match((await grouped.execute({view:"proposals", wiki:"metrology"})).output[0].text, /proposals metrology/);
 assert((await grouped.execute({view:"proposals", wiki:"../bad"})).isError);
+
+{
+  const {publicationTool} = await import("./pi-hermes/book.ts");
+  const calls = [];
+  const turns = new Map();
+  const tool = publicationTool("session", turns, async request => { calls.push(request); return "ok"; });
+  const publish = () => tool.execute({action:"publish",wiki:"demo"}, {conversationId:1});
+  assert((await publish()).isError);
+  turns.set(1, {input:1,text:"Approve other abcdef0123"});
+  assert((await publish()).isError);
+  assert.equal(calls.length, 0);
+  turns.set(1, {input:2,text:"Approve demo abcdef0123"});
+  await publish();
+  assert.equal(calls[0].code,"abcdef0123");
+  assert.deepEqual(calls[0].scope, ["session",1]);
+}

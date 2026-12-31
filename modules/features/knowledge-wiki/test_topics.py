@@ -113,6 +113,39 @@ class TopicTests(unittest.TestCase):
             metadata = run.call_args.kwargs["input"].decode().split("\0")[-1]
             self.assertTrue(json.loads(metadata)["targeted"])
 
+    def test_publication(self):
+        import publication
+        key = self.digest + "-local"
+        report = self.base / (key + ".md")
+        report.write_text("Evidence")
+        self.proposal["report"] = hashlib.sha256(report.read_bytes()).hexdigest()
+        self.proposal["concepts"].append(dict(self.proposal["concepts"][0], locator="Appendix"))
+        (self.base / (key + ".json")).write_text(json.dumps(self.proposal))
+
+        def run(action, scope=1, **args):
+            publication.run(self.root, self.base, self.book.parent, self.base / "state", self.base,
+                            dict(action=action, scope=scope, wiki="manufacturing", **args))
+
+        before = editor.tree(self.root)
+        run("preview")
+        code = self.output.getvalue().split("Approve manufacturing ")[1].split()[0]
+        with self.assertRaises(FileNotFoundError):
+            run("publish", scope=2, code=code)
+        with self.assertRaises(ValueError):
+            run("publish", code="invalid")
+        original = self.book.read_bytes()
+        self.book.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "book changed"):
+            run("publish", code=code)
+        self.book.write_bytes(original)
+        self.assertEqual(before, editor.tree(self.root))
+        run("publish", code=code)
+        path, meta = Catalog(self.root).pages["manufacturing.replay"]
+        self.assertEqual(len(meta["sources"]), 1)
+        self.assertEqual((self.root / path).read_text().count("## Draft evidence"), 2)
+        run("preview")
+        self.assertIn("No unpublished books", self.output.getvalue())
+
     def test_approved_review(self):
         key = self.digest + "-local"
         report = self.base / (key + ".md")

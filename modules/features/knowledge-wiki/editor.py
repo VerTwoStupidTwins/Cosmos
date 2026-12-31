@@ -127,7 +127,8 @@ def materialize(root, request):
         citation = "book-" + digest[:16]
         if any(s["id"] == citation for s in meta.get("sources", [])):
             continue
-        locator = clean(item["locator"])
+        passages = item.get("passages", [item])
+        locator = " · ".join(dict.fromkeys(clean(part["locator"]) for part in passages))
         meta.setdefault("sources", []).append(dict(id=citation, resource=os.path.relpath(source, path.parent),
                                                   title=locator))
         for target in item.get("related", []):
@@ -136,7 +137,9 @@ def materialize(root, request):
             field = "x-knowledge-related" if target.startswith(wiki + ".") else "x-knowledge-crosslinks"
             if target not in meta.setdefault(field, []):
                 meta[field].append(target)
-        body = body.rstrip() + f"\n\n## Draft evidence · {locator}\n\n{clean(item['evidence'], 1800)}\n"
+        for part in passages:
+            heading = clean(part["locator"])
+            body = body.rstrip() + f"\n\n## Draft evidence · {clean(Path(name).stem, 350)} · {heading}\n\n{clean(part['evidence'], 1800)}\n"
         meta["status"] = "draft"
         page(path, meta, body)
         link(source, path, meta["title"])
@@ -183,6 +186,7 @@ def integrate(root, proposal, apply=False, approval=None, *, batch=None, reviewe
             new_wiki |= materialize(stage, plan)
         lint(stage)
         changes = {p: b for p, b in tree(stage).items() if original.get(p) != b}
+    token = None
     if batch is not None and changes:
         fingerprint = hashlib.sha256()
         for path, content in sorted(changes.items()):
@@ -204,7 +208,7 @@ def integrate(root, proposal, apply=False, approval=None, *, batch=None, reviewe
         print("".join(difflib.unified_diff(original.get(p, b"").decode().splitlines(True),
                                            data.decode().splitlines(True), str(p), str(p))), end="")
     if not apply:
-        return
+        return token
     if original != tree(root):
         raise ValueError("Catalog changed during review. Retry the preview.")
     written = []
@@ -222,6 +226,7 @@ def integrate(root, proposal, apply=False, approval=None, *, batch=None, reviewe
             else:
                 path.unlink()
         raise
+    return token
 
 
 def original(inbox, proposal):

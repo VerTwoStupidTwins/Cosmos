@@ -221,6 +221,26 @@ permission to share. Up to two model calls per selected section plus deep synthe
 can consume substantial plan usage. No other wiki pages, personal memory, chat
 history or tool access are included. There is no automatic API-key fallback.
 
+### Finish a batch in Pi
+
+In a private Hermes conversation, ask “Finish my existing manufacturing and
+metrology batches. Show both previews without ingesting anything new.”
+Hermes checks each wiki with `cosmos_publish`, reviews grouped proposals and
+previews the pending sources. Ask for the full diff or corrections before
+approving. A preview checks the original files and lints a disposable copy.
+A reviewed grouping can live outside Git in
+`/var/lib/knowledge-pickup/layouts/<wiki>.json` on Lugh. Each job maps to
+its report hash, ordered titles and optional descriptions. Preview edits
+override titles by proposal number. Matching titles combine evidence.
+
+Send each displayed approval line as its own message in that conversation,
+for example `Approve manufacturing <code>` with the displayed code. A new
+preview for that wiki replaces its code. Codes expire after one hour.
+Hermes checks the diff again before writing cited drafts. Ask “Which books
+are indexed?” after the index timer runs. Status checks indexed source
+records by digest. They do not certify every claim or embedding. Original
+filing on Nisaba remains separate because both book shares are read-only.
+
 ### Consolidate drafts before publishing
 
 Ask Hermes to use `cosmos_book` with view `proposals` and optionally a wiki slug.

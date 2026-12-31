@@ -504,7 +504,7 @@ in
               exec ${runReader} "$@" ;;
             pickup|receipt) exec ${intake} "$1" ;;
             intake-status) exec ${intake} status ;;
-            submit|submit-once|books|integrate|proposals)
+            submit|submit-once|books|integrate|proposals|publication)
               export KNOWLEDGE_PSQL=${pkgs.postgresql}/bin/psql
               export KNOWLEDGE_LINT=${program}
               exec ${runReader} "$@" ;;
