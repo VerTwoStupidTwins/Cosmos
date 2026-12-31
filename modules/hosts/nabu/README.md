@@ -13,11 +13,11 @@ The LLM server, named for the Mesopotamian god of scribes and wisdom.
 
 ## What it runs
 
-- **Radiance:** chat, helper and vision share Qwen4 on the 7900 XT, in a container behind llama-swap
+- **Radiance:** Mistral 5 Nano Heretic handles vision and helper requests on the 7900 XT, in a container behind llama-swap
   ([`radiance.nix`](../../llm/radiance.nix))
 - **CPU inference:** decision, embedding and reranking through llama.cpp, and English voice messages through
   Whisper Medium.en ([`llm.nix`](llm.nix)).
-- [404 Engine](engine404.nix) serves SC117's abliterated Qwen4 for comparison with Radiance.
+- [404 Engine](engine404.nix) serves SC117's abliterated Qwen4 for text and tools.
 - **Subtitles:** Qwen4 translates lines from Nisaba over the existing CosmosSubtitles policy ([`subtitles.nix`](subtitles.nix)).
 - **Speech:** Kokoro 82M with British Emma on CPU ([`speech.py`](speech.py))
 
@@ -28,27 +28,32 @@ the board's fan header.
 
 Config: [`system.nix`](system.nix) · disks: [`disko.nix`](disko.nix)
 
-## Comparing 404 Engine and Radiance
+## Local model routing
 
-Use `engine404` for the P100 pair and `main` for the Radeon. Both accept a 262,144-token context.
-404 runs one text conversation at a time. It uses SC117's abliterated UD-Q4_K_XL weights,
-while Radiance uses OpenUncensored's Qwen4 and still handles images as input.
-A comparison measures both the engine and the weights.
+Use the OpenAI-compatible endpoint on port 8080. For `main`, the [local router](main-router.py) sends
+text chats to SC117 on the P100s. If any message includes an image, Mistral receives the whole conversation,
+including later turns while the image remains in history. Both paths stay on Nabu.
 
+| Model name | Backend | Capacity |
+| --- | --- | --- |
+| `engine404`, `qwen4-35b` | SC117 UD-Q4_K_XL on 404 | Four RAM-backed slots of 256K, 128K, 64K and 64K |
+| `nano`, `vision`, `helper` | Mistral 5 Nano Heretic IQ8R on Radiance | One 256K sequence |
+
+The engines assign slots internally. A 512K primary pushed zram usage to about 21 GiB during loading.
+With a 256K primary and both models generating, about 30 GiB of RAM remained available.
+
+Keep `/models/mistral-5-nano-heretic/mistral-5-nano-heretic-iq8r-rtn.rad` readable by Radiance.
 The two shards in `/models/404/models` come from
 [SC117's pinned revision](https://huggingface.co/SC117/Qwen4-35B-A3B-abliterated-UD-GGUF/tree/4506910f25535c114bb2139213518677e6c1335e/UD-Q4_K_XL).
 Verify both against the QWEN4_ABL_FILES hashes in
 [404's installer](https://github.com/junkgpulab/404-engine/blob/0f4721a56e7d3a05fc090ef14c176bc1713f2acb/setup.sh).
 Keep them readable by the models group. Nix builds the server and kernels separately.
 
-Rebuild Nabu and Lugh. On the first switch, let any image generation finish and release
-both cards. Reload the old image owner's user manager with `systemctl --user daemon-reload`.
-The image weights can stay on disk. The 404 server loads independently of Radiance.
-Check `journalctl -u engine404` and wait for `curl -fsS http://127.0.0.1:8093/health`
-before testing both routes on Nabu.
+After rebuilding Nabu, check that port 8093 reports `loaded: true` and port 8092 reports `nano` resident.
+Use `journalctl -u engine404 -u podman-radiance -u main-router` to diagnose startup or routing errors.
 
 ```sh
-for model in main engine404; do
+for model in main helper vision; do
   curl -fsS http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' \
     -d "{\"model\":\"$model\",\"messages\":[{\"role\":\"user\",\"content\":\"Write a Python palindrome test.\"}],\"temperature\":0,\"max_tokens\":512}"
 done

@@ -1,13 +1,11 @@
 # modules/hosts/nabu/llm.nix
-# Radiance shares Qwen4 across chat, helper and vision. Auxiliary inference runs on CPU.
+# 404 handles text and Radiance handles vision and helper requests. Auxiliary inference runs on CPU.
 # Measurements live in /models/benchmarks/RESULTS.md on nabu.
 { config, ... }:
 let
   nixos = config.flake.modules.nixos;
 
-  # Memory, notes and editors still request these roles. Both servers must accept the same names.
-  mainAliases = [
-    "qwen4-35b"
+  nanoAliases = [
     "helper"
     "vision"
   ];
@@ -101,56 +99,47 @@ in
       # Pi Roam on lugh uses main. The other roles remain available to local clients.
       llm.openOnMesh = true;
 
-      # main: Qwen4 35B-A3B, OpenUncensored's rank-2 ablation as davetha's Radiance IQ4R-V4 container (GPTQ-fitted 4-bit
-      # experts, MTP head and vision kept), in Radiance on the 7900 XT (2026-12-15). It replaced IsValorum's NanoPlus V3
-      # on llama.cpp: about 5,300 tokens a second read against 2,070 (the same at 147K), 163-181 written against 93-112,
-      # and 287 a second together over eight requests at once; the agent tasks in 143 s against ~590 (10 of 12 against
-      # 12, the misses the hardest task, which most models fail), tools 18 of 18 with 5 and 55, the long-session test,
-      # no refusals, and every picture test better than the helper's. Strata 0.2.32 was tried the same day: its best
-      # read 3,400 and wrote up to 150.
-      # Tuned the same day (RESULTS.md, "Radiance tuning"); each setting below is the best of what was tried:
+      # Pi and the book reader send multimodal messages to the same name as text.
+      llm.peers.main = {
+        proxy = "http://127.0.0.1:8094";
+        models = [ "main" ];
+        timeouts.responseHeader = 600;
+      };
+      systemd.services.main-router = {
+        description = "Route Nabu chat requests by message content";
+        wantedBy = [ "multi-user.target" ];
+        serviceConfig = {
+          ExecStart = "${
+            (pkgs.python3.withPackages (p: [ p.aiohttp ])).interpreter
+          } ${./main-router.py} ${toString config.radiance.port}";
+          DynamicUser = true;
+          Restart = "on-failure";
+        };
+      };
+      monitor.units = [ "main-router" ];
       radiance = {
         enable = true;
         settings = {
-          # A little more of the card for experts; it cost nothing measurable.
-          memory.gpu-headroom-mib = 256;
-          models.main = {
-            model = "/models/qwen4-35b-radiance-unc/qwen4-35b-a3b-uncensored-iq4r-v4.rad";
-            aliases = mainAliases;
+          memory.gpu-headroom-mib = 384;
+          models.nano = {
+            model = "/models/mistral-5-nano-heretic/mistral-5-nano-heretic-iq8r-rtn.rad";
+            aliases = nanoAliases;
             tp = 1;
-            kv-cache-dtype = "i8";
-            # Any request can reach the model's full 262K; the cache is shared, about one full-length conversation.
-            # At this length the context, not the number of sequences, decides how much of the experts fits the card
-            # (48%), so eight at once cost a single request nothing measurable.
-            max-model-len = 262144;
-            max-num-seqs = 8;
-            # Its MTP head drafts two tokens: +55% writing over none; three, or an adaptive window, were no faster.
-            num-speculative-tokens = 2;
-            # davetha's config had checkpoint-slots 0, which turns off the snapshots of the 30 recurrent layers that
-            # resuming a prompt needs, so every turn read the whole conversation again. Left at auto, with 8 GiB of RAM
-            # for cached prompts, a repeated 21K prompt reads 501 new tokens.
-            prefix-cache-mib = 8192;
-            # Experts that miss the card wait in 8 GiB of pinned RAM: without it 2.9 GiB of them would be read from the
-            # disk, and the model didn't fit the 20 GB card at all.
-            host-pool-mib = 8192;
-            # The vision encoder in RAM: pictures read the same and as fast as with it on the card, and its 850 MiB of
-            # VRAM stay with the experts.
+            # The Radeon holds a subset of experts. The measured pinned pool totals 52.61 GiB.
+            placement = "expert_tiered";
+            host-pool-mib = 49152;
             vision-tower-placement = "ram";
-            # The model's sampling, with the presence penalty the Qwen preset pairs it with against endless
-            # repetition: without it, on llama.cpp, a Blender task at xhigh thought in circles for 11 minutes on its
-            # first step (2026-12-13). Radiance, like llama.cpp, applies it over the last 64 tokens only, so text quoted
-            # from earlier in the context isn't penalised. A request that sets its own value (the code profile) wins.
-            temp = 1.0;
-            top-p = 0.95;
-            top-k = 20;
-            min-p = 0;
-            presence-penalty = 1.5;
+            max-model-len = 262144;
+            max-num-seqs = 1;
+            max-num-batched-tokens = 1024;
+            kv-cache-dtype = "fp8";
+            num-speculative-tokens = 0;
           };
         };
       };
       llm.peers.radiance = {
         proxy = "http://127.0.0.1:${toString config.radiance.port}";
-        models = [ "main" ] ++ mainAliases;
+        models = [ "nano" ] ++ nanoAliases;
         # Long answers stream for many minutes; Radiance takes a minute or more to load after a restart.
         timeouts.responseHeader = 600;
       };

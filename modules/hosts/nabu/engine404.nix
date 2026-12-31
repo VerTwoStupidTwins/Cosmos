@@ -1,5 +1,5 @@
 # modules/hosts/nabu/engine404.nix
-# The P100 pair runs a separate Qwen4 server so a comparison never evicts Radiance.
+# The P100 pair serves text and tools while Radiance handles images.
 {
   hosts.nabu =
     { config, pkgs, ... }:
@@ -74,11 +74,13 @@
       # Retired image weights under home are still reproducible and too large for nightly backups.
       backup.exclude = [ "/home/*/p100-test/models" ];
 
-      # Loading both cards can exceed llama-swap's startup timeout. Keep the server independent
-      # so a cold load or a missing shard cannot delay main.
+      # Direct model names bypass the image router for text-only clients.
       llm.peers.engine404 = {
         proxy = "http://127.0.0.1:${port}";
-        models = [ "engine404" ];
+        models = [
+          "engine404"
+          "qwen4-35b"
+        ];
         timeouts.responseHeader = 600;
       };
       systemd.services.engine404 = {
@@ -115,9 +117,17 @@
             --gguf ${models}/Qwen4-35B-A3B-abliterated-UD-Q4_K_XL-00001-of-00002.gguf --out .
           python ${src}/profile/fill_profile.py --models ${models} --mtp nextn \
             --tokenizer "$PWD/tokenizer" --logs "$PWD" --model qwen4_35b --gpu 0,1 \
-            --exe ${engine}/bin/q4e --engine q4e --quant abliterated --one-chat --out profile-one.json
-          python ${src}/profile404.py . --long
-          jq '.model_name = "engine404"' profile-404-long.json > server.json
+            --exe ${engine}/bin/q4e --engine q4e --quant abliterated --out profile.json
+          python ${src}/profile404.py . --chats
+          # A 512K primary caused heavy zram use on startup with Mistral resident.
+          jq -e '
+            .model_name = "main" |
+            .aliases = ["engine404", "qwen4-35b"] |
+            (.args | index("--max-context") // error("missing context flag")) as $i |
+            .args[$i+1] = "262144" |
+            .env.Q4E_SLOT_CTX = "131072,65536,65536" |
+            .env.Q4E_SLOT_TIER = "host"
+          ' profile-404-chats.json > server.json
           exec python ${strata}/serve/server.py --engine strata --config "$PWD/server.json" \
             --host 127.0.0.1 --port ${port}
         '';
