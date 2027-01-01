@@ -94,3 +94,17 @@
     (cosmos-research-ask))
   (should (string-match-p "Local reply" (buffer-string)))
   (org-capture-finalize))
+
+(ert-deftest cosmos-campaign-round-trip ()
+  (cosmos-campaign-start)
+  (dolist (template cosmos-campaign-templates)
+    (let ((title (concat "Campaign " (cadr template))))
+      (org-roam-capture- :keys (car template) :templates cosmos-campaign-templates
+                         :node (org-roam-node-create :title title))
+      (insert "Example")
+      (org-capture-finalize)
+      (let ((node (org-roam-node-from-title-or-alias title)))
+        (should (cosmos-campaign-node-p node))
+        (should (member "dnd" (org-roam-node-tags node))))))
+  (should-not (cosmos-campaign-node-p
+               (org-roam-node-create :file (expand-file-name "personal.org" org-roam-directory)))))

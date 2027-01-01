@@ -122,6 +122,24 @@ Use `SPC r f` to find a note, `SPC r i` to insert a link, `SPC r b` for backlink
 and `SPC r s` to search note contents. `SPC r r` syncs the index and `SPC r g`
 toggles the local browser graph.
 
+#### D&D campaign
+
+Use `SPC r w c` and enter a new title. Choose a template and finish with
+`C-c C-c`. Start with world lore (`w`) for the premise and a location (`l`)
+for the starting town. Use `SPC r w i` to link a character (`n`) or faction
+(`f`) by title, creating it if needed. Find campaign notes with `SPC r w f`
+and follow backlinks with `SPC r b`.
+
+Other templates cover civilizations (`c`), religions (`r`), artifacts (`a`),
+story arcs (`p`), DM secrets (`s`), ideas (`u`), inspiration (`i`) and
+session history (`h`). Keep the play log in Foundry and link its journal
+from a session note when something changes the world.
+
+Folders under `~/org/roam/campaign/` appear on first use. Change
+`draft` to `canon` in the file tags when you settle a fact. Inspiration
+starts as `reference`. The campaign shares the personal index and graph.
+A `secret` tag is only a label. Review notes before sharing them.
+
 On hosts with the knowledge client, follow an Org link such as
 `[[knowledge:wiki.page][Reference]]` with `C-c C-o` using the actual page ID.
 The shared Markdown library stays on Nisaba. Captures stay local to the host.
