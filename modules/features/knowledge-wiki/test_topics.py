@@ -127,6 +127,10 @@ class TopicTests(unittest.TestCase):
                             dict(action=action, scope=scope, wiki="manufacturing", **args))
 
         before = editor.tree(self.root)
+        run("preview", scope=["app", "fixture"], format="app")
+        app = json.loads(self.output.getvalue().splitlines()[-1])
+        self.assertTrue(app["books"] and app["diff"])
+        self.assertRegex(app["code"], r"^[0-9a-f]{10}$")
         run("preview")
         code = self.output.getvalue().split("Approve manufacturing ")[1].split()[0]
         with self.assertRaises(FileNotFoundError):

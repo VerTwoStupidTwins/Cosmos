@@ -107,9 +107,9 @@ def whoami(cookie, bearer=None, expected=200, origin=headers["Origin"]):
     return data
 
 
-def profile(action, bearer, expected=200, cookie="account=a", **kwargs):
+def profile(action, bearer, expected=200, cookie="account=a", path="/profile", **kwargs):
     conn = HTTPConnection("127.0.0.1", 18799, timeout=10)
-    conn.request("POST", "/profile", json.dumps({"action": action, **kwargs}), {
+    conn.request("POST", path, json.dumps({"action": action, **kwargs}), {
         **headers, "Cookie": cookie, "Content-Type": "application/json",
         "Authorization": "Bearer " + bearer,
     })
@@ -150,6 +150,8 @@ with HTTPServer(("127.0.0.1", 18871), Verifier) as verifier:
 
     empty = {"profile_id": None, "revision": None, "data": {}}
     assert profile("read", token) == empty
+    profile("publish", token, 403, cookie="account=b", path="/knowledge")
+    profile("publish", token, 400, path="/knowledge")
     fields = {"nickname": "Example", "preferences": "Purple", "address": "private fixture"}
     profile("save", token, 400, revision=None, data={"person_id": "other"})
     profile("save", token, 400, revision=None, data={"name": "a" * 2001})

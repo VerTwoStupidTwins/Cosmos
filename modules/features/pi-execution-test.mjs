@@ -278,3 +278,34 @@ assert((await grouped.execute({view:"proposals", wiki:"../bad"})).isError);
   assert((await inbox.execute({view:"inbox",wiki:"casting"})).isError);
   assert.deepEqual(requests,[{view:"inbox",folder:"",page:1},{view:"inbox",folder:"05",page:2}]);
 }
+
+// Browser actions are independent of the conversation tool and cannot choose
+// an approval scope or pass an arbitrary command to the knowledge executable.
+{
+  const {knowledge} = await import("./pi-hermes/knowledge.ts");
+  const calls = [];
+  const preview = {code:"0123456789", books:["Example"], create:true, diff:"+ A draft"};
+  const send = body => knowledge({
+    headers:new Headers({"content-type":"application/json"}),json:async()=>body
+  }, "fixture", async args => { calls.push(args); return '{"results":[]}'; },
+  async input => {
+    calls.push(input);
+    if (input.action==="preview") return "Proposal missing\n"+JSON.stringify(preview)+"\n";
+    if (input.code!==preview.code) throw Error("stale");
+    return "Published";
+  }, async input => {calls.push(input);return "Inbox 1/1";});
+  for(const body of [{action:"rebuild"},{action:"pages",value:"../demo"},
+    {action:"publish",value:"demo"},{action:"preview",value:"demo",scope:["chat",1]}])
+    assert.equal((await send(body)).status,400);
+  assert.equal(calls.length,0);
+  await send({action:"search",value:"--local"});
+  assert.deepEqual(calls.pop().slice(-2),["--","--local"]);
+  await send({action:"inbox",value:"02"});
+  assert.deepEqual(calls.pop(),{view:"inbox",folder:"02",page:1});
+  const result=await send({action:"preview",value:"demo"});
+  assert.deepEqual(result.value,{text:"Proposal missing",preview});
+  assert.deepEqual(calls.pop().scope,["knowledge-app","fixture"]);
+  assert.equal((await send({action:"publish",value:"demo",code:"9876543210"})).status,503);
+  assert.equal((await send({action:"publish",value:"demo",code:preview.code})).value.text,"Published");
+  assert.deepEqual(calls.pop(),{scope:["knowledge-app","fixture"],action:"publish",wiki:"demo",format:"app",code:preview.code});
+}

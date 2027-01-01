@@ -5,6 +5,27 @@ person's name. Changing that name does not change the agent's identity.
 
 See [execution controls](pi-execution.md) and the [memory refinement backlog](pi-memory-refinements.md).
 
+## Knowledge in Pi Roam
+
+Choose **Knowledge** from **Switch app** after signing in with the linked Pocket ID account.
+Browse a collection or search the live index. Open **Connection map** on a page to follow
+related entries and sources. The browser renders text locally and ignores embedded web content.
+The library lives on Nisaba and the index runs on Lugh. Odin can be offline.
+
+**Inbox** lists the remaining folders. Enter a folder filter to see files.
+**Batches** shows book reports and **Receipts** shows recent ingestion requests.
+Start new ingestion in Hermes chat. Viewing the inbox never starts a job.
+
+1. Open **Review** and select a wiki or enter its slug. Check for missing proposals.
+2. Preview all pending books for that wiki, including any from earlier batches. Check whether
+   the preview creates a wiki or extends it. Read the included book list and unified diff.
+3. Leave the books pending if anything needs revision. Otherwise tick the review checkbox,
+   choose **Approve and publish drafts**, then confirm the wiki and book count.
+4. Check status again after indexing. If the response was interrupted, check status before retrying.
+
+App previews expire in one hour. A newer app preview for that wiki replaces the previous one.
+Chat previews have their own approval codes. Changed sources or wiki edits require a new review.
+
 ## Coding in Hermes
 
 Use the `main` model in a private session in audit mode. Send a plain text message without

@@ -1,3 +1,4 @@
+import { knowledge } from "./knowledge.ts";
 import { resumeScript } from "./resume.ts";
 import { profile, profileId } from "./profile.ts";
 import { editor, stylesheet } from "./editor.ts";
@@ -172,6 +173,7 @@ ${resumeScript("whoami")}
       const { items } = await flow.identities.ofProvider.page({ provider }, 2, ctx);
       const linked = items.length === 1 && items[0]?.person === person.person && items[0].subject === identity.subject;
       if (items.length && !linked) return denied;
+      if (request.path === "/knowledge") return linked ? knowledge(request, person.person) : denied;
       if (request.path === "/profile") return linked ? profile(request, person.person) : denied;
       return {
         kind: "json", headers: noStore,
@@ -185,5 +187,6 @@ export const accountRoutes = {
   ...identityRoutes,
   "GET /profile": { public: true as const, handler: editor },
   "GET /profile.css": { public: true as const, handler: stylesheet },
+  "POST /knowledge": identityRoutes["POST /whoami"],
   "POST /profile": identityRoutes["POST /whoami"],
 };

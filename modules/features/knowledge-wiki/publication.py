@@ -131,6 +131,10 @@ def run(root, reports, inbox, state, layouts, request):
         from reader import atomic
         code = secrets.token_hex(5)
         atomic(ticket, json.dumps(dict(edits=edits, created=time.time(), token=token, code=code, diff=diff.getvalue())))
+        if request.get("format") == "app":
+            print(json.dumps(dict(code=code, diff=diff.getvalue(), create=wiki not in catalog.wikis,
+                                  books=[plan["name"] for plan in plans])))
+            return
         print("Preview only.", "Create" if wiki not in catalog.wikis else "Extend", wiki,
               "with", len(plans), "source records. No changes applied.")
         print("To approve this exact preview within one hour, reply on a separate turn:")

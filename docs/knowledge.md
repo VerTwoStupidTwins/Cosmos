@@ -11,7 +11,7 @@ reranking. Ignition and personal memory use separate storage.
 | `/tank/knowledge/inbox` | `/srv/knowledge/inbox` | Read-only incoming books |
 | `/tank/knowledge/references` | `/srv/knowledge/references` | Read-only originals by collection |
 
-Keep the original Odin tree as a snapshot. Avoid syncing it back over active
+An old Odin snapshot is optional. Avoid syncing it back over active
 edits. The former desktop publication command has been retired. After a fresh
 install, restore the catalog and publications on Nisaba before starting indexing.
 
