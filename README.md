@@ -58,6 +58,36 @@ Use `TAB` and `Shift-TAB` to move between links and `RET` to open a collection,
 page, related entry or source. Press `s` to search the current wiki, `/` to
 search all, `b` to go back, `h` for collections, `g` to refresh or `q` to close.
 
+### Editing and navigation
+
+Pause after `SPC`, `SPC w` or `SPC t` to see the available keys. The file
+tabs are shared by clients of one daemon. An asterisk marks unsaved edits.
+The dashboard hides both tabs and the mode line. In a file, the mode line
+shows Evil state, buffer name, position and available Git and diagnostic
+information. Graphical Treemacs uses the desktop Nerd Fonts. Terminal
+clients use the standard text tree.
+
+| Keys in normal mode | Action |
+| --- | --- |
+| `SPC P` | Add the current project to Treemacs and focus it |
+| `SPC e`, `SPC E` | Toggle the tree, reveal a file in the workspace |
+| `SPC j`, `SPC J` | Jump to visible text or a line using Avy |
+| `SPC w w` | Pick a window in this frame with Ace Window |
+| `SPC w v`, `SPC w s` | Split and focus the new window on the right or below |
+| `SPC w h/j/k/l` | Focus the window left, down, up or right |
+| `SPC w =`, `SPC w d`, `SPC w o` | Balance windows, close this window or keep only this window |
+| `SPC w u`, `SPC w r` | Undo or redo a window layout change |
+| `SPC t p`, `SPC t n`, `SPC t t` | Previous file tab, next file tab or toggle the strip |
+| `SPC t i`, `SPC t r` | Toggle indentation guides or colored delimiters |
+| `SPC t l`, `SPC t h` | Toggle line numbers or current-line highlighting |
+| `SPC t a`, `SPC t f` | Toggle navigation pulses or reload the desktop palette |
+| `u`, `C-r`, `SPC u` | Undo, redo or explore the current buffer's undo tree |
+
+In Treemacs use `j/k` to move, `l` or `RET` to enter and `h` to collapse.
+In Vundo use `h/l` to move back or forward, `j/k` to change branches,
+`RET` to accept or `q` to cancel. Undo history stays in memory.
+Code guides start automatically in local programming buffers under 1 MiB.
+
 ### Personal notes and agenda
 
 Use `SPC c` in normal mode or `c` on the dashboard. Choose `t` for a task,
