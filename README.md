@@ -58,6 +58,23 @@ Use `TAB` and `Shift-TAB` to move between links and `RET` to open a collection,
 page, related entry or source. Press `s` to search the current wiki, `/` to
 search all, `b` to go back, `h` for collections, `g` to refresh or `q` to close.
 
+### Personal notes and agenda
+
+Use `SPC c` in normal mode or `c` on the dashboard. Choose `t` for a task,
+`n` for a note or `j` for a journal entry under today's date. Type the heading
+and any additional lines, then press `C-c C-c` to save or `C-c C-k` to cancel.
+Selected text is included in the capture.
+
+The files stay in `~/org/` on the current host. They are separate from the
+shared knowledge library. Use `SPC n t`, `SPC n n` or `SPC n j` to open
+`tasks.org`, `notes.org` or `journal.org`. Use `SPC n s` to search the folder.
+
+On a task heading, use `SPC n x` to choose TODO, NEXT, WAIT, DONE or CANCELLED.
+Use `SPC n S` to schedule work and `SPC n d` to set a deadline.
+`SPC A` or dashboard `a` opens today's schedule, next actions, inbox and waiting
+list. Scheduled tasks stay on the calendar. `SPC a` opens the agenda menu.
+Choose `a` for the next seven days, `t` for all open tasks or `h` for today.
+
 ## Remote development
 
 From any directory in a trusted Cosmos worktree, use the dev shell (`nix develop` or direnv). The

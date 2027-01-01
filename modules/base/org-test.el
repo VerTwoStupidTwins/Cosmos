@@ -1,0 +1,32 @@
+;;; org-test.el --- Exercise the packaged Org workflow -*- lexical-binding: t; -*-
+
+(require 'ert)
+(require 'org-agenda)
+(require 'org-capture)
+
+(ert-deftest cosmos-org-workflow ()
+  (let* ((org-directory (expand-file-name "org/" (make-temp-file "notes" t)))
+         (org-agenda-files (list org-directory)))
+    (cosmos-org-today)
+    (should (derived-mode-p 'org-agenda-mode))
+    (should (= (file-modes org-directory) #o700))
+    (org-agenda-quit)
+    (dolist (item '(("t" "tasks.org" "Plan trip")
+                    ("n" "notes.org" "Reading list")
+                    ("j" "journal.org" "Morning walk")))
+      (org-capture nil (car item))
+      (should (evil-insert-state-p))
+      (insert (nth 2 item))
+      (org-capture-finalize)
+      (with-temp-buffer
+        (insert-file-contents (expand-file-name (cadr item) org-directory))
+        (should (search-forward (nth 2 item) nil t))))
+    (call-interactively (lookup-key cosmos-leader-map (kbd "n t")))
+    (goto-char (point-max))
+    (insert "\n* NEXT Write letter\n* WAIT Reply\n* DONE Finished\n* TODO Meeting\n"
+            (format-time-string "SCHEDULED: <%Y-%m-%d %a>\n"))
+    (save-buffer)
+    (cosmos-org-today)
+    (dolist (title '("Plan trip" "Write letter" "Reply" "Meeting"))
+      (should (= 1 (how-many title (point-min) (point-max)))))
+    (should-not (string-match-p "Finished" (buffer-string)))))

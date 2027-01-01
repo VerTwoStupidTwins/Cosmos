@@ -35,10 +35,68 @@
   (define-key cosmos-leader-map (kbd "K") #'cosmos-knowledge-search))
 (define-key evil-normal-state-map (kbd "SPC") cosmos-leader-map)
 (dolist (pair '(("f" . find-file) ("b" . consult-buffer) ("p" . project-find-file)
-                ("/" . consult-ripgrep) ("g" . magit-status) ("a" . org-agenda)
-                ("c" . org-capture) ("s" . save-buffer) ("x" . execute-extended-command)
+                ("/" . consult-ripgrep) ("g" . magit-status) ("a" . cosmos-org-agenda)
+                ("c" . cosmos-org-capture) ("s" . save-buffer) ("x" . execute-extended-command)
                 ("q" . server-edit)))
   (define-key cosmos-leader-map (kbd (car pair)) (cdr pair)))
+
+;; Keep personal captures separate from the shared wiki. Create the directory
+;; only when opening Org tools, including on hosts used mainly over SSH.
+(setq org-directory (expand-file-name "~/org/")
+      org-default-notes-file (expand-file-name "notes.org" org-directory)
+      org-agenda-files (list org-directory)
+      org-agenda-start-on-weekday nil
+      org-agenda-span 7
+      org-log-done 'time
+      org-todo-keywords '((sequence "TODO(t)" "NEXT(n)" "WAIT(w)" "|" "DONE(d)" "CANCELLED(c)"))
+      org-capture-templates
+      '(("t" "Task" entry (file "tasks.org") "* TODO %?\n%U\n%i" :empty-lines 1)
+        ("n" "Note" entry (file "notes.org") "* %?\n%U\n%i" :empty-lines 1)
+        ("j" "Journal" entry (file+olp+datetree "journal.org") "* %<%H:%M> %?\n%i" :empty-lines 1))
+      org-agenda-custom-commands
+      '(("h" "Today and open tasks"
+         ((agenda "" ((org-agenda-span 1) (org-agenda-start-day "0d")))
+          (todo "NEXT" ((org-agenda-overriding-header "Next actions")))
+          (todo "TODO" ((org-agenda-overriding-header "Inbox")))
+          (todo "WAIT" ((org-agenda-overriding-header "Waiting"))))
+         ((org-agenda-todo-ignore-scheduled (quote all))
+          (org-agenda-todo-ignore-deadlines (quote near))))))
+
+(defun cosmos-org-directory ()
+  (unless (file-directory-p org-directory)
+    (with-file-modes #o700
+      (make-directory org-directory t)))
+  org-directory)
+
+(defun cosmos-org-capture ()
+  (interactive)
+  (cosmos-org-directory)
+  (call-interactively #'org-capture))
+
+(defun cosmos-org-agenda ()
+  (interactive)
+  (cosmos-org-directory)
+  (call-interactively #'org-agenda))
+
+(defun cosmos-org-today ()
+  (interactive)
+  (cosmos-org-directory)
+  (org-agenda nil "h"))
+
+(add-hook 'org-capture-mode-hook #'evil-insert-state)
+(define-key cosmos-leader-map (kbd "A") #'cosmos-org-today)
+(defvar cosmos-notes-map (make-sparse-keymap))
+(define-key cosmos-leader-map (kbd "n") cosmos-notes-map)
+(dolist (entry '(("t" . "tasks.org") ("n" . "notes.org") ("j" . "journal.org")))
+  (let ((file (cdr entry)))
+    (define-key cosmos-notes-map (kbd (car entry))
+                (lambda () (interactive)
+                  (find-file (expand-file-name file (cosmos-org-directory)))))))
+(define-key cosmos-notes-map (kbd "S") #'org-schedule)
+(define-key cosmos-notes-map (kbd "d") #'org-deadline)
+(define-key cosmos-notes-map (kbd "x") #'org-todo)
+(define-key cosmos-notes-map (kbd "s")
+            (lambda () (interactive) (consult-ripgrep (cosmos-org-directory))))
 
 ;; Daemons may start before a graphical frame exists. Theme faces cover future frames too.
 (load-theme 'modus-vivendi t)
@@ -144,7 +202,7 @@
 (defconst cosmos-dashboard-actions
   '(("f" "Find file" find-file) ("b" "Switch buffer" consult-buffer)
     ("p" "Switch project" project-switch-project) ("g" "Git status" magit-status)
-    ("a" "Org agenda" org-agenda) ("c" "Capture note" org-capture)
+    ("a" "Today" cosmos-org-today) ("c" "Org capture" cosmos-org-capture)
     ("k" "Knowledge" cosmos-knowledge) ("/" "Search wikis" cosmos-knowledge-search)))
 
 (defun cosmos-dashboard-button (key title command)

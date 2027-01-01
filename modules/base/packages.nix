@@ -73,6 +73,12 @@ in
   perSystem = { pkgs, ... }: {
     packages.cosmos-emacs = editor pkgs true;
     packages.cosmos-emacs-terminal = editor pkgs false;
+    checks.emacs-org = pkgs.runCommand "emacs-org" { } ''
+      export HOME="$TMPDIR"
+      ${(editor pkgs false)}/bin/emacs --batch -l vertico -l marginalia -l corfu \
+        -l default -l ${./org-test.el} -f ert-run-tests-batch-and-exit
+      touch "$out"
+    '';
     checks.emacs-knowledge = pkgs.runCommand "emacs-knowledge" { } ''
       export HOME="$TMPDIR"
       ${(editor pkgs false)}/bin/emacs --batch -l ${./knowledge-test.el} -f ert-run-tests-batch-and-exit
