@@ -1,35 +1,61 @@
 # modules/base/packages.nix
 # One editor configuration for desktop frames and SSH sessions.
+{ inputs, ... }:
 let
   editor =
     pkgs: graphical:
     let
+      overlay = pkgs.extend inputs.emacs-overlay.overlays.default;
       emacs = if graphical then pkgs.emacs-pgtk else pkgs.emacs-nox;
+      # Upstream Md-roam is outside the ELPA and MELPA package sets.
+      mdRoam = pkgs.fetchFromGitHub {
+        owner = "nobiot";
+        repo = "md-roam";
+        rev = "1113a568138c1e1084a3cd41a04a9cff2ff14a72";
+        hash = "sha256-YxkL6vqabh2qkmgH2zUNFhUoQBQ07sjj9bFdFrWGlf0=";
+      };
+      # Upstream org-timeblock still imports compat-macs for pre-29 Org
+      # (issue 65). Use the native folding API on our Emacs 31 builds.
+      timeblock = pkgs.fetchFromGitHub {
+        owner = "ichernyshovvv";
+        repo = "org-timeblock";
+        rev = "e61e5734b49f933ed178029f804a0499f3308e1e";
+        hash = "sha256-NOc45zpfvia61YpLiggP/YgJeLttNAd/Cdeh1CfxGdw=";
+      };
     in
-    (pkgs.emacsPackagesFor emacs).emacsWithPackages (
-      epkgs: with epkgs; [
-        (pkgs.writeTextDir "share/emacs/site-lisp/default.el" (builtins.readFile ./emacs.el))
+    overlay.emacsWithPackagesFromUsePackage {
+      package = emacs;
+      config = ./emacs/packages.el;
+      alwaysEnsure = true;
+      extraEmacsPackages = _: [
+        (pkgs.writeTextDir "share/emacs/site-lisp/default.el" (
+          pkgs.lib.concatMapStringsSep "\n" builtins.readFile [
+            ./emacs.el
+            ./emacs/packages.el
+            ./emacs/org.el
+            ./emacs/roam.el
+            ./emacs/appearance.el
+            ./emacs/development.el
+            ./emacs/dashboard.el
+          ]
+          + ''
+            (setq nov-unzip-program "${pkgs.unzip}/bin/unzip")
+          ''
+        ))
         (pkgs.writeTextDir "share/emacs/site-lisp/cosmos-knowledge.el" (
           builtins.readFile ./cosmos-knowledge.el
         ))
-        evil
-        evil-collection
-        magit
-        markdown-mode
-        nix-mode
-        rust-mode
-        typescript-mode
-        yaml-mode
-        qml-mode
-        svelte-mode
-        vertico
-        orderless
-        marginalia
-        consult
-        corfu
-        apheleia
-      ]
-    );
+        (pkgs.runCommand "md-roam" { } ''
+          install -Dm644 ${mdRoam}/md-roam.el "$out/share/emacs/site-lisp/md-roam.el"
+        '')
+        (pkgs.runCommand "org-timeblock" { } ''
+          mkdir -p "$out/share/emacs/site-lisp"
+          sed -e '/^(require .compat/d' -e '/^(compat-version/,/^(defun org-timeblock-show-context/{ /^(defun org-timeblock-show-context/!d; }' \
+              -e 's/(compat-call org-fold-show-context/(org-fold-show-context/' \
+              ${timeblock}/org-timeblock.el > "$out/share/emacs/site-lisp/org-timeblock.el"
+        '')
+      ];
+    };
 in
 {
   flake.modules.nixos.base =

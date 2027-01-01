@@ -30,3 +30,36 @@
     (dolist (title '("Plan trip" "Write letter" "Reply" "Meeting"))
       (should (= 1 (how-many title (point-min) (point-max)))))
     (should-not (string-match-p "Finished" (buffer-string)))))
+
+(ert-deftest cosmos-org-extensions ()
+  (mapc #'require '(org-timeblock org-download org-cliplink org-pomodoro
+                    org-journal org-ql-search org-transclusion org-noter
+                    consult-org-roam org-roam-ui))
+  (should (file-readable-p (expand-file-name "index.html" org-roam-ui-app-build-dir)))
+  (with-temp-buffer
+    (org-mode)
+    (should (and org-modern-mode org-appear-mode evil-org-mode))))
+
+(ert-deftest cosmos-roam-round-trip ()
+  (cosmos-roam-start)
+  (dolist (entry '(("o" "Org example") ("m" "Markdown example")))
+    (org-roam-capture- :keys (car entry)
+                       :node (org-roam-node-create :title (cadr entry)))
+    (if (equal (car entry) "m")
+        (progn
+          (should (looking-back "\n---\n\n" (point-min)))
+          (insert (format "[[%s]] Org example"
+                          (org-roam-node-id (org-roam-node-from-title-or-alias "Org example")))))
+      (insert "Sample text"))
+    (org-capture-finalize))
+  (let* ((node (org-roam-node-from-title-or-alias "Org example"))
+         (org (org-roam-node-id node))
+         (md (org-roam-node-id (org-roam-node-from-title-or-alias "Markdown example"))))
+    (with-current-buffer (find-file-noselect (org-roam-node-file node))
+      (goto-char (point-max))
+      (insert (format "\n[[id:%s][Markdown example]]\n" md))
+      (save-buffer))
+    (org-roam-db-sync)
+    (let ((links (org-roam-db-query [:select [source dest] :from links])))
+      (should (member (list org md) links))
+      (should (member (list md org) links)))))

@@ -75,6 +75,25 @@ Use `SPC n S` to schedule work and `SPC n d` to set a deadline.
 list. Scheduled tasks stay on the calendar. `SPC a` opens the agenda menu.
 Choose `a` for the next seven days, `t` for all open tasks or `h` for today.
 
+Use `SPC n q` to query tasks, `SPC n p` for a Pomodoro timer and `SPC n b`
+for a graphical time-block view. `SPC n J` starts a separate daily journal in
+`~/org/daily/`. In an Org note, `SPC n i` pastes an image, `SPC n l` fetches
+the title of a clipboard URL, `SPC n T` expands a transclusion and `SPC n a`
+starts Org Noter.
+
+### Linked notes
+
+Use `SPC r c` to capture a personal note. Choose `o` for Org or `m` for
+Markdown and finish with `C-c C-c`. Org-roam and Md-roam share a local index
+of `~/org/roam/`. Keep the generated ID and title in the Markdown front matter.
+Use `SPC r f` to find a note, `SPC r i` to insert a link, `SPC r b` for backlinks
+and `SPC r s` to search note contents. `SPC r r` syncs the index and `SPC r g`
+toggles the local browser graph.
+
+On hosts with the knowledge client, follow an Org link such as
+`[[knowledge:wiki.page][Reference]]` with `C-c C-o` using the actual page ID.
+The shared Markdown library stays on Nisaba. Captures stay local to the host.
+
 ## Remote development
 
 From any directory in a trusted Cosmos worktree, use the dev shell (`nix develop` or direnv). The

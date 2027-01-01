@@ -1,0 +1,25 @@
+;; Daemons may start before a graphical frame exists. Theme faces cover future frames too.
+(load-theme 'modus-vivendi t)
+(deftheme cosmos "Current desktop palette.")
+(defun cosmos-load-palette ()
+  (interactive)
+  (let ((path (expand-file-name "theme/quickshell.json"
+                                (or (getenv "XDG_STATE_HOME") "~/.local/state"))))
+    (when (file-readable-p path)
+      (let ((colors (with-temp-buffer
+                      (insert-file-contents path)
+                      (json-parse-buffer :object-type 'alist))))
+        (apply #'custom-theme-set-faces 'cosmos
+               (mapcar (lambda (spec)
+                         (let ((fg (alist-get (nth 1 spec) colors))
+                               (bg (alist-get (nth 2 spec) colors)))
+                           `(,(car spec) ((t (:foreground ,fg ,@(when bg `(:background ,bg))))))))
+                       '((default base05 base00) (fringe base03 base00)
+                         (mode-line base00 accent) (mode-line-inactive base04 base01)
+                         (region base05 base02) (highlight base05 base02)
+                         (line-number base03 base00) (line-number-current-line accent base00)
+                         (minibuffer-prompt accent) (font-lock-keyword-face base0e)
+                         (font-lock-comment-face base03) (font-lock-string-face base0b)
+                         (font-lock-function-name-face accent) (font-lock-type-face base0a))))
+        (enable-theme 'cosmos)))))
+(cosmos-load-palette)
