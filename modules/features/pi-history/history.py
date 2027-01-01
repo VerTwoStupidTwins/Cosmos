@@ -174,6 +174,29 @@ def query(root, request):
         return selected(db, cid, before, limit)
 
 
+def approval(root, request, now):
+    session, conversation, number, code = request
+    if not re.fullmatch("[0-9a-f]{16}", code) or type(number) is not int:
+        return False
+    data = query(root, ["show", session, conversation, 2**63 - 1, 1])
+    if not data["turns"]:
+        return False
+    turn = data["turns"][0]["input"]
+    age = (now - datetime.fromisoformat(turn["time"])).total_seconds()
+    return (turn["id"] == number and 0 <= age <= 600 and
+            turn["text"].lower() == "open pr " + code)
+
+
+def verify(conn):
+    conn.settimeout(8)
+    try:
+        request = json.loads(conn.makefile("rb").readline(512))
+        approved = approval(ROOT, request, datetime.now(timezone.utc))
+    except Exception:
+        approved = False
+    conn.sendall(b"1" if approved else b"0")
+
+
 def serve(conn):
     conn.settimeout(8)
     try:
@@ -209,7 +232,10 @@ def client():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--serve"]:
+    if sys.argv[1:] == ["--verify"]:
+        with socket.socket(fileno=0) as stream:
+            verify(stream)
+    elif sys.argv[1:] == ["--serve"]:
         with socket.socket(fileno=0) as stream:
             serve(stream)
     else:

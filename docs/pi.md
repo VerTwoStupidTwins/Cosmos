@@ -46,6 +46,59 @@ The planner socket accepts one line of text and a retry flag. Like other Pi serv
 sockets, it is accessible to processes running as the Pi account. Keep shell permissions
 restricted to trusted sessions.
 
+## Work on Cosmos in Pi
+
+After rebuilding Lugh, start a fresh private Hermes session with the main model.
+Ask “Use cosmos_repo to find the module that configures Pi Roam on Lugh.”
+This browses the public Forgejo main branch. Changes on a desktop are invisible
+until pushed. For a checked change, begin a new message with one of these prefixes.
+
+```text
+cosmos: In docs/pi.md add a sentence explaining where the book pickup timer runs.
+```
+
+```text
+cosmos public: Plan a documentation change explaining the book ingestion workflow.
+Limit the change to docs/knowledge.md and check the existing workflow first.
+```
+
+The first example stays local. The second shares only its first-line brief
+with Astra, including on escalation. Keep private details out of the patch.
+Hermes selects up to eight text files from modules/, docs/ and README.md.
+It can add files and replace unique passages. The service excludes secrets,
+workflows, links and Git metadata. It uses disposable clones of the same
+revision for each step and leaves the desktop checkout alone.
+
+Qwen proposes edits. The workspace checks Git whitespace and runs nixfmt and
+deadnix on Nix changes, syntax checks on Python and shell, and JSON parsing
+as applicable. Mistral reviews the resulting diff. A passing patch can be
+inspected for 24 hours in the same conversation. Ask “Show the full diff for
+patch <id>.” Check the diff for correctness and private data. These local
+checks do not run the project's test suite or build hosts.
+
+### Forgejo publication
+
+Ask Hermes “Use cosmos_repo with view access to check your Forgejo account
+and Cosmos permissions.” This checks identity, repository write access and
+the main branch push restriction without sending a patch. Keep Hermes a
+Write collaborator on Cosmos and restrict pushes and merges on main to
+the owner.
+
+On Lugh, `forgejo-hermes-account.service` reuses the original Hermes
+account and `/var/lib/hermes-forgejo/token`. It creates a missing account
+and generates a token only if the file is missing or empty. The workspace
+receives a private copy through systemd credentials. No SOPS key is needed.
+A revoked token is preserved until an administrator revokes any remaining
+old credential in Forgejo, moves the stale file aside and restarts the
+provisioning service. Repeat the access check after rotation.
+
+Send `Open PR <id>` alone in the original conversation after inspecting the
+patch. A separate verifier checks the direct human message. Changed main
+requires a fresh proposal. Each publication attempt uses a unique
+`agent/hermes-<id>` branch. If the push or API response is uncertain, check
+Forgejo for that branch and its pull request before asking for a new patch.
+Review CI in Forgejo. The owner merges and deploys.
+
 ## Link Pocket ID once
 
 1. Rebuild Lugh and use the browser already signed in to the existing Pi owner at

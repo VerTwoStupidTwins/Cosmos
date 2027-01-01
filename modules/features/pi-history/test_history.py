@@ -29,6 +29,15 @@ class Transcript(unittest.TestCase):
         self.db.execute(f"INSERT INTO {history.TABLE} VALUES(NULL, ?, ?)", (cid, json.dumps(entry)))
         self.db.commit()
 
+    def test_approval(self):
+        self.add("user", "Open PR 0123456789abcdef")
+        request = ["fixture", 1, 1, "0123456789abcdef"]
+        now = history.datetime.fromtimestamp(5, history.timezone.utc)
+        self.assertTrue(history.approval(self.root, request, now))
+        self.assertFalse(history.approval(self.root, request, now.replace(hour=1)))
+        self.add("user", "something else")
+        self.assertFalse(history.approval(self.root, request, now))
+
     def test_selection(self):
         self.add("user", "hello")
         self.add("assistant", "ok")

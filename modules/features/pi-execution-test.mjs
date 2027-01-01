@@ -235,3 +235,33 @@ assert((await grouped.execute({view:"proposals", wiki:"../bad"})).isError);
   assert.equal(calls[0].code,"abcdef0123");
   assert.deepEqual(calls[0].scope, ["session",1]);
 }
+
+{
+  const {patchTool} = await import("./pi-hermes/repository.ts");
+  const turns = new Map([[3,{input:1,text:"cosmos public: Update README\nLocal note",used:false}]]);
+  const api = {conversationId:3};
+  const events = [];
+  const repo = async request => {
+    events.push(request.action);
+    if (request.action === "read") return {files:{"README.md":"Private"},base:"base"};
+    if (request.action === "check") return {diff:"Verified diff", checks:["git"]};
+    if (request.action === "save") assert.equal(request.diff,"Verified diff");
+    return {receipt:"saved"};
+  };
+  const tool = codingTool(turns,async (model, instruction, data) => {
+    if (model === "nano") {
+      assert.equal(data.candidate,"Verified diff");
+      return "PASS";
+    }
+    return JSON.stringify({edits:[{path:"README.md",old:"Private",new:"Example"}]});
+  },async brief => { assert.equal(brief,"Update README"); return "Plan"; },repo,"fixture");
+  const result = await tool.execute({files:"README.md"},api,ctx);
+  assert.equal(result.isError,false);
+  assert.deepEqual(events,["read","check","save"]);
+  const patch = patchTool("fixture",turns,repo);
+  assert((await patch.execute({},api,ctx)).isError);
+  turns.set(3,{input:2,text:"Open PR 0123456789abcdef"});
+  await patch.execute({id:"0123456789abcdef"},api,ctx);
+  await patch.execute({},api,ctx);
+  assert.deepEqual(events.slice(-2),["diff","publish"]);
+}
