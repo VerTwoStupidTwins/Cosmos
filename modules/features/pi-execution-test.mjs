@@ -265,3 +265,16 @@ assert((await grouped.execute({view:"proposals", wiki:"../bad"})).isError);
   await patch.execute({},api,ctx);
   assert.deepEqual(events.slice(-2),["diff","publish"]);
 }
+
+{
+  const requests = [];
+  const inbox = bookTool(() => assert.fail("Listing should not read a report"), async request => {
+    requests.push(request);
+    return "Inbox 1/1\n3 unsubmitted";
+  });
+  assert.match((await inbox.execute({view:"inbox"})).output[0].text,/3 unsubmitted/);
+  await inbox.execute({view:"inbox",folder:"05",page:2});
+  assert((await inbox.execute({view:"inbox",id:bookId})).isError);
+  assert((await inbox.execute({view:"inbox",wiki:"casting"})).isError);
+  assert.deepEqual(requests,[{view:"inbox",folder:"",page:1},{view:"inbox",folder:"05",page:2}]);
+}

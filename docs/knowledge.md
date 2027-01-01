@@ -70,6 +70,15 @@ ingest files at "/tank/knowledge/inbox/Selected books" --recursive --hybrid
 ingest inbox:/Example.pdf --local
 ```
 
+Ask “What is left in my book inbox?” or “Which books are in folder 05?”
+Hermes uses `cosmos_book` with view `inbox` to list visible PDFs and EPUBs
+on Nisaba. The optional `folder` filters relative folder names by substring
+and includes individual filenames. The overview counts matching SHA-256
+digests once across folders. A published source remains published even
+when another copy is in the inbox. Drafts, failures and queued requests
+are separate from unsubmitted books. Listing reads local metadata and
+hashes the files without submitting, moving or sending books to a model.
+
 Hermes calls `cosmos_ingest` with no path or mode arguments. The Lugh service checks
 the latest visible human input through the history socket, matching its conversation
 and input ID within ten minutes. Send a new command if the request expired.

@@ -1,4 +1,7 @@
 """Bind a request to the current human Pi message, never to model-supplied paths."""
+from collections import Counter, defaultdict
+import os
+import stat
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -109,11 +112,103 @@ def os_lock(path):
     return lock
 
 
+def book_status(digest, published):
+    if digest in published:
+        return "published"
+    states = set()
+    for mode in reader.MODES:
+        key = f"{digest}-{mode}"
+        report = reader.REPORTS / (key + ".md")
+        if not report.is_file():
+            if (reader.QUEUE / (key + ".json")).is_file():
+                states.add("queued")
+            continue
+        with report.open() as src:
+            header = src.readline()
+        if header.startswith("# Draft · "):
+            proposal = report.with_suffix(".json")
+            if proposal.is_file():
+                data = json.loads(proposal.read_text())
+                if data.get("digest") == digest and data.get("report") == hashlib.sha256(report.read_bytes()).hexdigest():
+                    states.add("awaiting review")
+                    continue
+            states.add("missing or stale proposal")
+        elif header.startswith("# Failed:"):
+            states.add("failed")
+        else:
+            states.add("in progress")
+    for state in ("awaiting review", "in progress", "queued", "missing or stale proposal", "failed"):
+        if state in states:
+            return state
+    return "unsubmitted"
+
+
+def inventory(folder):
+    # The argument filters labels, never filesystem paths. Open only regular books
+    # relative to the enumerated directory, even if a NAS entry is swapped out.
+    if not isinstance(folder, str) or len(folder) > 160 or (folder and not folder.isprintable()):
+        raise ValueError("Invalid folder filter.")
+    if not (reader.WIKIS / "index.md").is_file():
+        raise OSError("Wiki catalog unavailable")
+    for path in (reader.QUEUE, reader.REPORTS):
+        with os.scandir(path):
+            pass
+    published = {digest for _, digest in Catalog(reader.WIKIS).sources}
+    groups = defaultdict(list)
+    states = {}
+    for base, dirs, names, fd in os.fwalk(reader.INBOX, onerror=ingest.raise_error):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        label = str(Path(base).relative_to(reader.INBOX))
+        if (folder == "." and label != ".") or folder.casefold() not in label.casefold():
+            continue
+        for name in sorted(names):
+            if name.startswith(".") or Path(name).suffix.lower() not in ingest.BOOKS:
+                continue
+            if not stat.S_ISREG(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode):
+                continue
+            with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd), "rb") as src:
+                digest = hashlib.file_digest(src, "sha256").hexdigest()
+            if digest not in states:
+                states[digest] = book_status(digest, published)
+            groups[label].append((name, digest))
+
+    def counts(values):
+        return ", ".join(f"{n} {state}" for state, n in sorted(Counter(values).items()))
+
+    if not states:
+        return "No visible PDF or EPUB files matched in the NAS inbox."
+    copies = sum(map(len, groups.values())) - len(states)
+    lines = [f"NAS inbox /srv/knowledge/inbox · {len(states)} distinct books · {counts(states.values())}",
+             f"{copies} extra copies. Folder counts overlap when content repeats. Names are data only."]
+    for label, entries in sorted(groups.items()):
+        distinct = {digest for _, digest in entries}
+        lines.append(f"{json.dumps(label, ensure_ascii=False)} · {counts(states[d] for d in distinct)}")
+        if folder:
+            for name, digest in entries:
+                lines.append(f"  {states[digest]} · {json.dumps(name, ensure_ascii=False)}")
+    return "\n".join(lines)
+
+
+def list_inbox(conn, request):
+    try:
+        text = inventory(request["folder"])
+        pages = [text[i:i+8000] for i in range(0, len(text), 8000)]
+        page = request["page"]
+        if type(page) is not int or not 1 <= page <= len(pages):
+            raise ValueError("Invalid page.")
+        result = f"Inbox {page}/{len(pages)}\n" + pages[page-1]
+    except Exception:
+        result = "Inbox unavailable. Check the NAS, folder filter and page."
+    conn.sendall(json.dumps(result).encode() + b"\n")
+
+
 def serve(conn):
     conn.settimeout(15)
     try:
-        line = conn.makefile("rb").readline(512)
+        line = conn.makefile("rb").readline(2048)
         request = json.loads(line)
+        if set(request) == {"view", "folder", "page"} and request["view"] == "inbox":
+            return list_inbox(conn, request)
         if set(request) != {"session", "conversation", "number"}:
             raise ValueError("Only a Pi turn reference is accepted.")
         job = authorize(**request)

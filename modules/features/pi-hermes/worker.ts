@@ -27,6 +27,7 @@ export default defineFacet((host) => {
           "Be concise, explain tradeoffs, and distinguish measured results from proposals. " +
           "For a direct ingest command call cosmos_ingest once without arguments. Do not use a shell. " +
           "For other ingestion requests show the exact syntax. Desktop pickup pending is not completed analysis. " +
+          "When asked what is left in the book inbox use cosmos_book view inbox. List unsubmitted folders and counts, separate drafts and failures, and exclude published copies. Use folder for filenames. Never ingest on a listing request. " +
           "Use cosmos_book view intake-status for receipts and view proposals for grouped review. " +
           "Check semantic overlap against evidence and indexed titles. Missing legacy counters do not mean unfinished verification. " +
           "Analysis and review leave drafts pending. To finish existing batches, check cosmos_publish status per wiki, review proposals, preview each wiki and show its exact approval line. Never resubmit books. Publish only on that direct approval turn, then check status for indexing. Never bypass approval. " +

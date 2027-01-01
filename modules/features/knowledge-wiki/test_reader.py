@@ -56,6 +56,49 @@ class BookTest(unittest.TestCase):
         reader.process(request, self.state)
         return (reader.REPORTS / (reader.job_id(request["name"], request["digest"], request["mode"]) + ".md")).read_text()
 
+    def test_read_only_inbox(self):
+        (reader.WIKIS / "index.md").write_text("# Library")
+        batch = reader.INBOX / "Sources" / "05 - Quality"
+        batch.mkdir(parents=True)
+        (batch / "copy.pdf").write_bytes(self.file.read_bytes())
+        (batch / "Manual.EPUB").write_bytes(b"manual")
+        (batch / ".hidden.pdf").write_bytes(b"hidden")
+        (batch / "notes.md").write_text("notes")
+        (batch / "link.pdf").symlink_to(self.file)
+        (batch / "loop").symlink_to(reader.INBOX)
+        with patch.object(intake, "authorize") as authorize, patch.object(reader, "submit") as submit:
+            client, server = socket.socketpair()
+            with client, server:
+                client.sendall(b'{"view":"inbox","folder":"","page":1}\n')
+                intake.serve(server)
+                listing = json.loads(client.recv(8192))
+            self.assertIn("2 distinct books · 2 unsubmitted", listing)
+            self.assertIn("1 extra", listing)
+            self.assertNotIn("copy.pdf", listing)
+            self.assertNotIn("copy.pdf", intake.inventory("."))
+            detail = intake.inventory("05")
+            self.assertIn("Manual.EPUB", detail)
+            self.assertIn("copy.pdf", detail)
+            self.assertNotIn("hidden", detail)
+            self.assertNotIn("link.pdf", detail)
+            self.assertNotIn("notes.md", detail)
+            self.assertIn("No visible", intake.inventory("../../etc"))
+            authorize.assert_not_called()
+            submit.assert_not_called()
+            self.local.assert_not_called()
+            self.cloud.assert_not_called()
+        request = self.submit("deep")
+        self.assertIn("1 queued", intake.inventory(""))
+        self.run_job(request)
+        self.assertIn("1 awaiting review", intake.inventory(""))
+        next(reader.REPORTS.glob("*.json")).unlink()
+        self.assertIn("missing or stale proposal", intake.inventory(""))
+        wiki = reader.WIKIS / "example"
+        wiki.mkdir()
+        (wiki / "book.md").write_text("---\nx-knowledge-id: example.book\nx-knowledge-sha256: "
+                                      + request["digest"] + "\n---\n")
+        self.assertIn("1 published, 1 unsubmitted", intake.inventory(""))
+
     def test_authenticated_pickup(self):
         entry = {"id": 4, "time": datetime.now(timezone.utc).isoformat(),
                  "text": 'ingest "~/Downloads/ingest/example.pdf" --deep'}
