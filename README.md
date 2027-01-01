@@ -37,7 +37,7 @@ The built hosts are on a NetBird mesh, back up daily with restic, and report to 
 ## Editing
 
 Run `emacs-term FILE` in a shell or over SSH. On a desktop, use the Emacs
-launcher or `emacs-gui FILE`. The first client starts Emacs on demand.
+launcher, `Mod+Ctrl+E` in Niri, or `emacs-gui FILE`. The first client starts Emacs on demand.
 Clients under the same account on one host share buffers. Use `C-x #`
 to finish a Git commit or other editor request, or `C-x 5 0` to close a
 frame. Restart the daemon after a configuration change with `M-x kill-emacs`

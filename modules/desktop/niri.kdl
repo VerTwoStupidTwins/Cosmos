@@ -268,6 +268,7 @@ binds {
     Mod+Shift+Return hotkey-overlay-title="Floating Terminal" { spawn "kitty" "--single-instance" "--class" "kitty-float"; }
     Mod+Space hotkey-overlay-title="Launcher" { spawn "cosmos-shell" "launcher"; }
     Mod+E hotkey-overlay-title="Files" { spawn "thunar"; }
+    Mod+Ctrl+E repeat=false hotkey-overlay-title="Emacs" { spawn "emacs-gui"; }
     Mod+Shift+B hotkey-overlay-title="Browser" { spawn "helium"; }
     Mod+Shift+O hotkey-overlay-title="Obsidian" { spawn "obsidian"; }
     Mod+P hotkey-overlay-title="1Password" { spawn "1password" "--toggle"; }
