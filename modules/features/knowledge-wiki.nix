@@ -24,6 +24,23 @@ let
   };
   exportRoot = "/srv/knowledge";
   wikiRoot = "${exportRoot}/wikis";
+  mountShare = name: mode: {
+    device = "${peers.nisaba.ip}:${exportRoot}/${name}";
+    fsType = "nfs";
+    options = [
+      mode
+      "vers=4.2"
+      "proto=tcp"
+      "hard"
+      "nosuid"
+      "nodev"
+      "noexec"
+      "_netdev"
+      "nofail"
+      "x-systemd.automount"
+      "x-systemd.mount-timeout=30s"
+    ];
+  };
   readerPython =
     pkgs:
     pkgs.python3.withPackages (ps: [
@@ -156,20 +173,27 @@ in
     let
       # Export bind mounts so the NFSv4 pseudo-filesystem can traverse the path
       # without making the private archive or its sync state visible.
+      exportOptions = share: mode: [
+        mode
+        "fsid=${toString share.id}"
+        "mountpoint"
+        "sync"
+        "subtree_check"
+        "all_squash"
+        "anonuid=1000"
+        "anongid=100"
+      ];
+      # Brigid stages books directly. Keep the reader's input immutable on Lugh.
       exports = lib.mapAttrs' (
         name: share:
-        lib.nameValuePair "${exportRoot}/${name}" {
-          ${peers.lugh.ip} = [
-            share.mode
-            "fsid=${toString share.id}"
-            "mountpoint"
-            "sync"
-            "subtree_check"
-            "all_squash"
-            "anonuid=1000"
-            "anongid=100"
-          ];
-        }
+        lib.nameValuePair "${exportRoot}/${name}" (
+          {
+            ${peers.lugh.ip} = exportOptions share share.mode;
+          }
+          // lib.optionalAttrs (name == "inbox") {
+            ${peers.brigid.ip} = exportOptions share "rw";
+          }
+        )
       ) shares;
       needsExports = {
         unitConfig.RequiresMountsFor = builtins.attrNames exports;
@@ -287,6 +311,14 @@ in
         drive
       ];
     };
+  flake.modules.nixos.knowledge-inbox = {
+    boot.supportedFilesystems = [ "nfs" ];
+    fileSystems."${exportRoot}/inbox" = mountShare "inbox" "rw";
+    # All NFS requests use the NAS owner's identity. Restrict local traversal
+    # above the automount so other accounts cannot write through it.
+    users.groups.knowledge-access.members = [ "twins" ];
+    systemd.tmpfiles.rules = [ "d ${exportRoot} 0710 root knowledge-access -" ];
+  };
   flake.modules.nixos.knowledge-client =
     { pkgs, lib, ... }:
     let
@@ -294,26 +326,6 @@ in
     in
     {
       environment.systemPackages = [ client ];
-      # Start explicitly for a desktop session. Reuse the owner's SSH agent without
-      # installing an inbound listener or authorizing access to the rest of home.
-      systemd.user.services.knowledge-pickup = {
-        description = "Collect requested book uploads from Hermes";
-        serviceConfig = {
-          Type = "oneshot";
-          ExecStart = "${lib.getExe client} pickup";
-          TimeoutStartSec = "1h";
-          UMask = "0077";
-          StandardOutput = "null";
-          Environment = "SSH_AUTH_SOCK=%h/.1password/agent.sock";
-        };
-      };
-      systemd.user.timers.knowledge-pickup = {
-        timerConfig = {
-          OnActiveSec = "1s";
-          OnUnitInactiveSec = "45s";
-          AccuracySec = "5s";
-        };
-      };
       home-manager.sharedModules = [
         {
           programs.mcp.servers.knowledge = {
@@ -348,24 +360,7 @@ in
       ];
       boot.supportedFilesystems = [ "nfs" ];
       fileSystems = lib.mapAttrs' (
-        name: share:
-        lib.nameValuePair "${exportRoot}/${name}" {
-          device = "${peers.nisaba.ip}:${exportRoot}/${name}";
-          fsType = "nfs";
-          options = [
-            share.mode
-            "vers=4.2"
-            "proto=tcp"
-            "hard"
-            "nosuid"
-            "nodev"
-            "noexec"
-            "_netdev"
-            "nofail"
-            "x-systemd.automount"
-            "x-systemd.mount-timeout=30s"
-          ];
-        }
+        name: share: lib.nameValuePair "${exportRoot}/${name}" (mountShare name share.mode)
       ) shares;
       systemd.services.pi-roam = {
         # Keep server startup independent of NAS availability. The parent is
@@ -443,6 +438,9 @@ in
       };
       systemd.services.knowledge-reader = {
         description = "Analyze owner-submitted books for Hermes";
+        # Finish the current scan with its original code. The next timer tick
+        # after it exits will pick up the new reader without repeating cloud work.
+        restartIfChanged = false;
         unitConfig.RequiresMountsFor = [
           "${exportRoot}/inbox"
           wikiRoot
@@ -451,7 +449,8 @@ in
         environment.KNOWLEDGE_MODELS = models;
         path = [ (astra pkgs) ];
         serviceConfig = {
-          Type = "oneshot";
+          # Activation should wait for exec, not hours of book analysis.
+          Type = "exec";
           User = reader;
           WorkingDirectory = "/var/lib/knowledge-reader";
           ExecStart = "${runReader} work";
@@ -465,7 +464,6 @@ in
           ProtectHome = true;
           PrivateDevices = true;
           NoNewPrivileges = true;
-          TimeoutStartSec = "infinity";
           MemoryMax = "4G";
           LimitCORE = 0;
         };

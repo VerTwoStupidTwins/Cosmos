@@ -93,30 +93,33 @@ when authorized to share every selected book with OpenAI as described below.
 request. To retry a failure or switch verification policy, explicitly resubmit
 from the desktop client. A receipt confirms intake, not successful analysis.
 
-For files on Odin, start the optional pickup timer as your desktop user.
-It uses the existing SSH agent and requires access to Lugh and Nisaba.
+### Stage books from Brigid
 
-```sh
-systemctl --user start knowledge-pickup.timer
-```
+After rebuilding Nisaba and Brigid, open `/srv/knowledge/inbox` on Brigid.
+The first access mounts Nisaba's inbox over NetBird. Verify it with
+`ls /srv/knowledge/inbox && findmnt -T /srv/knowledge/inbox` before copying.
+Only Brigid gets write access to the inbox over NFS. Renaming or deleting
+files here changes the NAS copy. Leave submitted books in place through publication.
 
-Send Hermes a message like this one.
+Copy a folder, wait for the transfer to finish, then send Hermes
+`ingest "inbox:/Selected books" --recursive --local --plan`. Omit `--plan`
+to submit. Lugh reads the same files directly, even when both desktops are off.
 
-```text
-ingest "~/Downloads/ingest/Knowledge Base - Sources/02 - Material genealogy and traceability" --recursive --deep --plan
-```
+Odin no longer polls for desktop requests. For an explicit Hermes request under
+`~/Downloads/ingest` on Odin, run `knowledge pickup` once within an hour.
+The direct `knowledge ingest` uploader still works independently.
+Use `knowledge intake-status` for receipts and `knowledge books` for progress.
 
-Remove `--plan` in a new message to submit. Odin polls roughly every 45 seconds
-while the timer runs. `knowledge pickup` processes pending requests once. Stop polling
-with `systemctl --user stop knowledge-pickup.timer`. Uncollected requests expire
-after one hour. The desktop path is resolved when picked up, so leave the selection
-unchanged. The existing uploader flattens filenames and never overwrites an inbox
-file. Check for collisions and rename different editions before submission.
+### Pause the reader on Lugh
 
-Ask Hermes for ingestion receipts, then analysis progress. On Odin the equivalent
-commands are `knowledge intake-status` and `knowledge books`. If the desktop stays
-pending, check `systemctl --user status knowledge-pickup.service` and SSH access.
-A partially submitted batch can be retried. Files already requested in that mode are skipped.
+The timer scans submitted requests each minute. Copying a folder into the inbox
+does not submit it. A switch lets a running scan finish with its original code.
+The next scan uses the updated reader. Check progress with `knowledge books`.
+
+To pause immediately, run `sudo systemctl stop knowledge-reader.timer knowledge-reader.service`
+on Lugh. This interrupts the current section. Completed sections stay cached.
+The queue survives a stop. A reboot or switch can start the timer again.
+Run `sudo systemctl start knowledge-reader.timer` to resume pending requests.
 
 ### Preview a folder
 

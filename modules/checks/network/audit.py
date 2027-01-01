@@ -93,6 +93,7 @@ def audit(data):
             errors.add(f"{route}: destination firewall blocks traffic")
 
     check("lugh", "nisaba", "tcp", 2049, "knowledge NFSv4")
+    check("brigid", "nisaba", "tcp", 2049, "book inbox NFSv4")
     observed = set()
     sites = {}
     for source, host in hosts.items():

@@ -75,7 +75,7 @@ This browses the public Forgejo main branch. Changes on a desktop are invisible
 until pushed. For a checked change, begin a new message with one of these prefixes.
 
 ```text
-cosmos: In docs/pi.md add a sentence explaining where the book pickup timer runs.
+cosmos: In docs/pi.md add a sentence explaining where Brigid mounts the book inbox.
 ```
 
 ```text
