@@ -34,6 +34,20 @@ The built hosts are on a NetBird mesh, back up daily with restic, and report to 
 | `secrets/` | sops-encrypted secrets, one file per host |
 | `assets/hosts/<host>/` | Each host's picture for these READMEs and its icon for the homepage |
 
+## Editing
+
+Run `emacs-term FILE` in a shell or over SSH. On a desktop, use the Emacs
+launcher or `emacs-gui FILE`. The first client starts Emacs on demand.
+Clients under the same account on one host share buffers. Use `C-x #`
+to finish a Git commit or other editor request, or `C-x 5 0` to close a
+frame. Restart the daemon after a configuration change with `M-x kill-emacs`
+once you have saved your buffers, then open a new client.
+
+Evil normal mode uses Space followed by `f` for files, `b` for buffers,
+`p` for project files, `/` for ripgrep, `g` for Magit, `a` for Org Agenda
+and `c` for Org Capture. Markdown and Org files keep their own formats.
+The desktop uses the wallpaper palette, with Modus Vivendi as a fallback.
+
 ## Remote development
 
 From any directory in a trusted Cosmos worktree, use the dev shell (`nix develop` or direnv). The

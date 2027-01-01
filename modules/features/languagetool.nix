@@ -79,7 +79,7 @@
       topology.self.services.languagetool = {
         name = "LanguageTool";
         info = "grammar.gatica.one";
-        details.role.text = "Spelling and grammar checking for Obsidian, Zed and the browser.";
+        details.role.text = "Spelling and grammar checking for Obsidian and the browser.";
       };
 
       web.sites.grammar = {
