@@ -43,6 +43,10 @@ to finish a Git commit or other editor request, or `C-x 5 0` to close a
 frame. Restart the daemon after a configuration change with `M-x kill-emacs`
 once you have saved your buffers, then open a new client.
 
+Opening Emacs without a file shows the dashboard. Press `SPC d` in normal mode
+to return to it. Use `TAB` and `RET` or the displayed shortcuts. Keys `1` through
+`5` reopen recent local files. Press `r` to refresh and `q` to close.
+
 Evil normal mode uses Space followed by `f` for files, `b` for buffers,
 `p` for project files, `/` for ripgrep, `g` for Magit, `a` for Org Agenda
 and `c` for Org Capture. Markdown and Org files keep their own formats.
