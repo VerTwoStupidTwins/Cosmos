@@ -80,6 +80,8 @@ def run(root, reports, inbox, state, layouts, request):
     try:
         fcntl.flock(lock, fcntl.LOCK_EX)
         catalog = Catalog(root)
+        if action in ("status", "preview"):
+            proposals.warn_missing(reports)
         if action == "status":
             data = list(proposals.load(reports, wiki))
             indexed = proposals.snapshot()

@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 import uuid
 
@@ -149,7 +150,7 @@ def record(**properties):
     return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
 
 
-def discover(request, parts, notes, summary, chosen):
+def discover(request, parts, notes, summary, chosen, *, compact=False):
     catalog = Catalog(WIKIS)
     name = request["name"]
     route = catalog.route(request.get("folder", ""), Path(name).stem, summary)
@@ -169,8 +170,10 @@ def discover(request, parts, notes, summary, chosen):
         return f"{parts[i][0][1]} – {parts[i][-1][1]}\n{text}"
 
     excerpts = {str(i + 1): excerpt(i) for i in sorted(indices)}
+    # A smaller proposal succeeded on a six-page draft that returned HTTP 502 twice.
+    count = "at most three concise" if compact else "up to five"
     prompt = INSTRUCTION + (
-        "Propose up to five reusable concepts grounded in the numbered excerpts. "
+        f"Propose {count} reusable concepts grounded in the numbered excerpts. "
         "Name each concept in the source domain. Do not force an analogy with an unrelated field. Give a one-sentence description, "
         "short evidence including limitations, precise page locators from the notes when known, "
         "one supporting excerpt number as section. "
@@ -225,7 +228,7 @@ def discover(request, parts, notes, summary, chosen):
     return dict(name=name, digest=request["digest"], url=request.get("url", ""), concepts=concepts, **route)
 
 
-def analyze(doc, request, cache, progress):
+def analyze(doc, request, cache, progress, *, cached_only=False):
     name, mode = request["name"], request["mode"]
     meter = None
 
@@ -236,6 +239,8 @@ def analyze(doc, request, cache, progress):
         signature = json.dumps([ASTRA if cloud else "main", prompt, images]).encode()
         path = cache / hashlib.sha256(signature).hexdigest()
         if not path.exists():
+            if cached_only:
+                raise Problem("Analysis checkpoint missing. Keep the original draft.")
             answer = (astra if cloud else nabu)(prompt, images).strip()
             if not answer:
                 raise Problem("Empty response.")
@@ -304,7 +309,7 @@ def analyze(doc, request, cache, progress):
     return parts, notes, level[0], chosen, meter
 
 
-def finish(request, progress, parts, notes, summary, chosen, meter):
+def finish(request, progress, parts, notes, summary, chosen, meter, *, recovering=False):
     name, digest, mode = (request[k] for k in ("name", "digest", "mode"))
     if meter:
         meter.update("Topic discovery")
@@ -314,7 +319,7 @@ def finish(request, progress, parts, notes, summary, chosen, meter):
               "Verify claims, locators and bibliographic details against the original before editing.",
               "## Proposed wiki changes"]
     try:
-        proposal = discover(request, parts, notes, summary, chosen)
+        proposal = discover(request, parts, notes, summary, chosen, compact=recovering)
         report.append(f"{proposal['wiki']} / {proposal['category']}")
         if proposal["secondary"]:
             report.append("Other domains · " + ", ".join(proposal["secondary"]))
@@ -325,7 +330,8 @@ def finish(request, progress, parts, notes, summary, chosen, meter):
     except (OSError, Problem, ValueError, KeyError, TypeError, AttributeError) as exc:
         # A malformed suggestion should never hide a completed book analysis.
         proposal = None
-        report.append(f"Topic discovery unavailable ({type(exc).__name__}). Resubmit for a new proposal.")
+        reason = f"HTTP {exc.code}" if isinstance(exc, urllib.error.HTTPError) else type(exc).__name__
+        report.append(f"Topic discovery unavailable ({reason}). Analysis complete, proposal missing.")
     if meter:
         report[0] += " · " + meter.stats()
     report.extend(["## Synthesis", summary])
@@ -342,13 +348,25 @@ def process(request, state, pipeline=None):
     cache = state / key
     cache.mkdir(exist_ok=True, mode=0o700)
     done = cache / "finished"
-    if done.exists() and done.read_text() == request["request"] and report.exists():
-        return
+    proposal_path = report.with_suffix(".json")
+    recovering = done.exists() and done.read_text() == request["request"] and report.exists()
+    if recovering:
+        # One later scan can repair topic discovery, including drafts from older
+        # readers. Never repeat cloud work or replace a good draft with progress.
+        retry = cache / "discovery-retry"
+        if proposal_path.exists() or (retry.exists() and retry.read_text() == request["request"]):
+            return
+        with report.open() as stream:
+            header = stream.readline().rstrip()
+            if not header.startswith("# Draft · ") or "## Proposed wiki changes\n\nTopic discovery unavailable (" not in stream.read(4096):
+                return
+        atomic(retry, request["request"])
 
     import pymupdf
 
     def progress(stage):
-        atomic(report, f"# {stage} · {name} · {mode}\n")
+        if not recovering:
+            atomic(report, f"# {stage} · {name} · {mode}\n")
 
     def failed(exc):
         reason = str(exc) if isinstance(exc, (Problem, deep.OversizedPage)) else type(exc).__name__
@@ -356,12 +374,19 @@ def process(request, state, pipeline=None):
 
     def publish(analysis):
         try:
-            result, proposal = finish(request, progress, *analysis)
+            result, proposal = finish(request, progress, *analysis, recovering=recovering)
+            if recovering:
+                if not proposal:
+                    return
+                result = header + "\n" + result.split("\n", 1)[1]
             if proposal:
                 if request.get("relative"):
                     proposal["relative"] = request["relative"]
                 proposal["report"] = hashlib.sha256(result.encode()).hexdigest()
-                atomic(REPORTS / (key + ".json"), json.dumps(proposal))
+                atomic(proposal_path, json.dumps(proposal))
+            else:
+                # A previous submission's topics must not mask this failed discovery.
+                proposal_path.unlink(missing_ok=True)
             atomic(report, result)
         except Exception as exc:
             failed(exc)
@@ -382,7 +407,7 @@ def process(request, state, pipeline=None):
             with pymupdf.open(copy) as doc:
                 if doc.needs_pass:
                     raise Problem("Password-protected book.")
-                analysis = analyze(doc, request, cache, progress)
+                analysis = analyze(doc, request, cache, progress, cached_only=recovering)
     except Exception as exc:
         # Repeating a failed cloud job requires an explicit submission.
         failed(exc)
@@ -432,6 +457,7 @@ def main():
         parser = argparse.ArgumentParser(prog="knowledge proposals")
         parser.add_argument("wiki", nargs="?")
         args = parser.parse_args(sys.argv[2:])
+        proposals.warn_missing(REPORTS)
         proposals.summarize(proposals.load(REPORTS, args.wiki), proposals.snapshot())
     elif cmd == "integrate":
         parser = argparse.ArgumentParser(prog="knowledge integrate", allow_abbrev=False)
@@ -454,7 +480,10 @@ def main():
         if len(sys.argv) == 2:
             for report in sorted(REPORTS.glob("*.md"), key=lambda p: p.stat().st_mtime, reverse=True):
                 with report.open() as src:
-                    print(report.stem, src.readline().strip())
+                    header = src.readline().strip()
+                    if header.startswith("# Draft · ") and not report.with_suffix(".json").exists():
+                        header = header.replace("# Draft · ", "# Draft (proposal missing) · ", 1)
+                    print(report.stem, header)
         elif re.fullmatch(r"[a-f0-9]{64}-(local|hybrid|deep)", sys.argv[2]):
             print((REPORTS / (sys.argv[2] + ".md")).read_text())
         else:

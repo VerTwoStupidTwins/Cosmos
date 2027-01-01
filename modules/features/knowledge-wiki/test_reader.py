@@ -168,6 +168,48 @@ class BookTest(unittest.TestCase):
         self.assertIn("0 Astra requests · 3 cached", self.run_job(self.submit("deep")))
         self.assertEqual(self.cloud.call_count, 4)
 
+    def test_recover_missing_proposal(self):
+        request = self.submit("deep")
+        error = reader.urllib.error.HTTPError("http://local", 502, "Bad gateway", {}, None)
+        with patch.object(reader, "discover", side_effect=error):
+            original = self.run_job(request)
+        self.assertIn("Topic discovery unavailable (HTTP 502)", original)
+        report = next(reader.REPORTS.glob("*.md"))
+        report.write_text(original.replace("HTTP 502", "HTTPError"))
+        with patch("sys.stdout", new=io.StringIO()) as out:
+            proposals.warn_missing(reader.REPORTS)
+            self.assertIn(self.file.name, out.getvalue())
+        repaired = self.run_job(request)
+        self.assertEqual(original.splitlines()[0], repaired.splitlines()[0])
+        self.assertEqual(original.split("## Synthesis")[1], repaired.split("## Synthesis")[1])
+        self.assertNotIn("unavailable", repaired)
+        self.assertIn("at most three concise", self.local.call_args.args[0])
+        self.assertEqual(len(list(proposals.load(reader.REPORTS))), 1)
+        self.run_job(request)
+        self.assertEqual(self.cloud.call_count, 3)
+        self.assertEqual(self.local.call_count, 1)
+
+    def test_discovery_retry_stops(self):
+        request = self.submit("deep")
+        with patch.object(reader, "discover", side_effect=TimeoutError) as discover:
+            original = self.run_job(request)
+            for _ in range(3):
+                self.assertEqual(original, self.run_job(request))
+            self.assertEqual(discover.call_count, 2)
+        self.assertEqual(self.cloud.call_count, 3)
+
+    def test_missing_checkpoint_preserves_draft(self):
+        request = self.submit("deep")
+        with patch.object(reader, "discover", side_effect=TimeoutError):
+            original = self.run_job(request)
+        cache = self.state / (request["digest"] + "-deep")
+        for path in cache.iterdir():
+            if len(path.name) == 64:
+                path.unlink()
+        self.assertEqual(original, self.run_job(request))
+        self.assertEqual(self.cloud.call_count, 3)
+        self.local.assert_not_called()
+
     def test_deep(self):
         request = self.submit("deep")
         result = self.run_job(request)
@@ -212,7 +254,7 @@ class BookTest(unittest.TestCase):
         next_started = threading.Event()
         discovery = threading.Event()
 
-        def discover(*args):
+        def discover(*args, **kwargs):
             discovery.set()
             if not next_started.wait(5):
                 raise AssertionError("The next book never started")

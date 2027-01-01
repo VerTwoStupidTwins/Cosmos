@@ -243,6 +243,13 @@ filing on Nisaba remains separate because both book shares are read-only.
 
 ### Consolidate drafts before publishing
 
+A completed draft can still lack a proposal if local topic discovery fails.
+The reader tries once more on the next scan with a shorter request, using
+only cached analysis and the original file. A missing checkpoint or another
+failure leaves the draft intact. Check `knowledge books` for missing proposals.
+Hermes also lists these separately across all wikis because an unsuccessful
+discovery may have no reliable destination.
+
 Ask Hermes to use `cosmos_book` with view `proposals` and optionally a wiki slug.
 On Odin, run the following commands.
 

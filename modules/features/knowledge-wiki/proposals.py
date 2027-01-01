@@ -23,6 +23,18 @@ def snapshot():
     return data
 
 
+def warn_missing(folder):
+    # Failed discovery leaves no reliable wiki assignment. Label these separately
+    # so a filtered preview never implies the whole intake is accounted for.
+    for report in sorted(folder.glob("*.md")):
+        if report.with_suffix(".json").exists() or not re.fullmatch(r"[0-9a-f]{64}-(local|hybrid|deep)", report.stem):
+            continue
+        with report.open() as stream:
+            header = stream.readline().strip()
+        if header.startswith("# Draft · "):
+            print("Proposal missing (all wikis, excluded from review):", report.stem[:12], header)
+
+
 def load(folder, wiki=None):
     for path in sorted(folder.glob("*.json")):
         if not re.fullmatch(r"[0-9a-f]{64}-(local|hybrid|deep)", path.stem):
