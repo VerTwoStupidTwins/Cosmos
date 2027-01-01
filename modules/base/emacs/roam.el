@@ -19,8 +19,10 @@
     (cosmos-org-directory)
     (with-file-modes #o700
       (make-directory org-roam-directory t)
+      (make-directory (expand-file-name "daily" org-roam-directory) t)
       (make-directory user-emacs-directory t))
     (require 'org-roam)
+    (require 'org-roam-dailies)
     (require 'md-roam)
     (md-roam-mode 1)
     (unless md-roam-mode (user-error "Md-roam does not support this database version"))
@@ -37,6 +39,7 @@
 (dolist (entry '(("f" . org-roam-node-find) ("c" . org-roam-capture)
                  ("i" . org-roam-node-insert) ("b" . org-roam-buffer-toggle)
                  ("s" . consult-org-roam-search) ("g" . org-roam-ui-mode)
+                 ("d" . org-roam-dailies-capture-today) ("D" . org-roam-dailies-goto-today)
                  ("r" . org-roam-db-sync)))
   (let ((cmd (cdr entry)))
     (define-key cosmos-roam-map (kbd (car entry))

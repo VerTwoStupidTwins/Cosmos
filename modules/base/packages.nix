@@ -34,6 +34,7 @@ let
             ./emacs/packages.el
             ./emacs/org.el
             ./emacs/roam.el
+            ./emacs/research.el
             ./emacs/appearance.el
             ./emacs/development.el
             ./emacs/dashboard.el

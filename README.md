@@ -94,6 +94,37 @@ On hosts with the knowledge client, follow an Org link such as
 `[[knowledge:wiki.page][Reference]]` with `C-c C-o` using the actual page ID.
 The shared Markdown library stays on Nisaba. Captures stay local to the host.
 
+### Research in Emacs
+
+Select a passage in Evil visual mode and press `SPC R r`. Enter search terms
+and a note title. Only the search terms go to the knowledge client. The draft
+contains the selected text and links to up to four matching wiki pages.
+Review the excerpts and write your question. Press Escape and `SPC R a` to
+send the draft body to Nabu. Choose `main/main` for Qwen or `radiance/nano`
+for Mistral. Wait for the response and check its citations. Use `C-c C-c` to
+save the Roam note or `C-c C-k` to cancel. This requires the knowledge client
+and access to the mesh. There is no automatic cloud fallback.
+
+| Keys | Action |
+| --- | --- |
+| `SPC R g`, `SPC R s` | Open gptel chat, send from the current buffer |
+| `SPC R w` | Toggle Olivetti writing margins |
+| `SPC R m`, `SPC R o` | Highlight selected text, open its marginal note |
+| `SPC R e`, `SPC R E` | Enable or disable desktop agenda alerts for this Emacs session |
+| `SPC R b`, `SPC R i`, `SPC R n` | Browse references, insert a citation, open or create a linked note |
+| `SPC r d`, `SPC r D` | Capture in or open today's Roam note under `~/org/roam/daily/` |
+
+Export a BibTeX bibliography to `~/org/references.bib` for Citar. Reference
+notes live in `~/org/roam/references/` and highlights in `~/org/marginalia.org`.
+The existing journal and shared library remain separate.
+
+On a desktop, save the following as a browser bookmark URL. Click it to
+review the current page URL, title and selection before saving to `notes.org`.
+
+```javascript
+javascript:location.href='org-protocol://capture?'+new URLSearchParams({url:location.href,title:document.title,body:String(window.getSelection())});void(0)
+```
+
 ## Remote development
 
 From any directory in a trusted Cosmos worktree, use the dev shell (`nix develop` or direnv). The

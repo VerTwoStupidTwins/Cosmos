@@ -52,18 +52,28 @@
             ];
             terminal = false;
           };
-          xdg.mimeApps.defaultApplications = lib.genAttrs [
-            "text/plain"
-            "text/markdown"
-            "text/org"
-            "text/x-nix"
-            "text/x-python"
-            "text/x-shellscript"
-            "text/x-rust"
-            "application/json"
-            "application/toml"
-            "application/yaml"
-          ] (_: "emacs.desktop");
+          xdg.desktopEntries.cosmos-capture = {
+            name = "Capture in Emacs";
+            noDisplay = true;
+            mimeType = [ "x-scheme-handler/org-protocol" ];
+            exec = "emacsclient --alternate-editor=\"\" --no-wait --create-frame -- %u";
+          };
+          xdg.mimeApps.defaultApplications =
+            lib.genAttrs [
+              "text/plain"
+              "text/markdown"
+              "text/org"
+              "text/x-nix"
+              "text/x-python"
+              "text/x-shellscript"
+              "text/x-rust"
+              "application/json"
+              "application/toml"
+              "application/yaml"
+            ] (_: "emacs.desktop")
+            // {
+              "x-scheme-handler/org-protocol" = "cosmos-capture.desktop";
+            };
         }
       )
     ];
