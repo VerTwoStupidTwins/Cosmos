@@ -34,6 +34,9 @@ let
         runHook preInstall
         mkdir -p "$out/lib" "$out/bin"
         cp -r node_modules "$out/lib/"
+        # Roam 1.11 only offers one plugin tile beside Coding, occupied by the tour.
+        # Add the registered library to the returning home without changing onboarding.
+        ${pkgs.patch}/bin/patch -d "$out/lib/node_modules/@earendil-works/pi-roam/plugins/home" -p1 < ${./pi-home.patch}
         # The image grid needs the transcript's private viewer and session context.
         # Reuse its existing references so older calls render without another copy.
         substituteInPlace "$out/lib/node_modules/@earendil-works/pi-roam/plugins/transcript/web.tsx" \

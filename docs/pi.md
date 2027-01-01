@@ -7,7 +7,8 @@ See [execution controls](pi-execution.md) and the [memory refinement backlog](pi
 
 ## Knowledge in Pi Roam
 
-Choose **Knowledge** from **Switch app** after signing in with the linked Pocket ID account.
+Sign in with the linked Pocket ID account and select **Knowledge** on the home screen.
+You can also [open Knowledge directly](https://hermes.gatica.one/?app=cosmos.hermes.knowledge).
 Browse a collection or search the live index. Open **Connection map** on a page to follow
 related entries and sources. The browser renders text locally and ignores embedded web content.
 The library lives on Nisaba and the index runs on Lugh. Odin can be offline.
