@@ -50,6 +50,8 @@
 (defconst cosmos-dashboard-actions
   '(("f" "Find file" find-file) ("b" "Switch buffer" consult-buffer)
     ("p" "Switch project" project-switch-project) ("g" "Git status" magit-status)
+    ("e" "File tree" treemacs) ("w" "Select window" ace-window)
+    ("v" "Split right" cosmos-split-right) ("s" "Split below" cosmos-split-below)
     ("a" "Today" cosmos-org-today) ("c" "Org capture" cosmos-org-capture)
     ("k" "Knowledge" cosmos-knowledge) ("/" "Search wikis" cosmos-knowledge-search)))
 
@@ -86,7 +88,13 @@
                                             (lambda () (interactive) (find-file file)))
                    (insert (propertize (concat "   " (abbreviate-file-name (file-name-directory file)) "\n")
                                        'face 'shadow))))
-        (insert (propertize "\nTAB  Navigate    RET  Open    r  Refresh    q  Close\n" 'face 'shadow))
+        (insert "\n")
+        (dolist (pair '(("SPC w  Windows" "SPC t  Tabs & display")
+                        ("TAB    Navigate" "RET    Open")
+                        ("r      Refresh" "q      Close")))
+          (insert (propertize (car pair) 'face 'shadow)
+                  (propertize "\n" 'cosmos-column t)
+                  (propertize (concat (cadr pair) "\n") 'face 'shadow)))
         (goto-char (button-start (next-button (point-min))))
         (set-buffer-modified-p nil)
         (mapc #'cosmos-dashboard-layout (get-buffer-window-list (current-buffer) nil t)))

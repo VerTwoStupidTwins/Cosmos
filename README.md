@@ -46,6 +46,8 @@ once you have saved your buffers, then open a new client.
 Opening Emacs without a file shows the dashboard. Press `SPC d` in normal mode
 to return to it. Use `TAB` and `RET` or the displayed shortcuts. Keys `1` through
 `5` reopen recent local files. Press `r` to refresh and `q` to close.
+On the dashboard, `e` toggles the file tree, `w` selects a window, `v` splits
+right and `s` splits below. The usual `SPC` shortcuts still work.
 
 Evil normal mode uses Space followed by `f` for files, `b` for buffers,
 `p` for project files, `/` for ripgrep, `g` for Magit, `a` for Org Agenda
