@@ -48,6 +48,12 @@ Evil normal mode uses Space followed by `f` for files, `b` for buffers,
 and `c` for Org Capture. Markdown and Org files keep their own formats.
 The desktop uses the wallpaper palette, with Modus Vivendi as a fallback.
 
+On Odin, use `SPC k` to browse the live knowledge library on Lugh over SSH
+or `SPC K` to search all wikis. This read-only view needs NetBird access.
+Use `TAB` and `Shift-TAB` to move between links and `RET` to open a collection,
+page, related entry or source. Press `s` to search the current wiki, `/` to
+search all, `b` to go back, `h` for collections, `g` to refresh or `q` to close.
+
 ## Remote development
 
 From any directory in a trusted Cosmos worktree, use the dev shell (`nix develop` or direnv). The

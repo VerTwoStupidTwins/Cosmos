@@ -46,6 +46,10 @@ enum Op {
     Index,
     Rebuild,
     List,
+    /// Browse titles and stable IDs in one indexed collection.
+    Pages {
+        wiki: String,
+    },
     Status,
     Stats,
     Serve,
@@ -92,6 +96,13 @@ async fn query(c: &Config, op: Op) -> Result<Value> {
         Op::List => (
             "SELECT jsonb_build_object('wiki',name,'title',title) FROM wiki.collections ORDER BY name",
             vec![],
+        ),
+        Op::Pages { wiki } => (
+            "SELECT jsonb_build_object('id',id,'wiki',collection,'title',doc->'title',
+                    'kind',doc->'kind','status',doc->'status','path',doc->'path','description',doc->'description')
+             FROM wiki.documents WHERE collection=$1
+             ORDER BY doc->>'kind', lower(doc->>'title'), id",
+            vec![wiki],
         ),
         Op::Read { id } => ("SELECT doc FROM wiki.documents WHERE id=$1", vec![id]),
         Op::Related { id } => (

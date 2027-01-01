@@ -28,6 +28,11 @@
 
 ;; Preserve the usual Evil commands while keeping project actions under Space.
 (defvar cosmos-leader-map (make-sparse-keymap))
+(when (executable-find "knowledge")
+  (autoload 'cosmos-knowledge "cosmos-knowledge" nil t)
+  (autoload 'cosmos-knowledge-search "cosmos-knowledge" nil t)
+  (define-key cosmos-leader-map (kbd "k") #'cosmos-knowledge)
+  (define-key cosmos-leader-map (kbd "K") #'cosmos-knowledge-search))
 (define-key evil-normal-state-map (kbd "SPC") cosmos-leader-map)
 (dolist (pair '(("f" . find-file) ("b" . consult-buffer) ("p" . project-find-file)
                 ("/" . consult-ripgrep) ("g" . magit-status) ("a" . org-agenda)

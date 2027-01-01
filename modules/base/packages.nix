@@ -9,6 +9,9 @@ let
     (pkgs.emacsPackagesFor emacs).emacsWithPackages (
       epkgs: with epkgs; [
         (pkgs.writeTextDir "share/emacs/site-lisp/default.el" (builtins.readFile ./emacs.el))
+        (pkgs.writeTextDir "share/emacs/site-lisp/cosmos-knowledge.el" (
+          builtins.readFile ./cosmos-knowledge.el
+        ))
         evil
         evil-collection
         magit
@@ -70,5 +73,10 @@ in
   perSystem = { pkgs, ... }: {
     packages.cosmos-emacs = editor pkgs true;
     packages.cosmos-emacs-terminal = editor pkgs false;
+    checks.emacs-knowledge = pkgs.runCommand "emacs-knowledge" { } ''
+      export HOME="$TMPDIR"
+      ${(editor pkgs false)}/bin/emacs --batch -l ${./knowledge-test.el} -f ert-run-tests-batch-and-exit
+      touch "$out"
+    '';
   };
 }

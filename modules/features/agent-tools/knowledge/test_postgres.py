@@ -67,6 +67,10 @@ for path, content in files.items():
 assert run("lint")["documents"] == 2
 assert run("index")["changed"] == 2
 assert run("index")["changed"] == 0
+pages = run("pages", "demo")["results"]
+assert [page["id"] for page in pages] == ["demo.note", "demo.book"]
+assert pages[0]["title"] == "Forecasts" and all("body" not in page for page in pages)
+assert not run("pages", "other")["results"]
 assert run("read", "demo.note")["results"][0]["status"] == "draft"
 assert run("related", "demo.note")["results"][0]["id"] == "demo.book"
 assert run("sources", "demo.note")["results"][0]["locators"] == ["Chapter 2"]
@@ -88,10 +92,18 @@ files["demo/new.md"] = files.pop("demo/note.md") + "\nNew detail"
 files["demo/index.md"] = files["demo/index.md"].replace("note.md", "new.md")
 (root / "demo/note.md").unlink()
 run("index", fails=True)
+pages = run("pages", "demo")["results"]
+assert [page["id"] for page in pages] == ["demo.note", "demo.book"]
+assert pages[0]["title"] == "Forecasts" and all("body" not in page for page in pages)
+assert not run("pages", "other")["results"]
 assert run("read", "demo.note")["results"][0]["path"] == "demo/note.md"
 for path, content in files.items():
     (root / path).write_text(content)
 assert run("index")["changed"] == 1
+pages = run("pages", "demo")["results"]
+assert [page["id"] for page in pages] == ["demo.note", "demo.book"]
+assert pages[0]["title"] == "Forecasts" and all("body" not in page for page in pages)
+assert not run("pages", "other")["results"]
 assert run("read", "demo.note")["results"][0]["path"] == "demo/new.md"
 assert run("rebuild")["changed"] == 2
 assert sql("SELECT content FROM memory.points") == "private_marker"

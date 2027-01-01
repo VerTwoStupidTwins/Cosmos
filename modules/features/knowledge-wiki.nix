@@ -106,7 +106,7 @@ let
             echo "       knowledge integrate --batch WIKI [--skip SLUG] [--reviewed HASH --apply]"
             echo "       knowledge review-deep WIKI --astra"
             echo '       knowledge chatgpt-login' ;;
-          search|read|related|sources|status|stats|list|serve)
+          search|read|related|sources|status|stats|list|pages|serve)
             exec ${pkgs.lib.getExe (agentTools pkgs).knowledge} remote "$@" ;;
           *) exec ${pkgs.lib.getExe (agentTools pkgs).knowledge} "$@" ;;
         esac
