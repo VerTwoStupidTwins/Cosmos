@@ -1,5 +1,5 @@
 # modules/features/pi.nix
-# Roam stays on loopback behind the private site. Only its plugin admits the HTTPS host.
+# Roam stays on loopback behind the private site and the separate browser gateway.
 { config, lib, ... }:
 let
   nabu = config.cosmos.netbird.peers.nabu.ip;
@@ -111,6 +111,7 @@ in
     packages.pi-smoke = pkgs.writeShellApplication {
       name = "pi-smoke";
       runtimeInputs = [
+        pkgs.nginx
         (package pkgs)
         pkgs.curl
         pkgs.coreutils
@@ -128,7 +129,23 @@ in
         ln -s ${modelFile pkgs} .config/pi/server/hermes/models.json
         pi-roam server --pi hermes --port 18799 >server.log 2>errors &
         pid=$!
+        cat > nginx.conf <<'NGINX'
+        daemon off;
+        pid nginx.pid;
+        error_log stderr;
+        events {}
+        http {
+          access_log off;
+          ${builtins.replaceStrings [ "@address@" "@port@" ] [ "127.0.0.1:18872" "18799" ] (
+            builtins.readFile ../hosts/lugh/hermes-browser.conf
+          )}
+        }
+        NGINX
+        nginx -p "$dir/" -e stderr -c "$dir/nginx.conf" &
+        gateway=$!
         cleanup() {
+          kill "$gateway" 2>/dev/null || true
+          wait "$gateway" || true
           kill "$pid" 2>/dev/null || true
           wait "$pid" || true
           cd /
@@ -140,6 +157,7 @@ in
           if curl -fs --max-time 2 http://127.0.0.1:18799/ -o page; then break; fi
           sleep 1
         done
+        kill -0 "$gateway"
         test -s page
         pi-roam plugin list --pi hermes | grep -E "cosmos[.]hermes +on"
         curl -fsS -H "Host: hermes.gatica.one" http://127.0.0.1:18799/favicon.ico -o /dev/null

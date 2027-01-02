@@ -3,6 +3,29 @@
 Hermes is the agent on Lugh. It uses Nabu's `main` model. The welcome page shows the signed-in
 person's name. Changing that name does not change the agent's identity.
 
+## Pair a browser through NetBird
+
+The external service at https://cosmos-hermes-test.eu1.netbird.services uses NetBird SSO.
+Keep it restricted to a verified owner-only user group. Forward the original Host header
+to Lugh over HTTP on mesh port 18800 with service authentication inherited at every path.
+Leave redirect rewriting off. The port accepts mesh clients permitted by NetBird policy,
+so the application checks the paired Pi session independently of the edge login.
+
+1. On a private device, sign in at https://hermes.gatica.one with the linked Pocket ID.
+2. In a fresh private browser window on the external device, complete NetBird SSO and select
+   **Get browser code**. Leave the tab open.
+3. On the private device open https://hermes.gatica.one/approve and enter the code within
+   three minutes. Only approve a request you just started yourself. This grants full owner
+   access, including tools, conversation history and Knowledge.
+4. Check the existing workspace and open Knowledge. Sign out of Pi and NetBird when finished
+   and close all private windows. The code expires after three minutes. The resulting Pi
+   session persists like any other browser sign-in. A managed device may record session
+   credentials or anything displayed, including private answers.
+
+Disable the NetBird service to stop new public connections. Revoke the paired Pi session
+separately. Pocket ID and the approval page remain private. A Pi restart cancels pending
+requests. No additional OAuth callbacks, public DNS records or secrets are needed.
+
 See [execution controls](pi-execution.md) and the [memory refinement backlog](pi-memory-refinements.md).
 
 ## Knowledge in Pi Roam
@@ -215,7 +238,7 @@ as keys. No account identifier or profile value is stored in the flake.
 
 The private site accepts owner devices on the mesh. Nginx terminates TLS, gates the site with Pocket ID
 and forwards WebSockets. Only the exact favicon probe skips Pocket ID. The server plugin admits
-`hermes.gatica.one` and declares its HTTPS origin. Lugh's listener stays on loopback.
+both HTTPS hosts and advertises the private origin for shared links. Roam stays on loopback.
 
 The worker adds a stable identity section. For each model response it emits `cosmos.inference` with
 elapsed milliseconds, token counts, cache reads and the stop reason. The interval covers a request
