@@ -1,10 +1,11 @@
+import { approve, begin, browserHost, browserLabel, browserOrigin, browserPage, redeem } from "./browser.ts";
 import { knowledge } from "./knowledge.ts";
 import { resumeScript } from "./resume.ts";
 import { profile, profileId } from "./profile.ts";
 import { editor, stylesheet } from "./editor.ts";
 import { SIGN_IN_STORAGE, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { People, type HttpRequest, type HttpResponse, type HttpRoute } from "@earendil-works/pi-roam/v1/server";
-import { SignInFlow, type SignInProvider } from "@earendil-works/pi-roam/v1/server/sign-in";
+import { SignIns, SignInFlow, type SignInProvider } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { hermes } from "./plugin.ts";
 
 const provider = "pocketid";
@@ -89,10 +90,32 @@ export const pocketID: SignInProvider = {
   name: provider,
   title: messages.message("pocket"),
   routes: {
-    "GET /": async (request) => ({
+    "GET /": async (request) => request.headers.get("host") === browserHost ? browserPage(request.nonce, false) : ({
       kind: "html", body: page(request.nonce), headers: noStore,
     }),
     "POST /": async (request, ctx): Promise<HttpResponse> => {
+      if (request.headers.get("host") === browserHost) {
+        if (request.headers.get("origin") !== browserOrigin ||
+            request.headers.get("content-type") !== "application/json") return denied;
+        const ticket = await request.json() as { start?: boolean; code?: string; secret?: string } | null;
+        if (ticket?.start === true) {
+          const value = begin();
+          return value ? { kind: "json", headers: noStore, value } : denied;
+        }
+        if (typeof ticket?.code !== "string" || typeof ticket.secret !== "string") return denied;
+        const subject = redeem(ticket.code, ticket.secret);
+        if (subject === undefined) return denied;
+        if (subject === null) return { kind: "json", headers: noStore, value: { pending: true } };
+        const flow = await ctx.get(SignInFlow, {});
+        const owner = await (await ctx.get(People, {})).owner({}, ctx);
+        const { items } = await flow.identities.ofProvider.page({ provider }, 2, ctx);
+        if (items.length !== 1 || items[0]?.person !== owner.person || items[0].subject !== subject) return denied;
+        const done = await flow.complete({
+          provider, subject, name: owner.name, makes: "none", label: browserLabel, kind: "browser",
+        }, ctx);
+        return done.kind === "signed-in" && done.person === owner.person
+          ? { kind: "json", value: { token: done.issued.token }, headers: noStore } : denied;
+      }
       if (request.headers.get("origin") !== origin ||
           request.headers.get("content-type") !== "application/json") return denied;
       const identity = await verified(request).catch(() => undefined);
@@ -166,13 +189,25 @@ ${resumeScript("whoami")}
   "POST /whoami": {
     handler: async (request, ctx): Promise<HttpResponse> => {
       const person = ctx.principal as PiRoamPrincipal | undefined;
-      if (request.headers.get("origin") !== origin || person?.kind !== "person" || !person.signIn) return denied;
-      const identity = await verified(request).catch(() => undefined);
+      const external = request.headers.get("host") === browserHost;
+      if (request.headers.get("origin") !== (external ? browserOrigin : origin) ||
+          person?.kind !== "person" || !person.signIn) return denied;
+      const identity = external
+        ? (await (await ctx.get(SignIns, {})).rows.ofPersonByLastUse.page({ person: person.person }, 100, ctx))
+          .items.find(row => row.signIn === person.signIn && row.provider === provider && row.label === browserLabel)
+        : await verified(request).catch(() => undefined);
       if (!identity) return denied;
       const flow = await ctx.get(SignInFlow, {});
       const { items } = await flow.identities.ofProvider.page({ provider }, 2, ctx);
       const linked = items.length === 1 && items[0]?.person === person.person && items[0].subject === identity.subject;
-      if (items.length && !linked) return denied;
+      if ((external || items.length) && !linked) return denied;
+      if (request.path === "/approve") {
+        if (external || !linked || request.headers.get("content-type") !== "application/json") return denied;
+        const owner = await (await ctx.get(People, {})).owner({}, ctx);
+        const body = await request.json() as { code?: string } | null;
+        if (person.person !== owner.person || typeof body?.code !== "string" || !approve(body.code, identity.subject)) return denied;
+        return { kind: "json", headers: noStore, value: { approved: true } };
+      }
       if (request.path === "/knowledge") return linked ? knowledge(request, person.person) : denied;
       if (request.path === "/profile") return linked ? profile(request, person.person) : denied;
       return {
@@ -185,6 +220,9 @@ ${resumeScript("whoami")}
 
 export const accountRoutes = {
   ...identityRoutes,
+  "GET /approve": { public: true as const, handler: (async request =>
+    request.headers.get("host") === "hermes.gatica.one" ? browserPage(request.nonce, true) : denied) satisfies HttpRoute },
+  "POST /approve": identityRoutes["POST /whoami"],
   "GET /profile": { public: true as const, handler: editor },
   "GET /profile.css": { public: true as const, handler: stylesheet },
   "POST /knowledge": identityRoutes["POST /whoami"],
