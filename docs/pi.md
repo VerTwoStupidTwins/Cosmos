@@ -3,9 +3,58 @@
 Hermes is the agent on Lugh. It uses Nabu's `main` model. The welcome page shows the signed-in
 person's name. Changing that name does not change the agent's identity.
 
+## Migrate the NetBird hostname
+
+1. Before rebuilding Lugh, add these exact callback URLs to the existing OAuth2 Proxy
+   client in Pocket ID. Keep the original auth.gatica.one callback for rollback.
+   Never register a wildcard or the external gateway as a callback.
+
+```text
+https://alertmanager.gatica.one/oauth2/callback
+https://bazarr-anime.gatica.one/oauth2/callback
+https://bazarr.gatica.one/oauth2/callback
+https://bookshelf.gatica.one/oauth2/callback
+https://frigate.gatica.one/oauth2/callback
+https://garage.gatica.one/oauth2/callback
+https://hermes.gatica.one/oauth2/callback
+https://home.gatica.one/oauth2/callback
+https://prometheus.gatica.one/oauth2/callback
+https://prowlarr.gatica.one/oauth2/callback
+https://radarr-anime.gatica.one/oauth2/callback
+https://radarr.gatica.one/oauth2/callback
+https://sabnzbd.gatica.one/oauth2/callback
+https://shoko.gatica.one/oauth2/callback
+https://sonarr-anime.gatica.one/oauth2/callback
+https://sonarr.gatica.one/oauth2/callback
+https://whisparr.gatica.one/oauth2/callback
+```
+
+   For future SSO sites, register the corresponding callback before enabling the site.
+   Check the current list with `nix eval --json .#nixosConfigurations.lugh.config.services.oauth2-proxy.nginx.virtualHosts --apply builtins.attrNames`.
+2. Rebuild Lugh. Verify private sign-in on Hermes and another protected site. Check
+   the new cookie is named `__Host-cosmos`, has path / and has no Domain attribute.
+   The old domain cookie could reach the public proxy before Nginx can strip it.
+   Clear old `_oauth2_proxy` cookies for gatica.one in all browser profiles before
+   using the new public name, or wait seven days after the last old cookie was issued.
+3. In NetBird add a second HTTPS service on the verified domain `roam.gatica.one`
+   with the subdomain blank. Copy the settings below, including owner-only SSO.
+   Retain CrowdSec enforcement and the US allowlist. Keep the first service active.
+4. In Spaceship add CNAME `roam` pointing to `eu1.netbird.services`. Keep the verified
+   `*.roam` record. Do not replace an existing conflicting record without reviewing it.
+   Off mesh, verify TLS, the signed-out redirect to NetBird and the pairing flow below.
+   For rollback disable the new service and remove its exact DNS entry before reverting
+   the cookie change. Keep host-only cookies while any public proxy names remain under
+   gatica.one.
+
 ## Pair a browser through NetBird
 
-The external service at https://cosmos-hermes-test.eu1.netbird.services uses NetBird SSO.
+Outside the mesh, open https://roam.gatica.one. The original
+https://cosmos-hermes-test.eu1.netbird.services remains available during migration.
+Each origin needs its own browser pairing. On the mesh, Blocky resolves the new name
+to Lugh, which redirects to private Hermes. Use the original external URL or disconnect
+from the mesh to test browser pairing.
+
+Both external services use NetBird SSO.
 Keep it restricted to a verified owner-only user group. Forward the original Host header
 to Lugh over HTTP on mesh port 18800 with service authentication inherited at every path.
 Leave redirect rewriting off. The port accepts mesh clients permitted by NetBird policy,

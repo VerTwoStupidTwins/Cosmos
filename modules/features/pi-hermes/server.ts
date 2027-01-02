@@ -1,4 +1,4 @@
-import { browserHost, browserOrigin } from "./browser.ts";
+import { browserHosts } from "./browser.ts";
 import { contribute, defineFacet } from "@earendil-works/pi-roam/v1";
 import { Http, PageHeadScripts, PublicAddresses } from "@earendil-works/pi-roam/v1/server";
 import { hermes } from "./plugin.ts";
@@ -12,9 +12,9 @@ export default defineFacet((host) => {
     // After an explicit sign-out the next page must wait for a click before starting another session.
     self.contribute(PageHeadScripts, {
       when: "signedOut",
-      source: `if (["https://hermes.gatica.one", "${browserOrigin}"].includes(location.origin) && location.pathname === "/") location.replace("/_pi-roam/sign-in/pocketid/?prompt");`,
+      source: `if (${JSON.stringify([hostname, ...browserHosts].map(name => "https://" + name))}.includes(location.origin) && location.pathname === "/") location.replace("/_pi-roam/sign-in/pocketid/?prompt");`,
     });
-    self.contribute(Http, { hosts: [hostname, browserHost], routes: accountRoutes });
+    self.contribute(Http, { hosts: [hostname, ...browserHosts], routes: accountRoutes });
     self.contribute(PublicAddresses, { kind: "host", origin: "https://" + hostname });
   });
 });

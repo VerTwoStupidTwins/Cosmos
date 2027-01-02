@@ -148,7 +148,6 @@ with HTTPServer(("127.0.0.1", 18871), Verifier) as verifier:
     whoami("rejected", fresh, 403)
     whoami("account=a", fresh, 403, "https://unrelated.invalid")
 
-    remote = "cosmos-hermes-test.eu1.netbird.services"
     login = "/_pi-roam/sign-in/pocketid/"
 
     def browser(data, path=login, bearer=None, private=False, expected=200, cookie=""):
@@ -164,42 +163,45 @@ with HTTPServer(("127.0.0.1", 18871), Verifier) as verifier:
         conn.close()
         return result
 
-    for name, origin, path, expected in [
-        (host, "", "/", 403), (remote, "https://unrelated.invalid", "/", 403),
-        (remote, "", "/approve", 403), (remote, "", login, 200),
-    ]:
-        conn = HTTPConnection("127.0.0.1", 18872, timeout=5)
-        conn.request("GET", path, headers={"Host": name, **({"Origin": origin} if origin else {})})
-        response = conn.getresponse()
-        assert response.status == expected, (path, response.status)
-        if expected == 200:
-            assert b"Get browser code" in response.read()
-        conn.close()
+    domains = ("roam.gatica.one", "cosmos-hermes-test.eu1.netbird.services")
+    for remote in domains:
+        for name, origin, path, expected in [
+            (remote, "https://" + next(name for name in domains if name != remote), "/", 403),
+            (host, "", "/", 403), (remote, "https://unrelated.invalid", "/", 403),
+            (remote, "", "/approve", 403), (remote, "", login, 200),
+        ]:
+            conn = HTTPConnection("127.0.0.1", 18872, timeout=5)
+            conn.request("GET", path, headers={"Host": name, **({"Origin": origin} if origin else {})})
+            response = conn.getresponse()
+            assert response.status == expected, (path, response.status)
+            if expected == 200:
+                assert b"Get browser code" in response.read()
+            conn.close()
 
-    ticket = browser({"start": True})
-    assert browser(ticket)["pending"]
-    code = {"code": ticket["code"]}
-    browser(code, "/approve", fresh, True, 403, "account=b")
-    browser(code, "/approve", fresh, False, 403, "account=a")
-    assert browser(code, "/approve", fresh, True, 200, "account=a")["approved"]
-    browser({**code, "secret": "wrong"}, expected=403)
-    paired = browser(ticket)["token"]
-    browser(ticket, expected=403)
-    for status, protocols in [(401, "pi-roam"), (101, f"pi-roam, pi.token.{paired}")]:
-        conn = HTTPConnection("127.0.0.1", 18872, timeout=5)
-        conn.request("GET", "/chord", headers={
-            "Host": remote, "Origin": "https://" + remote,
-            "Connection": "Upgrade", "Upgrade": "websocket",
-            "Sec-WebSocket-Version": "13", "Sec-WebSocket-Protocol": protocols,
-            "Sec-WebSocket-Key": base64.b64encode(os.urandom(16)).decode(),
-        })
-        response = conn.getresponse()
-        assert response.status == status, response.status
-        conn.close()
-    browser({}, "/whoami", fresh, expected=403)
-    assert browser({}, "/whoami", paired) == mapped
-    browser({"action": "publish"}, "/knowledge", paired, expected=400)
-    assert browser({"action": "read"}, "/profile", paired)["revision"] is None
+        ticket = browser({"start": True})
+        assert browser(ticket)["pending"]
+        code = {"code": ticket["code"]}
+        browser(code, "/approve", fresh, True, 403, "account=b")
+        browser(code, "/approve", fresh, False, 403, "account=a")
+        assert browser(code, "/approve", fresh, True, 200, "account=a")["approved"]
+        browser({**code, "secret": "wrong"}, expected=403)
+        paired = browser(ticket)["token"]
+        browser(ticket, expected=403)
+        for status, protocols in [(401, "pi-roam"), (101, f"pi-roam, pi.token.{paired}")]:
+            conn = HTTPConnection("127.0.0.1", 18872, timeout=5)
+            conn.request("GET", "/chord", headers={
+                "Host": remote, "Origin": "https://" + remote,
+                "Connection": "Upgrade", "Upgrade": "websocket",
+                "Sec-WebSocket-Version": "13", "Sec-WebSocket-Protocol": protocols,
+                "Sec-WebSocket-Key": base64.b64encode(os.urandom(16)).decode(),
+            })
+            response = conn.getresponse()
+            assert response.status == status, response.status
+            conn.close()
+        browser({}, "/whoami", fresh, expected=403)
+        assert browser({}, "/whoami", paired) == mapped
+        browser({"action": "publish"}, "/knowledge", paired, expected=400)
+        assert browser({"action": "read"}, "/profile", paired)["revision"] is None
 
     empty = {"profile_id": None, "revision": None, "data": {}}
     assert profile("read", token) == empty

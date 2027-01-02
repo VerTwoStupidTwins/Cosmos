@@ -2,8 +2,11 @@ import { randomBytes } from "node:crypto";
 import { SIGN_IN_STORAGE } from "@earendil-works/pi-roam/v1";
 import type { HttpResponse } from "@earendil-works/pi-roam/v1/server";
 
-export const browserHost = "cosmos-hermes-test.eu1.netbird.services";
-export const browserOrigin = "https://" + browserHost;
+export const browserHosts = ["roam.gatica.one", "cosmos-hermes-test.eu1.netbird.services"];
+export function externalOrigin(headers: Headers) {
+  const host = headers.get("host");
+  return host && browserHosts.includes(host) ? "https://" + host : undefined;
+}
 export const browserLabel = "NetBird browser";
 
 // The displayed code identifies a request. Only the initiating tab holds
@@ -50,7 +53,7 @@ body{color-scheme:dark;background:#15191e;color:#eee;font:17px/1.55 system-ui;ma
 input,button{font:inherit;padding:.6rem;border-radius:.4rem}button{background:#89d4ea;border:0;color:#12171b;cursor:pointer}
 strong{display:block;font:2rem monospace;margin:1rem 0}
 </style><main><h1>Hermes browser access</h1>
-${privateDevice ? `<p>Only enter a code shown on your own browser at <b>${browserHost}</b>.
+${privateDevice ? `<p>Only enter a code shown on your own browser at <b>${browserHosts.join(" or ")}</b>.
 Approval grants full owner access, including files, history and tools. Never approve a code sent by someone else.</p>
 <input aria-label="Browser code" autocomplete="off" maxlength="11" placeholder="Browser code">` :
 `<p>On your private device, sign into Hermes and open <b>https://hermes.gatica.one/approve</b>.

@@ -1,4 +1,4 @@
-import { approve, begin, browserHost, browserLabel, browserOrigin, browserPage, redeem } from "./browser.ts";
+import { approve, begin, browserLabel, externalOrigin, browserPage, redeem } from "./browser.ts";
 import { knowledge } from "./knowledge.ts";
 import { resumeScript } from "./resume.ts";
 import { profile, profileId } from "./profile.ts";
@@ -90,11 +90,12 @@ export const pocketID: SignInProvider = {
   name: provider,
   title: messages.message("pocket"),
   routes: {
-    "GET /": async (request) => request.headers.get("host") === browserHost ? browserPage(request.nonce, false) : ({
+    "GET /": async (request) => externalOrigin(request.headers) ? browserPage(request.nonce, false) : ({
       kind: "html", body: page(request.nonce), headers: noStore,
     }),
     "POST /": async (request, ctx): Promise<HttpResponse> => {
-      if (request.headers.get("host") === browserHost) {
+      const browserOrigin = externalOrigin(request.headers);
+      if (browserOrigin) {
         if (request.headers.get("origin") !== browserOrigin ||
             request.headers.get("content-type") !== "application/json") return denied;
         const ticket = await request.json() as { start?: boolean; code?: string; secret?: string } | null;
@@ -189,8 +190,8 @@ ${resumeScript("whoami")}
   "POST /whoami": {
     handler: async (request, ctx): Promise<HttpResponse> => {
       const person = ctx.principal as PiRoamPrincipal | undefined;
-      const external = request.headers.get("host") === browserHost;
-      if (request.headers.get("origin") !== (external ? browserOrigin : origin) ||
+      const external = externalOrigin(request.headers);
+      if (request.headers.get("origin") !== (external ?? origin) ||
           person?.kind !== "person" || !person.signIn) return denied;
       const identity = external
         ? (await (await ctx.get(SignIns, {})).rows.ofPersonByLastUse.page({ person: person.person }, 100, ctx))

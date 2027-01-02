@@ -5,7 +5,7 @@
   # Its OIDC clients and groups are made through its API with the static API key (pocket-id-env), from lugh; the
   # owner's passkey is registered once at id.gatica.one/setup. Losing its database means registering passkeys again.
   flake.modules.nixos.identity =
-    { config, ... }:
+    { config, lib, ... }:
     let
       port = 1411;
       authPort = 4180;
@@ -50,9 +50,9 @@
         };
       };
 
-      # Sign-in for sites without their own (web.sites.<name>.sso): nginx asks oauth2-proxy about every request, and
-      # oauth2-proxy sends the browser to Pocket ID when there's no session. One cookie for all of *.gatica.one, so one
-      # sign-in covers every such site for a week. Its client only lets the cosmos group in.
+      # The external NetBird proxy terminates TLS under gatica.one. A domain cookie
+      # would reach it before our gateway could remove the header. Each private
+      # site must start and finish its own login to receive a host-only cookie.
       sops.secrets.oauth2-proxy-env.sopsFile = ../../../secrets/${config.networking.hostName}.yaml;
 
       services.oauth2-proxy = {
@@ -62,7 +62,7 @@
         clientID = "3122d664-0072-45ee-8f22-579c32435d53";
         # OAUTH2_PROXY_CLIENT_SECRET and OAUTH2_PROXY_COOKIE_SECRET.
         keyFile = config.sops.secrets.oauth2-proxy-env.path;
-        redirectURL = "https://auth.gatica.one/oauth2/callback";
+        redirectURL = "/oauth2/callback";
         scope = "openid email profile groups";
         httpAddress = "http://127.0.0.1:${toString authPort}";
         # nginx only asks; it never proxies the site itself through oauth2-proxy.
@@ -72,17 +72,34 @@
         setXauthrequest = true;
         email.domains = [ "*" ];
         cookie = {
-          domain = ".gatica.one";
+          name = "__Host-cosmos";
+          secure = true;
           expire = "168h";
           refresh = "1h";
         };
         extraConfig = {
-          whitelist-domain = ".gatica.one";
           code-challenge-method = "S256";
           skip-provider-button = true;
         };
         nginx.domain = "auth.gatica.one";
       };
+
+      # Keep the module's group checks and refresh handling. Only the login
+      # redirect and callback routes need to live on each protected hostname.
+      services.nginx.virtualHosts = lib.mapAttrs (host: _: {
+        locations = {
+          "@redirectToAuth2ProxyLogin".return =
+            lib.mkForce "302 https://${host}/oauth2/start?rd=$request_uri";
+          "/oauth2/" = {
+            proxyPass = config.services.oauth2-proxy.httpAddress;
+            extraConfig = ''
+              auth_request off;
+              proxy_set_header X-Scheme $scheme;
+              proxy_set_header X-Auth-Request-Redirect $request_uri;
+            '';
+          };
+        };
+      }) config.services.oauth2-proxy.nginx.virtualHosts;
 
       web.sites.auth = {
         monitoredUnits = [ "oauth2-proxy" ];

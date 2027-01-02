@@ -25,6 +25,14 @@ in
         '';
       in
       {
+        # Blocky already resolves the public name to Lugh on the mesh. Send
+        # those browsers to the private login without carrying URL tokens.
+        services.nginx.virtualHosts."roam.gatica.one" = {
+          useACMEHost = "gatica.one";
+          forceSSL = true;
+          locations."/".return = "302 https://hermes.gatica.one/";
+        };
+
         networking.firewall.interfaces."nb-wt0".allowedTCPPorts = [ port ];
 
         # NetBird can acquire its address late at boot. Retry independently so the
