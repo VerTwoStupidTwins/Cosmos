@@ -37,6 +37,8 @@ let
         # Roam 1.11 only offers one plugin tile beside Coding, occupied by the tour.
         # Add the registered library to the returning home without changing onboarding.
         ${pkgs.patch}/bin/patch -d "$out/lib/node_modules/@earendil-works/pi-roam/plugins/home" -p1 < ${./pi-home.patch}
+        # Paired sessions need a hard deadline in Roam's token and link checks.
+        ${pkgs.patch}/bin/patch -d "$out/lib/node_modules/@earendil-works/pi-roam/plugins/sign-in" -p1 < ${./pi-browser-expiry.patch}
         # The image grid needs the transcript's private viewer and session context.
         # Reuse its existing references so older calls render without another copy.
         substituteInPlace "$out/lib/node_modules/@earendil-works/pi-roam/plugins/transcript/web.tsx" \
@@ -112,7 +114,13 @@ in
       name = "pi-smoke";
       runtimeInputs = [
         pkgs.nginx
-        (package pkgs)
+        ((package pkgs).overrideAttrs {
+          # Exercise the deadline with an open socket in the disposable server.
+          postInstall = ''
+            substituteInPlace "$out/lib/node_modules/@earendil-works/pi-roam/plugins/sign-in/sign-ins.ts" \
+              --replace-fail 'const BROWSER_MS = 8 * 60 * 60_000;' 'const BROWSER_MS = 4000;'
+          '';
+        })
         pkgs.curl
         pkgs.coreutils
         pkgs.gnugrep

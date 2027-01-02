@@ -1,0 +1,56 @@
+--- a/sign-ins.ts
++++ b/sign-ins.ts
+@@ -64,0 +65,6 @@
++// A paired browser may be on a managed computer. Activity must never extend its lease.
++const BROWSER_MS = 8 * 60 * 60_000;
++function expired(row: { provider: string; label: string; createdAt: EpochMs }, now: EpochMs): boolean {
++	return row.provider === "pocketid" && row.label === "NetBird browser" && now - row.createdAt >= BROWSER_MS;
++}
++
+@@ -196,0 +203,34 @@
++		// The persistent creation time survives restarts. End open links even if
++		// they never send another HTTP request or present another token.
++		const browsers = self.query(
++			table,
++			query(SignInsTable)
++				.where((r) => and(eq(r.provider, "pocketid"), eq(r.label, "NetBird browser")))
++				.orderBy((r) => r.createdAt, "asc")
++				.orderBy((r) => r.signIn, "asc"),
++			1,
++		);
++		self.onLive(async (ctx) => {
++			while (!ctx.abortSignal?.aborted) {
++				try {
++					const [first] = await until(browsers, (rows) => rows.length > 0, ctx);
++					const remaining = first!.createdAt + BROWSER_MS - epochNow();
++					if (remaining > 0) {
++						await sleep(remaining, ctx);
++						continue;
++					}
++					const signIn = first!.signIn;
++					const ended = await self.tx(async (tx) => {
++						const row = await tx.get(table, { signIn });
++						if (!row || !expired(row, epochNow())) return false;
++						tx.delete(table, { signIn });
++						return true;
++					}, ctx);
++					if (ended) closeLinks([signIn]);
++				} catch (error) {
++					if (ctx.abortSignal?.aborted) return;
++					reportError("sign-in: ending external browser", error, ctx);
++					await sleep(1000, ctx);
++				}
++			}
++		});
+@@ -294 +334 @@
+-				if (row === undefined || !honoured(relayed, row)) return undefined;
++				if (row === undefined || expired(row, epochNow()) || !honoured(relayed, row)) return undefined;
+@@ -316 +356 @@
+-					if (row === undefined) close();
++					if (row === undefined || expired(row, epochNow())) close();
+@@ -459 +499 @@
+-type SignInRow = SignedIn & { readonly hash: string; readonly lastUsedAt: EpochMs };
++type SignInRow = SignedIn & { readonly hash: string; readonly label: string; readonly createdAt: EpochMs; readonly lastUsedAt: EpochMs };
+@@ -487 +527 @@
+-	if (now - row.lastUsedAt > SIGN_IN_IDLE_MS) return { kind: "idle" };
++	if (expired(row, now) || now - row.lastUsedAt > SIGN_IN_IDLE_MS) return { kind: "idle" };

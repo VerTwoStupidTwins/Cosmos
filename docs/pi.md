@@ -67,9 +67,24 @@ so the application checks the paired Pi session independently of the edge login.
    three minutes. Only approve a request you just started yourself. This grants full owner
    access, including tools, conversation history and Knowledge.
 4. Check the existing workspace and open Knowledge. Sign out of Pi and NetBird when finished
-   and close all private windows. The code expires after three minutes. The resulting Pi
-   session persists like any other browser sign-in. A managed device may record session
-   credentials or anything displayed, including private answers.
+   and close all private windows. A managed device may record credentials or anything
+   displayed, including private answers.
+
+### End a paired browser session
+
+Open [Browser access](https://hermes.gatica.one/approve) from a signed-in private
+device. Under **Paired browsers**, identify the session by its pairing time and
+last use, select **End session** and confirm. Refresh after a new pairing. Pi also
+lists sign-ins in **Your settings → Sign-ins and security → Sign-ins**.
+
+The three-minute code authorizes one pairing. Each NetBird browser session ends
+eight hours after issuance, including while active. Deploying this change ends
+existing paired sessions already older than eight hours. Restarting Pi preserves
+the original deadline. Private Pocket ID sessions retain their usual lifetime.
+
+Ending a session closes its live connections and rejects reuse of the token.
+It does not sign out NetBird, erase downloaded data or cancel work already running.
+Pair again to restore access.
 
 Disable the NetBird service to stop new public connections. Revoke the paired Pi session
 separately. Pocket ID and the approval page remain private. A Pi restart cancels pending

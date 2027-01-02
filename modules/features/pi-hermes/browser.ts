@@ -54,12 +54,16 @@ input,button{font:inherit;padding:.6rem;border-radius:.4rem}button{background:#8
 strong{display:block;font:2rem monospace;margin:1rem 0}
 </style><main><h1>Hermes browser access</h1>
 ${privateDevice ? `<p>Only enter a code shown on your own browser at <b>${browserHosts.join(" or ")}</b>.
-Approval grants full owner access, including files, history and tools. Never approve a code sent by someone else.</p>
+Approval grants eight hours of full owner access, including files, history and tools. Never approve a code sent by someone else.</p>
 <input aria-label="Browser code" autocomplete="off" maxlength="11" placeholder="Browser code">` :
 `<p>On your private device, sign into Hermes and open <b>https://hermes.gatica.one/approve</b>.
-Enter the code there within three minutes. Keep this tab open.</p><strong></strong>`}
+Enter the code there within three minutes. Access expires eight hours after pairing. Keep this tab open.</p><strong></strong>`}
 <button>${privateDevice ? "Approve full access" : "Get browser code"}</button>
-<p role="status"></p></main>
+<p role="status"></p>
+${privateDevice ? `<h2>Paired browsers</h2>
+<p>Ending a session disconnects that browser from Hermes. Work already running may continue.</p>
+<button id="refresh">Refresh sessions</button><section aria-live="polite"></section>` : ""}
+</main>
 <script nonce="${nonce}">
 const key = ${JSON.stringify(SIGN_IN_STORAGE)};
 const button = document.querySelector("button");
@@ -70,6 +74,40 @@ async function post(data, token) {
   const result = await fetch(location.pathname, {method:"POST", headers, redirect:"error", body:JSON.stringify(data)});
   if (!result.ok) throw new Error();
   return result.json();
+}
+const list = document.querySelector("section");
+async function refresh() {
+  list.textContent = "Checking sessions…";
+  try {
+    const {sessions} = await post({action:"list"}, localStorage.getItem(key));
+    list.textContent = sessions.length ? "" : "No paired browsers.";
+    for (const session of sessions) {
+      const date = time => new Date(time).toLocaleString();
+      const entry = document.createElement("p");
+      entry.textContent = "Paired " + date(session.created) + " · Last used " + date(session.last) +
+        " · Expires " + date(session.created + 8 * 3600000) + " ";
+      const end = document.createElement("button");
+      end.textContent = "End session";
+      end.onclick = async () => {
+        if (!confirm("Disconnect the browser paired " + date(session.created) + "?")) return;
+        end.disabled = true;
+        try {
+          await post({action:"revoke", id:session.id}, localStorage.getItem(key));
+          await refresh();
+        } catch {
+          list.textContent = "Could not confirm sign-out. Refresh sessions to check.";
+        }
+      };
+      entry.append(end);
+      list.append(entry);
+    }
+  } catch {
+    list.textContent = "Sign in to private Hermes, then refresh sessions.";
+  }
+}
+if (list) {
+  document.getElementById("refresh").onclick = refresh;
+  refresh();
 }
 button.onclick = async () => {
   button.disabled = true;

@@ -197,11 +197,34 @@ with HTTPServer(("127.0.0.1", 18871), Verifier) as verifier:
             })
             response = conn.getresponse()
             assert response.status == status, response.status
+            if status == 101:
+                link = conn.sock.dup()
             conn.close()
         browser({}, "/whoami", fresh, expected=403)
         assert browser({}, "/whoami", paired) == mapped
         browser({"action": "publish"}, "/knowledge", paired, expected=400)
         assert browser({"action": "read"}, "/profile", paired)["revision"] is None
+
+        def manage(data, expected=200):
+            return browser(data, "/approve", fresh, True, expected, "account=a")
+
+        listing = {"action": "list"}
+        browser(listing, "/approve", paired, False, 403)
+        browser(listing, "/approve", fresh, True, 403, "account=b")
+        rows = manage(listing)["sessions"]
+        assert len(rows) == 1 and set(rows[0]) == {"id", "created", "last"}
+        manage({"action": "revoke", "id": fresh.split(".")[0]}, 403)
+        if remote == domains[0]:
+            assert manage({"action": "revoke", "id": rows[0]["id"]})["revoked"]
+        # The second session expires unattended. No request should be needed
+        # to disconnect a browser with an already upgraded connection.
+        with link:
+            link.settimeout(9)
+            while link.recv(4096):
+                pass
+        assert not manage(listing)["sessions"]
+        browser({}, "/whoami", paired, expected=401)
+        assert whoami("account=a", fresh) == mapped
 
     empty = {"profile_id": None, "revision": None, "data": {}}
     assert profile("read", token) == empty

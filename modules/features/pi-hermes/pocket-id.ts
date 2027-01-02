@@ -205,8 +205,32 @@ ${resumeScript("whoami")}
       if (request.path === "/approve") {
         if (external || !linked || request.headers.get("content-type") !== "application/json") return denied;
         const owner = await (await ctx.get(People, {})).owner({}, ctx);
-        const body = await request.json() as { code?: string } | null;
-        if (person.person !== owner.person || typeof body?.code !== "string" || !approve(body.code, identity.subject)) return denied;
+        if (person.person !== owner.person) return denied;
+        const body = await request.json() as { code?: string; action?: string; id?: string } | null;
+        if (body?.action === "list" || body?.action === "revoke") {
+          const sessions = await ctx.get(SignIns, {});
+          const paired = [];
+          let after: string | undefined;
+          do {
+            const page = await sessions.rows.ofIdentity.page(
+              { provider, subject: identity.subject }, 100, ctx, after === undefined ? {} : { after },
+            );
+            for (const row of page.items) {
+              if (row.label === browserLabel && row.kind === "browser" &&
+                  row.principal.kind === "person" && row.principal.person === person.person) paired.push(row);
+            }
+            after = page.next;
+          } while (after !== undefined);
+          if (body.action === "revoke") {
+            const target = paired.find(row => row.signIn === body.id);
+            if (!target || !await sessions.revoke({ person: person.person, signIn: target.signIn }, ctx)) return denied;
+            return { kind: "json", headers: noStore, value: { revoked: true } };
+          }
+          return { kind: "json", headers: noStore, value: {
+            sessions: paired.map(row => ({ id: row.signIn, created: row.createdAt, last: row.lastUsedAt })),
+          } };
+        }
+        if (typeof body?.code !== "string" || !approve(body.code, identity.subject)) return denied;
         return { kind: "json", headers: noStore, value: { approved: true } };
       }
       if (request.path === "/knowledge") return linked ? knowledge(request, person.person) : denied;
