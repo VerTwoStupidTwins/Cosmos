@@ -57,11 +57,11 @@
 
 (defun cosmos-campaign-save (name setting system date foundry)
   (let ((path (cosmos-campaign-file name)))
-    (with-file-modes #o700
-      (make-directory (cosmos-campaign-path (concat "settings/" (cosmos-campaign-name setting))) t))
+    (cosmos-campaign-ensure-overview 'setting setting)
     (cosmos-campaign-write path `((setting . ,setting) (system . ,system)
                                   (date . ,date) (foundry . ,foundry)))
     (cosmos-campaign-write "active.json" `((campaign . ,name)))
+    (cosmos-campaign-ensure-overview 'campaign name (cosmos-campaign-current))
     (message "Active campaign: %s in %s" name setting)))
 
 (defun cosmos-campaign-edit (&optional new)
@@ -80,15 +80,16 @@
 
 (defun cosmos-campaign-new ()
   (interactive)
-  (cosmos-campaign-edit t))
+  (cosmos-campaign-edit t)
+  (cosmos-campaign-overview))
 
 (defun cosmos-campaign-setting ()
   "Work on a setting without attaching it to a campaign."
   (interactive)
   (let ((setting (cosmos-campaign-read-setting)))
-    (with-file-modes #o700
-      (make-directory (cosmos-campaign-path (concat "settings/" setting)) t))
+    (cosmos-campaign-ensure-overview 'setting setting)
     (cosmos-campaign-write "active.json" `((setting . ,setting)))
+    (cosmos-setting-overview)
     (message "Working on setting: %s" setting)))
 
 (defun cosmos-campaign-switch (&optional archived)
@@ -270,6 +271,7 @@
     ("n" "New campaign" cosmos-campaign-new)
     ("s" "Switch campaign" cosmos-campaign-switch)
     ("d" "Dashboard" cosmos-campaign-dashboard)
+    ("o" "Campaign overview" cosmos-campaign-overview)
     ("e" "Edit details" cosmos-campaign-edit)]
    ["Notes"
     ("c" "Capture" cosmos-campaign-capture)
@@ -278,6 +280,7 @@
     ("b" "Roam backlinks" cosmos-campaign-backlinks)]
    ["World"
     ("w" "Setting only" cosmos-campaign-setting)
+    ("v" "Setting overview" cosmos-setting-overview)
     ("l" "Shared library" cosmos-campaign-library)
     ("a" "Archive" cosmos-campaign-archive)
     ("r" "Restore" cosmos-campaign-restore)

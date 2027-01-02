@@ -128,6 +128,17 @@ Open `SPC r w` from the dashboard or normal state. Press `w` to work on a
 setting alone, or `n` to name a campaign and pick an existing or new setting.
 The menu shows the active selection, saved locally across Emacs restarts.
 
+New campaigns open an editable campaign overview. Setting-only mode opens
+the world overview. From `SPC r w`, press `o` for the campaign or `v` for
+its setting without switching modes. These commands also create missing
+overviews for older notebooks. Save with `SPC s` or `C-x C-s`.
+
+Start with the world overview, starting location and inciting incident.
+Use `TAB` on a heading to fold sections you want to leave for later. Each
+`overview.org` is a regular Roam note with an ID. Campaigns link to their
+original setting and record the setup details at creation. Editing details
+later updates the dashboard metadata and leaves your notes untouched.
+
 - `s` switches campaigns. `e` edits the setting, game system, start date and
   optional Foundry world ID. The ID is a reference only. Changing settings
   changes which lore you see and leaves the old setting intact.

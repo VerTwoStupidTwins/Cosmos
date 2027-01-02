@@ -35,6 +35,7 @@ let
             ./emacs/org.el
             ./emacs/roam.el
             ./emacs/campaign.el
+            ./emacs/campaign-starters.el
             ./emacs/research.el
             ./emacs/appearance.el
             ./emacs/editor.el
