@@ -124,22 +124,37 @@ toggles the local browser graph.
 
 #### D&D campaign
 
-Open the campaign menu with `SPC r w` from the dashboard or normal state.
-Press `c` and enter a new title. Choose a template and finish with
-`C-c C-c`. Start with world lore (`w`) for the premise and a location (`l`)
-for the starting town. Use `SPC r w i` to link a character (`n`) or faction
-(`f`) by title, creating it if needed. Find campaign notes with `SPC r w f`
-and follow backlinks with `SPC r b`.
+Open `SPC r w` from the dashboard or normal state. Press `w` to work on a
+setting alone, or `n` to name a campaign and pick an existing or new setting.
+The menu shows the active selection, saved locally across Emacs restarts.
 
-Other templates cover civilizations (`c`), religions (`r`), artifacts (`a`),
-story arcs (`p`), DM secrets (`s`), ideas (`u`), inspiration (`i`) and
-session history (`h`). Keep the play log in Foundry and link its journal
-from a session note when something changes the world.
+- `s` switches campaigns. `e` edits the setting, game system, start date and
+  optional Foundry world ID. The ID is a reference only. Changing settings
+  changes which lore you see and leaves the old setting intact.
+- `d` lists the active notes. Use `TAB` and `RET` to visit one, `g` to refresh
+  after a switch, and `q` to close.
+- `c` captures a new title. Choose a template and finish with `C-c C-c`.
+  Use `f` to find notes, `i` to insert a link and `l` for the library alone.
+- `a` archives the active campaign and keeps its setting open. `r` restores
+  an archived campaign. Neither action moves or deletes notes.
 
-Folders under `~/org/roam/campaign/` appear on first use. Change
-`draft` to `canon` in the file tags when you settle a fact. Inspiration
-starts as `reference`. The campaign shares the personal index and graph.
-A `secret` tag is only a label. Review notes before sharing them.
+Templates route notes under `~/org/roam/dnd/` by who needs the information.
+
+| Folder | Templates |
+| --- | --- |
+| `settings/<setting>/` | World lore (w), civilization (c), religion (r), faction (f), location (l), artifact (a) |
+| `campaigns/<campaign>/` | Character (n), story arc (p), DM secret (s), idea (u), session history (h) |
+| `library/` | Inspiration (i) |
+
+For example, put a town in the setting and a party's deal with its mayor in
+a campaign story arc. Leave the play log in Foundry. Change `draft` to
+`canon` in the file tags when you settle a fact. Inspiration starts as
+`reference`.
+
+Campaign filtering is for navigation only. Standard Roam search, backlinks
+(`b`) and the graph still include personal, archived and secret notes. Older
+files under `~/org/roam/campaign/` stay in place and remain available via
+`SPC r f`. Review notes before sharing.
 
 On hosts with the knowledge client, follow an Org link such as
 `[[knowledge:wiki.page][Reference]]` with `C-c C-o` using the actual page ID.
