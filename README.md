@@ -124,7 +124,8 @@ toggles the local browser graph.
 
 #### D&D campaign
 
-Use `SPC r w c` and enter a new title. Choose a template and finish with
+Open the campaign menu with `SPC r w` from the dashboard or normal state.
+Press `c` and enter a new title. Choose a template and finish with
 `C-c C-c`. Start with world lore (`w`) for the premise and a location (`l`)
 for the starting town. Use `SPC r w i` to link a character (`n`) or faction
 (`f`) by title, creating it if needed. Find campaign notes with `SPC r w f`

@@ -50,20 +50,32 @@
   (let ((file (org-roam-node-file node)))
     (and file (file-in-directory-p file (expand-file-name "campaign/" org-roam-directory)))))
 
-(defvar cosmos-campaign-map (make-sparse-keymap))
-(define-key cosmos-roam-map (kbd "w") cosmos-campaign-map)
-(define-key cosmos-campaign-map (kbd "c")
-            (lambda () (interactive)
-              (cosmos-campaign-start)
-              (org-roam-capture :filter-fn #'cosmos-campaign-node-p
-                                :templates cosmos-campaign-templates)))
-(define-key cosmos-campaign-map (kbd "f")
-            (lambda () (interactive)
-              (cosmos-campaign-start)
-              (org-roam-node-find nil nil #'cosmos-campaign-node-p nil
-                                  :templates cosmos-campaign-templates)))
-(define-key cosmos-campaign-map (kbd "i")
-            (lambda () (interactive)
-              (cosmos-campaign-start)
-              (org-roam-node-insert #'cosmos-campaign-node-p
-                                    :templates cosmos-campaign-templates)))
+(require 'transient)
+
+(defun cosmos-campaign-capture ()
+  (interactive)
+  (cosmos-campaign-start)
+  (org-roam-capture :filter-fn #'cosmos-campaign-node-p
+                    :templates cosmos-campaign-templates))
+
+(defun cosmos-campaign-find ()
+  (interactive)
+  (cosmos-campaign-start)
+  (org-roam-node-find nil nil #'cosmos-campaign-node-p nil
+                      :templates cosmos-campaign-templates))
+
+(defun cosmos-campaign-insert ()
+  (interactive)
+  (cosmos-campaign-start)
+  (org-roam-node-insert #'cosmos-campaign-node-p
+                        :templates cosmos-campaign-templates))
+
+(transient-define-prefix cosmos-campaign-menu ()
+  "Open the campaign notebook."
+  ["D&D campaign"
+   ("c" "Capture a note" cosmos-campaign-capture)
+   ("f" "Find a note" cosmos-campaign-find)
+   ("i" "Insert a link" cosmos-campaign-insert)
+   ("q" "Close" transient-quit-one)])
+
+(define-key cosmos-roam-map (kbd "w") #'cosmos-campaign-menu)

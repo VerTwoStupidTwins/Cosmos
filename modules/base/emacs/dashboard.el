@@ -90,6 +90,7 @@
                                        'face 'shadow))))
         (insert "\n")
         (dolist (pair '(("SPC w  Windows" "SPC t  Tabs & display")
+                        ("SPC r w  Campaign" "SPC r f  Roam notes")
                         ("TAB    Navigate" "RET    Open")
                         ("r      Refresh" "q      Close")))
           (insert (propertize (car pair) 'face 'shadow)
